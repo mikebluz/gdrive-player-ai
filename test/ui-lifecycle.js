@@ -147,7 +147,7 @@ const ok = (name, cond, detail) => {
       btn.click();
       const pop = document.querySelector('.ambient-addpop');
       if (!pop) return 'nogate';
-      const re = which === 'save' ? /Save it to the bank|Save this take to the bank/
+      const re = which === 'save' ? /Save it to (the bank|Takes)|Save this take to (the bank|Takes)/
         : which === 'close' ? /^Close$/
         : /Roll over it|what is here is gone/;
       const b = [...pop.querySelectorAll('.addpop-btn, .addpop-close')]
@@ -190,6 +190,7 @@ const ok = (name, cond, detail) => {
   const doorPicked = await page.evaluate(() => {
     const bs = [...document.querySelectorAll('.ambient-addpop-ov .addpop-btn')];
     if (!bs.length) return 'Add-layer popover did not open';
+    window.__addLayerNames = bs.map((x) => x.textContent.trim());   // read by the pattern-door check
     // the plain layer is "Roll" since the Roll/Pattern type split (2026-10-05; same `v2` key)
     const t = bs.find((x) => x.textContent.trim() === 'Roll');
     if (!t) return 'no "Roll" entry among: ' + bs.map((x) => x.textContent.trim()).join(' | ');
@@ -286,11 +287,15 @@ const ok = (name, cond, detail) => {
     // left the card in the other form, which flipped the expand/collapse parity
     // this block is careful to preserve. What the grid looks like once you
     // arrive is asserted by the form checks, which can afford to await.
-    const fb = c.querySelector('.v2-formbtn');
-    const fr = fb ? fb.getBoundingClientRect() : null;
+    // RESTATED 2026-10-14 — Roll / Pattern is the layer's TYPE since 2026-10-05:
+    // chosen at ＋ Add layer (the door this file just pressed) and changed with
+    // ⋯ ▸ ⇄ Convert; the on-card switch and then its badge were removed. The
+    // contract is unchanged — a pattern grid is ONE press away, named — so the
+    // door is the Add-layer menu's "Pattern" entry, read when it was open.
+    const names = (window.__addLayerNames || []).join(' | ');
     const out = { rhythm: (_masterEng.getCfg().layers || [])[0].part.rhythm.kind,
-             doorShown: !!fb && !!fb.offsetParent && !!fr && fr.width > 40 && fr.height > 20,
-             names: fb ? fb.textContent.replace(/\s+/g, ' ').trim() : '' };
+             doorShown: (window.__addLayerNames || []).includes('Pattern'),
+             names };
     if (wasCollapsed) c.classList.add('collapsed');
     c.querySelectorAll('.ambient-grp').forEach((gr, i) => gr.classList.toggle('open', !!wasOpen[i]));
     return out;
@@ -686,7 +691,8 @@ const ok = (name, cond, detail) => {
   });
   ok('🎲 New take asks first — save it to the bank, roll over it, or close and keep it',
     !!capConfirm.plain && /keep this one/i.test(capConfirm.plain.title) &&
-    capConfirm.plain.btns.some((b) => /Save it to the bank/.test(b)) &&
+    // the bank is called "Takes" on its buttons now (same store)
+    capConfirm.plain.btns.some((b) => /Save it to (the bank|Takes)/.test(b)) &&
     capConfirm.plain.btns.some((b) => /this take is gone/.test(b)) &&
     capConfirm.closed === 'ok' && capConfirm.declineKeeps && !capConfirm.leftOpen,
     JSON.stringify(capConfirm).slice(0, 320));
@@ -736,10 +742,14 @@ const ok = (name, cond, detail) => {
     // family ROWS became section buttons, so `make` is a popover rather than a
     // family chip, and Bank is its own button rather than a chip at the right
     // end — still a different KIND of destination, one level out.
+    // RESTATED 2026-10-14 — ✦ Generate IS Generate V2 (2026-10-01), and its
+    // steps are the stage tabs Hits → Notes → Lengths (2026-10-09). The contract
+    // ("what a part DOES comes first") now reads: Hits is the first tab. Closed
+    // with Cancel, which restores the layer exactly as it was.
     { const mb = document.querySelector('.v2-gototab[data-goto="Generate"]'); if (mb) mb.click(); }
     await wait(300);
-    const tabs = [...document.querySelectorAll('.v2-pop-tabs .v2-pop-tab')].map((t) => t.getAttribute('data-tab'));
-    { const cb = document.querySelector('.v2-secpop-close'); if (cb) cb.click(); }
+    const tabs = [...document.querySelectorAll('.g2 .g2-tabs .g2-tab')].map((t) => t.getAttribute('data-k'));
+    { const cb = document.querySelector('.g2 [data-a="cancel"]'); if (cb) cb.click(); }
     await wait(200);
     // tune an arpeggio, go elsewhere, come back
     window._v2.makeArp(E, L()); E.getCfg();
@@ -756,8 +766,8 @@ const ok = (name, cond, detail) => {
     window._v2.rollRun(E, L()); E.getCfg();
     return { tabs, sus, back, backSus, rolled: JSON.stringify(L().part.rhythm) !== b4 };
   });
-  ok('Method is the first thing ✦ Generate offers',
-    matRun.tabs[0] === 'Method', JSON.stringify(matRun.tabs));
+  ok('Hits is the first thing ✦ Generate offers',
+    matRun.tabs[0] === 'hits', JSON.stringify(matRun.tabs));
   ok('each material remembers its own settings across a switch',
     matRun.sus.n === 1 && matRun.back.n === 13 && matRun.back.oct === 4 && matRun.backSus.voices === 5,
     JSON.stringify(matRun));
@@ -824,7 +834,10 @@ const ok = (name, cond, detail) => {
     return out2;
   });
   ok('a take saves into the bank through 🎲 New take’s gate, and reloads EXACTLY',
-    bankRun.saved === 'ok' && bankRun.inBank && bankRun.loaded === 'ok' && bankRun.roundTrip,
+    // a load asks first ONLY when something would be lost (2026-10-07): a part
+    // that is still an untouched banked take loads straight away ('nogate'),
+    // and the exact round trip is what proves the load happened either way
+    bankRun.saved === 'ok' && bankRun.inBank && (bankRun.loaded === 'ok' || bankRun.loaded === 'nogate') && bankRun.roundTrip,
     JSON.stringify(bankRun).slice(0, 260));
   ok('the Saved bank can be reordered',
     bankRun.rows >= 1 && (bankRun.rows < 2 || bankRun.order0 !== bankRun.order1),
@@ -918,7 +931,11 @@ const ok = (name, cond, detail) => {
     // as an answer about the form ("Why still says it's a Pattern when it's a
     // Roll"). Asserting the exact string is the point: a THIRD wording for this
     // axis would be the same bug wearing a different word.
-    o.saysForm = rows.Form === card().querySelector('.v2-formbtn .v2-formnow').textContent.trim();
+    // RESTATED 2026-10-14 — the switch (and then its badge) left the card on
+    // 2026-10-05: Roll / Pattern is the layer's TYPE, named at ＋ Add layer and in
+    // ⋯ ▸ ⇄ Convert. So the panel's Form row must name the type in those words.
+    { const fn = card().querySelector('.v2-formbtn .v2-formnow');
+      o.saysForm = fn ? rows.Form === fn.textContent.trim() : /\bRoll\b/.test(rows.Form || ''); }
     o.formIsRoll = rows.Form === '⌗ Roll';
     o.saysRotate = rows.Rotate === '2 steps';
     o.saysRests = rows.Rests === '20%';

@@ -24,6 +24,13 @@
   const isBlack = (m) => [1, 3, 6, 8, 10].indexOf(((m % 12) + 12) % 12) >= 0;
   const LANE_COL = ['#e5484d', '#f0a35e', '#e9559f', '#16b6e8', '#14d39b', '#9d5fd9', '#e3c46d', '#4a7aa0'];
   const NOTE = '#5b93e0';
+  // A STEP WEARS ITS PART (restored 2026-10-15 — the card's step grid did this and
+  // the move here dropped it): on a per-part layer the note chips take the part's
+  // hue through `--pt`, the one palette (`[data-part]` in bloops.css); a layer with
+  // no part identity keeps the editor's own blue.
+  const NOTE_C = 'var(--pt, ' + NOTE + ')';
+  const partAttrOf = (L) => ((L && Number.isFinite(L.partFor) && (L.parts || L.partAll) && typeof _ambPartAttr === 'function')
+    ? _ambPartAttr(L.partFor | 0) : '');
   const LANEH = 46;                                     // a lane's height
 
   let P = null;   // { E, id, root, mode, cur, oct, hist:{u,r}, say, lanes, pins, sel, want, followCur }
@@ -190,11 +197,11 @@
         h += '<div class="pe-segrow"><div class="pe-gutcol' + (kit ? ' kit' : ' v') + '">';
         for (let li = 0; li < nLanes; li++) {
           h += kit ? '<span class="pe-lane" style="height:' + LANEH + 'px"><i style="background:' + LANE_COL[li % LANE_COL.length] + '"></i>' + esc((V2.LANE_NAMES || [])[li] || '') + '</span>'
-            : '<span class="pe-lane" style="height:' + LANEH + 'px" title="Voice ' + (li + 1) + '"><i style="background:' + NOTE + '"></i>' + (li + 1) + '</span>';
+            : '<span class="pe-lane" style="height:' + LANEH + 'px" title="Voice ' + (li + 1) + '"><i style="background:' + NOTE_C + '"></i>' + (li + 1) + '</span>';
         }
         h += '</div><div class="pe-grid" data-c0="' + a0 + '" data-cols="' + cols + '" data-rows="' + nLanes + '" data-rowh="' + LANEH + '" style="height:' + (nLanes * LANEH) + 'px">' + gridBg(nLanes, LANEH, page, a0, spb, null, null, cols);
         for (let li = 0; li < nLanes; li++) {
-          const col = kit ? LANE_COL[li % LANE_COL.length] : NOTE;
+          const col = kit ? LANE_COL[li % LANE_COL.length] : NOTE_C;
           for (let k = 0; k < cols; k++) {
             const st = a0 + k; let x = 'left:calc(' + (k * cw) + '% + 2px);width:calc(' + cw + '% - 4px);top:' + (li * LANEH + 5) + 'px;height:' + (LANEH - 10) + 'px';
             let cls = 'pe-st0', lab = '', bg = '';
@@ -221,7 +228,7 @@
                 if (P.sel && !P.sel.kit && P.sel.m === n.m && P.sel.start === n.s) cls += ' pe-sel';
               }
             }
-            h += '<span class="pe-st ' + cls + '" style="' + x + (bg ? ';background:' + bg : '') + '">' + esc(lab) + '</span>';
+            h += '<span class="pe-st ' + cls + '" data-st="' + st + '" style="' + x + (bg ? ';background:' + bg : '') + '">' + esc(lab) + '</span>';
           }
         }
         if (P.mode === 'compose' && P.cur >= a0 && P.cur < z0) h += '<span class="pe-cursor" style="left:' + ((P.cur - a0) * cw) + '%;width:' + cw + '%"></span>';
@@ -236,7 +243,8 @@
     // the foot: what just happened
     h += '<div class="pe-foot"><span class="pe-where">' + nb + ' bar' + (nb === 1 ? '' : 's') + ' · ' + spb + ' steps a bar' + (P.say ? ' · <b>' + esc(P.say) + '</b>' : '') + '</span></div>';
     const sc = P.root.querySelector('.pe-body'), top = sc ? sc.scrollTop : null;
-    P.root.innerHTML = '<div class="pe">' + h + '</div>';
+    P.root.innerHTML = '<div class="pe"' + (kit ? '' : partAttrOf(L)) + '>' + h + '</div>';
+    P._ph = undefined;                     // the playhead re-lights on the fresh chips
     const sc2 = P.root.querySelector('.pe-body');
     if (sc2 && top != null) sc2.scrollTop = top;
     // the compose cursor stays in view as it walks down the page
@@ -279,6 +287,12 @@
         + '<div class="pe-strow"><span>Length</span>' + b('slen', '−', 'Shorter', '" data-d="-1') + '<b class="pe-num">' + run[1] + ' step' + (run[1] === 1 ? '' : 's') + '</b>' + b('slen', '+', 'Longer', '" data-d="1') + '</div>'
         + '<div class="pe-strow"><span>Move</span>' + b('smove', '◀', 'A step earlier', '" data-d="-1') + b('smove', '▶', 'A step later', '" data-d="1')
         + b('sdup', '⧉ Dup', 'Copy it to right after itself') + b('sdel', '🗑', 'Remove it', ' pe-del') + '</div>';
+      // ♫ A STEP CAN PLAY A CHORD (restored 2026-10-15). On a pattern the rows ARE the
+      // material, so a chord is more rows starting on this step — stacked in thirds of
+      // the key above the selected note, at its length. The count reads back what is
+      // there: how many notes start on this step.
+      const nAt = notesStartingAt(L, s0.start).length;
+      h += '<div class="pe-strow"><span>Chord</span>' + [1, 2, 3, 4].map((v) => '<button type="button" class="pe-sb pe-seg1' + (nAt === v ? ' on' : '') + '" data-pe="schord" data-v="' + v + '">' + (v === 1 ? 'one note' : v + ' notes') + '</button>').join('') + '</div>';
       // ▦ THE STEP'S OWN PLAYS · LEVEL · RATCHET — `timing.odds` / `svel` / `srat`
       const tm = L.part.timing || {}, k0 = String(s0.start);
       const pc = Number.isFinite((tm.odds || {})[k0]) ? tm.odds[k0] : 100;
@@ -289,6 +303,12 @@
         + '<div class="pe-strow"><span>Ratchet</span>' + [1, 2, 3, 4].map((v) => '<button type="button" class="pe-sb pe-seg1' + (rt === v ? ' on' : '') + '" data-pe="srat" data-v="' + v + '">×' + v + '</button>').join('') + '</div>';
     }
     return h + '</div>';
+  }
+  // the notes that START on a step, low to high — a chord is several of them
+  function notesStartingAt(L, start) {
+    const runs = pitchedRuns(L), out = [];
+    Object.keys(runs).forEach((m) => { if ((runs[m] || []).some((r) => (r[0] | 0) === start)) out.push(m | 0); });
+    return out.sort((a, b) => a - b);
   }
   // one edit of the selected PITCHED run: take it out, change it, put it back (by value)
   function editSel(L, fn) {
@@ -535,6 +555,31 @@
       const pl = P.pins[s0.m + ':' + s0.start]; if (Number.isFinite(pl)) P.pins[s0.m + ':' + at2] = pl;
       P.sel = { m: s0.m, start: at2 }; P.say = nameOf(s0.m) + ' copied to step ' + (at2 + 1); commit(L); return;
     }
+    if (a === 'schord') {
+      const s0 = P.sel; if (!s0 || s0.kit) return;
+      const run = runOf(L, s0.m, s0.start); if (!run) return;
+      const want = clamp(+b.getAttribute('data-v') || 1, 1, 4);
+      // THE PITCHES FIRST, THE ROWS AFTER — a scale step reads the config, and that
+      // normalize REPLACES `rows` (the same order `editSel` keeps)
+      const tones = [s0.m];
+      for (let v = 1; v < want; v++) tones.push(clamp(stepPitch(L, tones[v - 1], 2), 12, 115));
+      beginEdit(L);
+      ensureRows(L);
+      const rows = L.part.pitch.rows;
+      // the step's OTHER notes go; the chord is the selected note plus its stack
+      Object.keys(rows).forEach((k) => {
+        if ((k | 0) === s0.m) return;
+        rows[k].c = (rows[k].c || []).filter((r) => (r[0] | 0) !== s0.start);
+        if (!rows[k].c.length) delete rows[k];
+      });
+      tones.slice(1).forEach((m) => {
+        const row = rows[String(m)] || (rows[String(m)] = { c: [] });
+        row.c = row.c.filter((r) => !(s0.start < r[0] + r[1] && r[0] < s0.start + run[1]));
+        row.c.push([s0.start, run[1]]);
+      });
+      P.say = want === 1 ? nameOf(s0.m) + ' alone' : tones.map(nameOf).join(' · ');
+      hear(L, s0.m); commit(L); return;
+    }
     if (a === 'sdel') {
       if (P.sel && P.sel.kit) { beginEdit(L); lanesOf(L)[P.sel.li][P.sel.col] = 0; P.say = (V2.LANE_NAMES || [])[P.sel.li] + ' removed'; P.sel = null; commit(L); return; }
       editSel(L, () => ({ remove: true })); return;
@@ -668,6 +713,8 @@
   .pe-st1.cs{border-top-right-radius:0;border-bottom-right-radius:0}
   .pe-st1.cm{border-radius:0}.pe-st1.ce{border-top-left-radius:0;border-bottom-left-radius:0}
   .pe-st1.ook{box-shadow:inset 0 0 0 2px #f5b04a}
+  .pe-st.pe-now.pe-st0{background:rgba(94,234,212,.16)}
+  .pe-st1.pe-now{box-shadow:inset 0 0 0 2px #5eead4;filter:brightness(1.22)}
   .pe-st1.pe-sel{outline:3px solid #fff;outline-offset:-1px;z-index:2}
   .pe-st1.pe-chance{opacity:.5;background-image:repeating-linear-gradient(135deg,rgba(0,0,0,.25) 0 4px,transparent 4px 8px)}
   .pe-step{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:#17172b;border-top:1px solid #3a3a5c}
@@ -684,6 +731,7 @@
   .v2-patthumb .pt-c{min-width:0;border-radius:3px;background:#1a1a30;border:1px solid #26264a;box-sizing:border-box;overflow:visible;white-space:nowrap;position:relative;font:800 9.5px 'Segoe UI',sans-serif;color:#0b0b18;line-height:18px;padding-left:2px}
   .v2-patthumb .pt-c.bar{box-shadow:-2px 0 0 #4a4a6e}
   .v2-patthumb .pt-c.on{background:#5b93e0;border-color:#5b93e0;z-index:1}
+  [data-part] .v2-patthumb .pt-c.on{background:var(--pt);border-color:var(--pt)}
   .v2-patthumb .pt-c.cs{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:-2px}
   .v2-patthumb .pt-c.cm{border-radius:0;margin-left:-2px;margin-right:-2px}.v2-patthumb .pt-c.ce{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:-2px}
   .v2-patthumb em{position:absolute;right:6px;bottom:5px;padding:2px 8px;border-radius:8px;border:1px solid #2f8f80;background:rgba(15,42,40,.92);color:#cffaf3;font:700 11px 'Segoe UI',sans-serif;font-style:normal}
@@ -757,12 +805,37 @@
     root.addEventListener('change', onChange);
     root.addEventListener('pointerdown', onDown);
     paint();
+    playheadLoop();
     return true;
+  }
+  // ▶ STEPS LIGHT AS THEY PLAY (restored 2026-10-15 — the card's step grid lit its
+  // column and the move here dropped it). The card's own rule, through
+  // `V2.stepNow`: nothing lit while stopped, before the first note, or with no phase
+  // anchor; the whole COLUMN lights, every lane, because the column is what sounds.
+  // Touches the DOM only when the step changes.
+  function playheadLoop() {
+    const tick = () => {
+      if (!P) return;
+      let i = null;
+      try {
+        const cfg = P.E._cfg || P.E.getCfg();
+        const L = ((cfg && cfg.layers) || []).find((x) => x && x.id === P.id);
+        if (L && V2.stepNow) i = V2.stepNow(P.E, L, cellsOf(L));
+      } catch (e) { i = null; }
+      if (i !== P._ph) {
+        P._ph = i;
+        P.root.querySelectorAll('.pe-st.pe-now').forEach((c) => c.classList.remove('pe-now'));
+        if (i != null) P.root.querySelectorAll('.pe-st[data-st="' + i + '"]').forEach((c) => c.classList.add('pe-now'));
+      }
+      P._raf = requestAnimationFrame(tick);
+    };
+    P._raf = requestAnimationFrame(tick);
   }
   function close() {
     if (!P) return;
     const E = P.E;
     try { V2.previewKill && V2.previewKill(E, { id: P.id }); } catch (e) {}
+    try { if (P._raf) cancelAnimationFrame(P._raf); } catch (e) {}
     try { P.root.remove(); } catch (e) {}
     P = null;
     try { V2.render(E); } catch (e) {}

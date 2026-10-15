@@ -16183,6 +16183,24 @@
       if (c1.classList.contains('v2-cell') || c1.classList.contains('v2-lanecell')) c1.classList.add('playing');
     });
   }
+  // ▶ WHICH STEP IS SOUNDING NOW — `stepsPlayhead`'s rule, published for the
+  // Pattern editor so the two playheads cannot disagree (one rule for every
+  // playhead): null while stopped, with no phase anchor yet, or before the
+  // layer's first cycle has begun. `steps` is the grid the caller draws.
+  V2.stepNow = (E, L, steps) => {
+    try {
+      if (!E || !E.timer || !L) return null;
+      const cfg = E._cfg || E.getCfg();
+      const now = audibleNow() + 0.016;                  // + one screen frame, as the card's frame does
+      const ps = heardPhase(E, 'v2:' + (L.id | 0));
+      if (!ps || !Number.isFinite(ps.startAt) || now < ps.startAt) return null;
+      const w = V2.cycleWindowAt(L, E, cfg, now, ps);
+      if (!w || !Number.isFinite(w.cs) || !(w.cyc > 0)) return null;
+      let f = ((now - w.cs) / w.cyc) % 1; if (f < 0) f += 1;
+      const st = Math.max(1, (steps | 0) || ((L.part && L.part.rhythm && L.part.rhythm.steps) | 0) || 1);
+      return Math.min(st - 1, Math.floor(f * st));
+    } catch (e) { return null; }
+  };
   // ── THE SWEEP, PAINTED ON AN OVERLAY — ONE PAINTER (2026-09-19) ──────
   // Extracted from `vizFrame` so ▶ Preview can paint the same sweep: the
   // transport's frame and the preview's loop both come here. It reads ONLY

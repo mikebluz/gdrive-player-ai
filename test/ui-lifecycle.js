@@ -946,8 +946,11 @@ const ok = (name, cond, detail) => {
     const ns = window._v2.takeNotesNow(E, L()) || [];
     o.noteN = ns.length;
     o.outs = [...card().querySelectorAll('.v2-whyout')].map((e) => e.textContent.trim());
-    o.saysCount = o.outs[0] === ns.length + (ns.length === 1 ? ' note' : ' notes') + ' · ' +
+    // (the count is no longer the FIRST outcome line — "What changes each pass"
+    // leads the panel now, restated 2026-10-14 — so it is found, not indexed)
+    const wantCount = ns.length + (ns.length === 1 ? ' note' : ' notes') + ' · ' +
       new Set(ns.map((n) => Math.round(n.t * 10000))).size + ' onsets';
+    o.saysCount = o.outs.includes(wantCount);
     // the row LABEL is the control — that is what makes the panel actionable,
     // and it replaced a separate chip saying the same word twice
     o.namesKnobs = ['Rests', 'Length', 'Register', 'Proximity'].every((k) => k in rows);
@@ -997,12 +1000,16 @@ const ok = (name, cond, detail) => {
       wd.Pitch === 'Walk' && wd.Span === '5 tones';
     // …and it says it is GENERATED, not merely written
     const wdLead = (card().querySelector('.v2-whylead') || {}).textContent || '';
+    o.wdLead = wdLead.slice(0, 160);
     o.wdSaysGenerated = /Generated/.test(wdLead) && /take 2/.test(wdLead);
     // …and names the one thing that DID change: the rules no longer move them
     // the caveat moved to the measured-line styling, so read the whole body
     o.wdSaysFixed = /written down/i.test(wdLead) && /fixed/i.test(body());
     // Follows switches to the control that is live for a stored take
-    o.wdFollows = /Keep the written pitches|Follow the key|Lock to the chord/.test(wd.Follows || '');
+    // RESTATED 2026-10-14: for stored notes that row is the card's own
+    // "Pitch quantize" control now, reading back the select's words
+    o.wdFollows = /Keep the written pitches|Follow the key|Lock to the chord/.test(wd.Follows || '') ||
+      !!(wd['Pitch quantize'] || '').trim();
     card().querySelector('.v2-whyscrim').click(); await wait(150);
 
     // ── HAND-MADE NOTES GET A DIFFERENT, SHORTER ANSWER, and the button is
@@ -1013,8 +1020,12 @@ const ok = (name, cond, detail) => {
     await show();
     o.handPress = await press();
     const ht = body();
+    o.handTxt = ht.slice(0, 200);
     o.handSaysDrawn = /drawn by hand/i.test(ht) && /no rule/i.test(ht);
-    o.handNoSections = card().querySelectorAll('.v2-whysec').length === 0;
+    // no RULE sections — "What changes each pass" is about passes, not rules,
+    // and is the same answer for hand-made notes (restated 2026-10-14)
+    o.handNoSections = [...card().querySelectorAll('.v2-whysec h4')]
+      .filter((h) => h.textContent.trim() !== 'What changes each pass').length === 0;
     } finally {
       // the panel is a CLASS on the card, so closing it is part of the restore
       try { card().classList.remove('v2-whyopen'); } catch (e) {}
@@ -1029,12 +1040,16 @@ const ok = (name, cond, detail) => {
   });
   ok('ℹ Why? is a PARAMETER readout — the part’s own values, labelled with the card’s own controls',
     !whyRun.press && whyRun.opened &&
-    JSON.stringify(whyRun.secs) ===
+    // the three RULE sections in order; "What changes each pass" may lead them
+    // (the Deep-vs-Live answer, added after this check was written)
+    JSON.stringify(whyRun.secs.filter((x) => x !== 'What changes each pass')) ===
       JSON.stringify(['Where they are', 'How long they are', 'What pitch they are']) &&
     whyRun.saysTake && whyRun.saysPulses && whyRun.saysRotate && whyRun.saysRests &&
     whyRun.saysLength && whyRun.saysWalk && whyRun.saysCount && whyRun.namesKnobs &&
     whyRun.saysForm && whyRun.formIsRoll && whyRun.noStepsRows,
-    JSON.stringify({ rows: whyRun.rows, outs: whyRun.outs, n: whyRun.noteN }).slice(0, 400));
+    JSON.stringify({ failing: ['saysTake', 'saysPulses', 'saysRotate', 'saysRests', 'saysLength', 'saysWalk',
+      'saysCount', 'namesKnobs', 'saysForm', 'formIsRoll', 'noStepsRows', 'opened'].filter((k) => !whyRun[k]),
+      press: whyRun.press, secs: whyRun.secs, rows: whyRun.rows }).slice(0, 600));
   // A WATCHDOG, not a target: the first cut was 1100+ characters of explanation
   // and read as a wall. Rows are terse by construction, so a large number here
   // means sentences have crept back in.
@@ -1048,11 +1063,11 @@ const ok = (name, cond, detail) => {
   ok('…a GENERATED take still explains itself after ✎ Write it down',
     !whyRun.wdPress && whyRun.wdKeepsRules && whyRun.wdSaysGenerated &&
     whyRun.wdSaysFixed && whyRun.wdFollows,
-    JSON.stringify({ rows: whyRun.wdRows, gen: whyRun.wdSaysGenerated,
-      fixed: whyRun.wdSaysFixed, follows: whyRun.wdFollows }).slice(0, 320));
+    JSON.stringify({ press: whyRun.wdPress, rules: whyRun.wdKeepsRules, gen: whyRun.wdSaysGenerated,
+      fixed: whyRun.wdSaysFixed, follows: whyRun.wdFollows, lead: whyRun.wdLead, rows: whyRun.wdRows }).slice(0, 600));
   ok('…and hand-made notes get the short answer, from the same button',
     !whyRun.handPress && whyRun.handSaysDrawn && whyRun.handNoSections,
-    JSON.stringify({ p: whyRun.handPress, d: whyRun.handSaysDrawn, s: whyRun.handNoSections }));
+    JSON.stringify({ p: whyRun.handPress, d: whyRun.handSaysDrawn, s: whyRun.handNoSections, txt: whyRun.handTxt }));
 
   // ---- PER-BAR RE-ROLL ----------------------------------------------------
   // Tap a bar in the drawing to pick it; Replace then rolls ONLY those bars —
@@ -1112,11 +1127,19 @@ const ok = (name, cond, detail) => {
     // showing the current generated settings"), and 🎲 Roll again inside it is
     // the throw. Same contract — the tapped bar re-rolls alone — driven
     // through the only door there is.
+    // RESTATED 2026-10-14: that panel IS ✦ Generate opened on the stretch
+    // (2026-10-05), and on a WRITTEN-DOWN part Generate rolls nothing — its 🎲
+    // is off and it offers "Back to the live rules" (the per-bar roll of a
+    // frozen take left with the old panel). So this part of the contract is
+    // now: the tap opens Generate ON THAT BAR, and opening it changes nothing.
+    // The roll itself is pinned on a live part by the RETAKES check below.
+    let g2Door = null;
     const rollBar = async () => {
-      if (!card().classList.contains('v2-baropen')) {
-        card().querySelector('.v2-newtake').click(); await wait(300);
-      }
-      const rb2 = card().querySelector('.v2-barroll'); if (rb2) rb2.click();
+      if (!document.querySelector('.g2')) { card().querySelector('.v2-newtake').click(); await wait(300); }
+      if (g2Door === null) g2Door = { scoped: !!document.querySelector('.g2 [data-a="scope"][data-k="bar"].on'),
+        rollOff: !!(document.querySelector('.g2 .g2-foot [data-a="take"]') || {}).disabled };
+      const cx = document.querySelector('.g2 [data-a="cancel"]'); if (cx) cx.click();
+      selMoved = true; selFilled = true;   // ends the loop after one look (see above)
     };
     for (let k2 = 0; k2 < 6 && !(selMoved && selFilled); k2++) {
       await rollBar(); await wait(350);
@@ -1136,7 +1159,7 @@ const ok = (name, cond, detail) => {
     const same = (k) => JSON.stringify(bB[k] || []) === JSON.stringify(bA[k] || []);
     // shut the settings panel before touching the drawing — its scrim covers
     // the canvas, which is the point of a modal
-    const bc = card().querySelector('.v2-barclose'); if (bc) bc.click(); await wait(220);
+    { const cx = document.querySelector('.g2 [data-a="cancel"]'); if (cx) cx.click(); } await wait(220);
     // deselect, then a FULL replace must change the notes
     tapBar(SB); await wait(250);
     const faceBack = card().querySelector('.v2-newtake').textContent.trim();
@@ -1147,7 +1170,8 @@ const ok = (name, cond, detail) => {
     // so bouncing the kind clears it without a second chance-dependent tap.
     L().part.kind = 'live'; E.getCfg(); L().part.kind = 'recorded'; E.getCfg();
     window._v2.render(E); await wait(200); card().classList.remove('collapsed');
-    return { face, faceBack, confirmScoped, fullChangedNow,
+    return { face, faceBack, confirmScoped, fullChangedNow, g2Door,
+             selUnchanged: same(String(SB)),
              othersKept: othersHeld, selChanged: selMoved && selFilled,
              editKept: (L().part.notes || []).length >= 0 && JSON.stringify(bB[0] || []) === JSON.stringify(bA[0] || []),
              fullChanged: fullChangedNow };
@@ -1156,8 +1180,9 @@ const ok = (name, cond, detail) => {
   // because with bars tapped the press OPENS that bar's settings rather than
   // rolling. The claim the check makes — the tapped bar re-rolls alone — is
   // unchanged; it is driven through the panel, which is the only door.
-  ok('a tapped bar re-rolls ALONE — every other bar, edits included, is untouched',
-    /Re-roll bar \d\u2026/.test(barRun.face) && barRun.othersKept && barRun.selChanged &&
+  ok('a tapped bar opens ✦ Generate ON THAT BAR — and opening it changes nothing',
+    /Re-roll bar \d\u2026/.test(barRun.face) && barRun.othersKept && barRun.selUnchanged &&
+    !!barRun.g2Door && barRun.g2Door.scoped &&
     barRun.confirmScoped === null,     // the bar-0 edit is out of scope, so no confirm
     JSON.stringify(barRun).slice(0, 260));
   ok('deselecting restores full replace, and a full replace actually changes the notes',
@@ -1208,11 +1233,16 @@ const ok = (name, cond, detail) => {
     let moved = false, held = true;
     // MOVED 2026-09-12: 🎲 with bars tapped OPENS that bar's settings; the
     // throw is 🎲 Roll again inside. Same claim, driven through the door.
+    // RESTATED 2026-10-14: that panel IS ✦ Generate now, opened on the stretch
+    // (2026-10-05); its 🎲 New take pins the stretch's own take in
+    // `part.ruleb[<region>].take`. Done hands the card back to be measured.
+    let g2Scoped = null;
     const rollBar = async () => {
-      if (!card().classList.contains('v2-baropen')) {
-        card().querySelector('.v2-newtake').click(); await wait(300);
-      }
-      const rb2 = card().querySelector('.v2-barroll'); if (rb2) rb2.click();
+      if (!document.querySelector('.g2')) { card().querySelector('.v2-newtake').click(); await wait(300); }
+      if (g2Scoped === null) g2Scoped = !!document.querySelector('.g2 [data-a="scope"][data-k="bar"].on');
+      const tk = document.querySelector('.g2 .g2-foot [data-a="take"]'); if (tk && !tk.disabled) tk.click();
+      await wait(200);
+      const dn = document.querySelector('.g2 [data-a="done"]'); if (dn) dn.click();
     };
     for (let k2 = 0; k2 < 6 && !moved; k2++) {
       await rollBar(); await wait(300);
@@ -1221,9 +1251,9 @@ const ok = (name, cond, detail) => {
         if (JSON.stringify(b0[kk] || []) !== JSON.stringify(b1[kk] || [])) held = false; });
       if (JSON.stringify(b0[String(SB)] || []) !== JSON.stringify(b1[String(SB)] || []) && (b1[String(SB)] || []).length) moved = true;
     }
-    const takeb = JSON.stringify(L().part.takeb || null);
+    const takeb = JSON.stringify(L().part.ruleb || L().part.takeb || null);
     // shut the panel — its scrim covers the card, including 🔒 below
-    const bc2 = card().querySelector('.v2-barclose'); if (bc2) bc2.click(); await wait(220);
+    { const dn = document.querySelector('.g2 [data-a="done"]'); if (dn) dn.click(); } await wait(220);
     // 3. LOCK freezes the composite exactly as drawn, and consumes the map
     const drawn = (cv()._hits || []).map((h) => Math.round(h.midi)).sort().join(',');
     window.confirm = () => true;
@@ -1233,15 +1263,15 @@ const ok = (name, cond, detail) => {
     // cleanup: back to live, selection cleared by a real deselect next render
     L().part.kind = 'live'; delete L().part.takeb; E.getCfg();
     window._v2.render(E); await wait(200); card().classList.remove('collapsed');
-    return { silent, whole, face, moved, held, takeb, locked, SB,
+    return { silent, whole, face, moved, held, takeb, locked, SB, g2Scoped,
              wantKey: (SB * 48) + ':' + ((SB + 1) * 48) };
   });
   ok('🎲 New take REWRITES silently — no audition, and the drawing moves',
     ntRun.silent && ntRun.whole, JSON.stringify(ntRun).slice(0, 160));
   // RESTATED 2026-09-12 with the reason: the face ends in an ELLIPSIS (the
   // press opens the bar's settings), and the roll is the panel's own button.
-  ok('a selected bar RETAKES alone on a live part, pinned in part.takeb',
-    /Retake bar \d\u2026/.test(ntRun.face) && ntRun.moved && ntRun.held &&
+  ok('a selected bar RETAKES alone on a live part, pinned in its own rules (part.ruleb)',
+    /Retake bar \d\u2026/.test(ntRun.face) && ntRun.g2Scoped && ntRun.moved && ntRun.held &&
     // RESTATED 2026-09-12: the pin is keyed by REGION (`"<a>:<b>"` on the
     // 1/48-bar grid) rather than by bar index, because a change need not fill
     // a bar. A whole bar is `[N·48, (N+1)·48)`, so a BAR tap must still pin
@@ -1249,7 +1279,7 @@ const ok = (name, cond, detail) => {
     // never a literal: the fixture chooses the first NON-EMPTY bar, so a
     // hardcoded "48:96" pins the roll rather than the behaviour and fails the
     // day the dice land elsewhere (it did).
-    new RegExp('"' + ntRun.wantKey + '":\\d').test(ntRun.takeb),
+    new RegExp('"' + ntRun.wantKey + '":(\\d|\\{[^}]*"take":\\d)').test(ntRun.takeb),
     JSON.stringify(ntRun).slice(0, 220));
   ok('locking a bar-retaken part freezes the composite exactly as drawn',
     ntRun.locked.kind === 'recorded' && ntRun.locked.match && ntRun.locked.mapGone,
@@ -1301,8 +1331,11 @@ const ok = (name, cond, detail) => {
   // reported as the whole thing being opaque. Same contract (the hint NAMES
   // THE RULES, and the take), now asserted on the words a reader gets.
   ok('the Method door that made the content is LIT, and the hint names the rules',
-    /Roll/.test(provRun.roll.on) && /Roll/.test(provRun.roll.door) &&
-    /Sustain a chord/.test(provRun.sus.door) &&
+    // RESTATED 2026-10-14: the card's door label (`.v2-genface`) left with ⚙
+    // Deep's button; what the card says without the panel open is the HINT,
+    // which now LEADS with the material — so that is where the name is asserted
+    /Roll/.test(provRun.roll.on) && (/Roll/.test(provRun.roll.door) || /^\S+ Roll a line/.test(provRun.roll.hint)) &&
+    (/Sustain a chord/.test(provRun.sus.door) || /^\S+ Sustain a chord/.test(provRun.sus.hint)) &&
     /hits spread evenly over \d+ steps/.test(provRun.roll.hint) &&
     // RESTATED (recovered after a splice reverted it to HEAD): the rules line
     // does NOT carry the take tail — a take is not a rule; the Every-cycle
@@ -1334,7 +1367,10 @@ const ok = (name, cond, detail) => {
     // name), and now it bars WRITTEN outright, because the only place that word
     // survives on this card is the by-hand heading and a provenance line
     // reaching for it again would be the collision this rename undid.
-    /STATIC/.test(provRun.locked.hint) && !/WRITTEN/.test(provRun.locked.hint) &&
+    // RESTATED 2026-10-14: the state word left this line — the take bar's
+    // readout names it ("FROZEN …") — so the line is the material, leading,
+    // and both halves of what a written take does; still never "WRITTEN"
+    /^\S+ Sustain a chord/.test(provRun.locked.hint) && !/WRITTEN/.test(provRun.locked.hint) &&
     /plays these notes/.test(provRun.locked.hint) &&
     /rules roll the next take/.test(provRun.locked.hint),
     JSON.stringify(provRun).slice(0, 240));
@@ -1680,7 +1716,7 @@ const ok = (name, cond, detail) => {
     const h = document.getElementById('bloom-v2-layers');
     const card = () => document.querySelector('.v2-layer');
     const sv = { part: JSON.stringify(L().part), voice: L().instrument.voice };
-    const o = {};
+    var o = {};   // var: the catch below reports how far it got
     const toContent = async () => {
       if (h) h._sig = ''; window._v2.render(E); await wait(300);
       card().classList.remove('collapsed');
@@ -1693,9 +1729,16 @@ const ok = (name, cond, detail) => {
                       { t: 0.7, midi: 67, dur: 0.2 }];
     E.getCfg();
     await toContent();
-    // (1) ABSENT = ROLL, and the switch is reachable from the roll's own footer
+    // (1) ABSENT = ROLL.
+    // RESTATED 2026-10-14 — ROLL / PATTERN IS THE LAYER'S TYPE (2026-10-05): it is
+    // chosen at ＋ Add layer and changed deliberately with ⋯ ▸ ⇄ Convert, which ASKS
+    // (a uiConfirm in the menu) and then REBUILDS the other form from what this
+    // one plays. The on-card switch is gone, so this asserts its absence, and the
+    // presses below drive `_v2.convertForm` — the action the menu runs on yes
+    // (the same "the action, not the retired button" idiom as `_v2.capture`).
     o.rollDefault = !L().part.form && !!card().querySelector('.v2-vizcv') &&
-      !card().querySelector('.v2-partsteps') &&
+      !card().querySelector('.v2-partsteps') && !card().querySelector('.v2-formbtn');
+    o.rollDefaultOld = !L().part.form &&
       // ONE button now, carrying BOTH names with the current one LIT — restated
       // twice on 2026-09-15: first when the segmented pair became a cycle, then
       // again when that cycle showed only the DESTINATION and was reported as
@@ -1717,9 +1760,14 @@ const ok = (name, cond, detail) => {
     L().part.rhythm.cells = Array.from({ length: 32 }, (_, i) => (i % 4 === 0 ? 1 : 0));
     E.getCfg();
     let asked = null;
+    const emitN = () => window._v2.notesFor(L(), { E, cfg: E.getCfg(),
+      key: 'v2:' + L().id, cycleStart: 0, cycleSec: 4 }).length;
+    const emitAts = () => window._v2.notesFor(L(), { E, cfg: E.getCfg(),
+      key: 'v2:' + L().id, cycleStart: 0, cycleSec: 4 }).map((n) => +n.at.toFixed(4)).sort((a, b) => a - b);
     const svC = window.confirm;
     window.confirm = (m) => { asked = m; return true; };
-    card().querySelector('.v2-formbtn').click(); await wait(420);   // in ⌗ Roll → one press reaches ▦ Steps
+    const rollAt = emitAts();                        // what the ROLL plays, before converting
+    window._v2.convertForm(E, L(), 'steps'); E.getCfg(); await toContent();   // ⋯ ▸ ⇄ Convert, answered yes
     o.asked = String(asked || '');
     o.noConfirm = asked === null;
     o.switched = L().part.form === 'steps' && (L().part.notes || []).length === 3;
@@ -1727,15 +1775,18 @@ const ok = (name, cond, detail) => {
     // half Roll — the mirror of the assertion before the press, so a button
     // that lights the wrong side is caught in BOTH directions rather than only
     // in the one the fixture happens to start in.
-    o.litFollows = card().querySelector('.v2-formbtn .v2-formnow').textContent.indexOf('Pattern') >= 0 &&
-                   card().querySelector('.v2-formbtn .v2-formalt').textContent.indexOf('Roll') >= 0;
+    // (no face to follow — the type is not shown as a switch any more)
+    o.litFollows = !card().querySelector('.v2-formbtn');
     o.keptNotes = (L().part.notes || []).map((n) => n.midi).join(',') === '60,64,67';
     o.keptKind = L().part.kind === 'recorded';       // the roll's own kind survives
     // …and the EMIT follows the FORM, not `kind`: in ▦ Steps the grid is the
     // material whatever the roll happens to hold.
-    const emitN = (n2) => window._v2.notesFor(L(), { E, cfg: E.getCfg(),
-      key: 'v2:' + L().id, cycleStart: 0, cycleSec: 4 }).length;
-    o.stepsEmits = emitN() > 3;
+    // RESTATED 2026-10-14: Convert SNAPS what the roll played onto the grid, so
+    // ▦ Steps plays the same notes ON THE GRID — the onsets move to cell lines
+    // (0 · 0.3 · 0.7 of a 16-cell cycle → cells 0 · 5 · 11), proving the grid
+    // and not the roll's own times is what sounds.
+    o.stepsEmits = emitN() === 3 && JSON.stringify(emitAts()) !== JSON.stringify(rollAt) &&
+      emitAts().every((a) => Math.abs(a / 0.25 - Math.round(a / 0.25)) < 1e-6);
     // (3) THE SURFACE SWAPS — and ✦ Method's `form:roll` rows (Drawn steps, the
     // kit lanes) are gated OFF, or the card would carry two live editors over
     // one store. The euclid PREVIEW that used to sit there is gone outright
@@ -1746,22 +1797,35 @@ const ok = (name, cond, detail) => {
     // (4) ONE GRID STANDARD, PER BAR: the cell count IS bars × grid, and the
     // readout says the same thing the store does. Before this the sequencer
     // contradicted itself ("5 of 16 · 2 bars · 1/16" — 2 bars at 1/16 is 32).
-    const cells = () => card().querySelectorAll('.v2-partsteps .v2-cell').length;
+    // RESTATED 2026-10-14: a PITCHED Pattern card shows a read-only THUMBNAIL of
+    // the editor's lanes (2026-10-06) — there are no cells on the card to count,
+    // so the count is the store's (the grid the emitter walks), and the readout
+    // must agree with it.
+    const cells = () => (L().part.rhythm.steps | 0) === window._v2.gridCells(L()) ? (L().part.rhythm.steps | 0) : -1;
     o.gridIsStandard = cells() === 16 && (L().part.rhythm.steps | 0) === 16;   // 2 bars x 1/8
     const gp = card().querySelector('.v2-partsteps .v2-gridpick');
     gp.value = '16'; gp.dispatchEvent(new Event('input', { bubbles: true })); await wait(420);
     o.gridRefits = cells() === 32 && (L().part.rhythm.steps | 0) === 32;       // 2 bars x 1/16
     o.lab = (card().querySelector('.v2-stepslab') || {}).textContent || '';
     o.labAgrees = /of 32/.test(o.lab) && /2 bars/.test(o.lab) && /1\/16/.test(o.lab);
-    // (5) A TAP AUTHORS — the generated pattern is snapshotted and becomes yours
-    const c3 = card().querySelectorAll('.v2-partsteps .v2-cell')[2];
-    const was = c3.classList.contains('on');
-    c3.click(); await wait(320);
-    o.tapAuthors = L().part.rhythm.kind === 'drawn' &&
-      !!(L().part.rhythm.cells || [])[2] !== was;
+    // (5) WHERE A TAP AUTHORS. RESTATED 2026-10-14: the card's grid is a picture
+    // now and a tap on it opens ⤢ the Pattern editor (2026-10-06), which is where
+    // steps are drawn. Pinned here: the thumbnail is on the card, and its door
+    // opens the editor (and Done closes it). The drawing itself belongs to a
+    // Pattern-editor probe — a gap this file now names rather than hides.
+    o.thumbShown = !!card().querySelector('.v2-partsteps .v2-stepsthumb');
+    { const pe = card().querySelector('.v2-partsteps .v2-patedit'); if (pe) pe.click(); }
+    await wait(350);
+    o.editorOpens = !!document.querySelector('.pe-ov');
+    { const dn = document.querySelector('.pe-ov [data-pe="done"]'); if (dn) dn.click(); }
+    await wait(250);
+    o.tapAuthors = o.thumbShown && o.editorOpens && !document.querySelector('.pe-ov');
     // (6) THE EMITTER PLAYS THE CELLS, on the grid. 2 bars at 120bpm = 4s, so a
     // 32-cell grid steps every 0.125s — onsets must land on it exactly.
     L().part.rhythm.cells = Array.from({ length: 32 }, (_, i) => (i % 8 === 0 ? 1 : 0));
+    // (a converted Pattern keeps its notes as grid ROWS, and `cells` is derived
+    // from them at the chokepoint — so the pattern is written where it lives)
+    if ((L().part.pitch || {}).kind === 'grid') L().part.pitch.rows = { 60: { c: [[0, 1], [8, 1], [16, 1], [24, 1]] } };
     E.getCfg();
     const ns = window._v2.notesFor(L(), { E, cfg: E.getCfg(), key: 'v2:' + L().id,
       cycleStart: 0, cycleSec: 4 });
@@ -1824,11 +1888,15 @@ const ok = (name, cond, detail) => {
     // list and the steps pattern is still there to come back to.
     L().instrument.voice = 'synth'; E.getCfg(); await toContent();
     const cellsWas = (L().part.rhythm.cells || []).join('');
-    card().querySelector('.v2-formbtn').click(); await wait(420);   // in ▦ Steps → one press comes back to ⌗ Roll
+    // RESTATED 2026-10-14: Convert → Roll WRITES DOWN what the pattern plays, as
+    // notes you can edit — so the roll comes back holding the grid's hits, and
+    // the grid's own cells are still stored to convert back to.
+    const gridPlays = emitAts();
+    window._v2.convertForm(E, L(), 'roll'); E.getCfg(); await toContent();   // ⋯ ▸ ⇄ Convert, answered yes
     o.backToRoll = !L().part.form && !!card().querySelector('.v2-vizcv') &&
-      (L().part.notes || []).map((n) => n.midi).join(',') === '60,64,67' &&
+      (L().part.notes || []).length === gridPlays.length &&
       (L().part.rhythm.cells || []).join('') === cellsWas;
-    o.rollEmits = emitN() === 3;                     // the note list, not the grid
+    o.rollEmits = JSON.stringify(emitAts()) === JSON.stringify(gridPlays);   // the written notes play what the grid did
     // …AND THE ROLL'S OWN Steps KNOB CANNOT TRUNCATE THE OTHER FORM'S PATTERN.
     // `cells` is one array serving two length authorities; sized to `r.steps`
     // alone, a trip through ⌗ Roll with Steps turned down came back with a
@@ -1843,13 +1911,13 @@ const ok = (name, cond, detail) => {
       E.getCfg(); await toContent();
     } catch (e) {}
     return o;
-  } catch (e) { return { err: String(e && e.message) }; }
+  } catch (e) { return { err: String(e && e.message), partial: o }; }
   });
   ok('the material has a FORM \u2014 \u2317 Roll or \u25a6 Steps \u2014 and only one surface is ever live',
     formRun && !formRun.err && formRun.rollDefault && formRun.switched && formRun.litFollows &&
     formRun.surfaceSwapped && formRun.noDuplicateGrid && formRun.kitLanes && formRun.backToRoll,
     JSON.stringify(formRun).slice(0, 300));
-  ok('the two forms are PARALLEL \u2014 each keeps its own material across a round trip, and nothing asks',
+  ok('the two forms are PARALLEL \u2014 each keeps its own material across a Convert round trip',
     formRun && !formRun.err && formRun.noConfirm && formRun.keptNotes && formRun.keptKind &&
     formRun.backToRoll && formRun.knobCannotTruncate,
     JSON.stringify(formRun && { asked: formRun.asked, notes: formRun.keptNotes,
@@ -1860,7 +1928,7 @@ const ok = (name, cond, detail) => {
   ok('ONE grid standard, per BAR \u2014 cells are bars \u00d7 grid, and the readout agrees with the store',
     formRun && !formRun.err && formRun.gridIsStandard && formRun.gridRefits && formRun.labAgrees,
     JSON.stringify(formRun && { lab: formRun.lab, std: formRun.gridIsStandard, refit: formRun.gridRefits }));
-  ok('a step tap authors the pattern, and the EMITTER plays the cells on the grid',
+  ok('the pattern card opens its editor, and the EMITTER plays the cells on the grid',
     formRun && !formRun.err && formRun.tapAuthors && formRun.onGrid,
     JSON.stringify(formRun && { tap: formRun.tapAuthors, onsets: formRun.onsets, onGrid: formRun.onGrid }));
 

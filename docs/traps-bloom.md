@@ -23,6 +23,20 @@
   for affected projects, and that is the honest outcome — there is no silent way to retire a feature
   that made sound. Restate every gate check that DROVE the field onto a surviving one rather than
   deleting it (the check was pinning the fold/gate, not the field).
+- **A BAR IS THE METER'S BAR, NOT FOUR QUARTERS (time signature, 2026-10-14).** Bar seconds are
+  `(60 / bpm) * _ambBarQ()` (17-ambient) / `barSec(cfg)` (v2) — never a literal `* 4` or `240 /`.
+  Every per-bar COUNT in v2 (⊞ grid, ⊞ Resolution, figure steps, pulse notes) is a 4/4 NOTE VALUE;
+  the bar holds `V2.barCells(n)` of them, and a per-bar pattern is CUT or WRAPPED at the bar line.
+  Beat positions come from `V2.meterBeats()` (7/8 = 1,1,1.5 quarters), never `% 4`. Generate keeps
+  the two apart: `spbOf` = note value (labels, Grid chips), `cpbOf` = cells (geometry).
+  `V2.tilesBar(p)` is the ONE "counts per bar" test (◫ Fill, or any 1-bar part off 4/4).
+- **A PART'S OWN METER (`prog.parts[i].meter`) is converted at every CLOCK read, never stored
+  scaled.** The clock counts SONG bars; a part's chords/hangs/open length are in the PART'S bars,
+  so a clock read is `_ambChLen(cfg, chords, i, bpc)` / `× _ambChordScale(cfg, idx)` /
+  `× _ambPartMeterScale(cfg, pi)`. A new raw `c.bars` read in a timing path silently plays a 3/4
+  part in 4/4 bars. Clock memos key on `_ambMeterSig`. In v2 the part meter is a DYNAMIC SCOPE
+  (`withPartMeter`, entered by `notesFor` when `ctx.pi` has one); anything measuring the clock
+  inside it must use `songBarSec`, or the scale is applied twice.
 - **The numeric backfill clobbers non-number defaults.** `Number.isFinite(true) === false`, so a
   BOOLEAN or OBJECT in a layer's defaults is reset on every normalize. Keep additive booleans/objects
   OUT of `_ambDefaultLayer` and coerce them only when present.
@@ -2159,6 +2173,13 @@ is the interface. v2 decides only "what notes, when" — everything downstream o
   four outcomes, because `n: 1` gives one onset a cycle and one onset makes every pitch rule
   identical. `recipeSeed` lifts ONLY a field that would leave the new kind inert, and only on an
   explicit recipe edit. Any new kind needs a `RECIPE_NEEDS` entry or it inherits the same trap.
+- **THE ARRANGEMENT PLAN IS MEMOISED ON `_ambGridSig` — EVERY FIELD THAT CHANGES THE VISIT COUNT
+  MUST BE IN IT (2026-10-09).** A grid-less part's `plays` was missing, so 4× → 1× kept playing the
+  cached 4-visit plan until a reload (reported as "cadence is not updating"). Adding a new per-part or
+  per-round count (`arrGrid.reps` included)? Put it in the sig in the same change.
+- **A CARD FACE WRITTEN ONCE AT PANEL BUILD DOES NOT FOLLOW PLAYBACK.** The ◫ Per part chip read
+  `partFor` once; in 👁 View the picture follows the heard part, so the chip went stale at the first
+  boundary. The v2 file's 500 ms readout tick (first IIFE — use `window._v2`, not `V2`) now repaints it.
 - **HITS ARE A STAGE NOW, NOT A RHYTHM-TAB TILE (2026-10-09).** Generate's Hits → Style → Lengths stages
   own `rhythm.kind` and the length rules; a style tap REBUILDS the part, so `keepOwn` puts `part.ownHits` /
   `part.ownLens` choices back on top — any new style path must go through it or it silently eats the user's

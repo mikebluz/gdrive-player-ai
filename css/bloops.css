@@ -4796,7 +4796,8 @@
    line ran straight through them and read as a stray rule colliding with their
    borders. The left edge and the layer name already carry the part; a third marker
    was belt, braces and a piece of string. */
-.v2-layer[data-part] > .ambient-layer-head .ambient-layer-name { color: var(--pt); }
+/* only an ON layer wears the part colour — an off one keeps the toggle's grey, so on/off reads at a glance (2026-10-09) */
+.v2-layer[data-part] > .ambient-layer-head .ambient-toggle.on .ambient-layer-name { color: var(--pt); }
 .v2-layer.v2-soloed { outline: 1px solid #f0b64a; outline-offset: -1px; }
     .v2-layer.v2-soloed .ambient-layer-name::after { content: ' S'; color: #f0b64a; font-weight: 700; }
     .ambient-euclid-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -10685,12 +10686,19 @@
        given a block of its own: a segmented row in this panel has one look, and a
        new class with no CSS inherits nothing (measured 30x19 against its siblings'
        112x29 — the documented bolted-on-control bug). */
-    .gv-div-opt, .gv-acc-opt, .gv-noise-opt {
-      flex: 1; padding: 6px 0; border-radius: 6px;
+    .gv-div-opt, .gv-acc-opt, .gv-noise-opt, .gv-meter-opt {
+      flex: 1; min-width: 0; padding: 6px 0; border-radius: 6px;
       background: rgba(159,122,234,0.12); border: 1px solid rgba(159,122,234,0.35);
       color: #e2bdf6; font-size: 0.8rem; cursor: pointer;
     }
-    .gv-div-opt.active, .gv-acc-opt.active, .gv-noise-opt.active { background: rgba(192,38,211,0.35); border-color: #c026d3; color: #fff; }
+    .gv-div-opt.active, .gv-acc-opt.active, .gv-noise-opt.active, .gv-meter-opt.active { background: rgba(192,38,211,0.35); border-color: #c026d3; color: #fff; }
+    /* Time signature: the readout between − and + is a value, not a button you press. */
+    #mt-num { cursor: default; opacity: 1; font-weight: 700; }
+    .gv-meter-opt:disabled:not(#mt-num) { opacity: 0.4; cursor: default; }
+    .groove-divs.meter-common { flex-wrap: wrap; }
+    .groove-divs.meter-common .gv-meter-opt { flex: 1 1 calc(25% - 6px); }
+    .meter-hint { font-size: 0.75rem; color: #a0aec0; line-height: 1.35;
+      white-space: normal; overflow-wrap: anywhere; min-width: 0; }
     /* Generate Sequence top controls: label + centered numeric input
        flanked by large −/+ steppers. */
     .euc-nums { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
@@ -17295,9 +17303,12 @@ select.ambient-select.tsq-partsel { flex: 1 1 auto; width: auto; min-width: 0; }
    The " · " separators stay in the text for readers and are hidden here. */
 .v2-partviz .v2-vizlab.v2-lx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 6px; font-size: 0.72rem; line-height: 1.35; }
 .v2-vizlab.v2-lx .v2-lx-sep { display: none; }
-.v2-vizlab.v2-lx .v2-lx-head { flex: 1 1 100%; min-width: 0; color: #e2e0f5; font-size: 0.8rem; font-weight: 600; overflow-wrap: anywhere; }
-.v2-vizlab.v2-lx .v2-lx-facts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.v2-vizlab.v2-lx .v2-lx-fact { padding: 1px 8px; border: 1px solid #2d2d3f; border-radius: 999px; background: #14142a; color: #a9b4d0; white-space: nowrap; }
+/* ONE LINE, NOT A WALL (2026-10-09, user: "less duplication and less whitespace") — the
+   state word and the facts share a row as plain text; no pills, no row of their own */
+.v2-vizlab.v2-lx .v2-lx-head { flex: 0 1 auto; min-width: 0; color: #e2e0f5; font-size: 0.8rem; font-weight: 600; overflow-wrap: anywhere; }
+.v2-vizlab.v2-lx .v2-lx-facts { display: inline; min-width: 0; color: #a9b4d0; overflow-wrap: anywhere; }
+.v2-vizlab.v2-lx .v2-lx-facts .v2-lx-sep { display: inline; color: #55556e; }
+.v2-vizlab.v2-lx .v2-lx-fact { white-space: nowrap; }
 .v2-vizlab.v2-lx .v2-lx-warn { flex: 1 1 100%; color: #f6ad55; overflow-wrap: anywhere; }
 .v2-vizlab.v2-lx .v2-lx-more { flex: 1 1 100%; color: #a0aec0; overflow-wrap: anywhere; }
 .v2-vizlab.v2-lx .v2-lx-hint { flex: 1 1 100%; color: #6b6b8a; font-size: 0.68rem; overflow-wrap: anywhere; }
@@ -17971,6 +17982,7 @@ button.sch-passlab:hover, button.sch-passlab.on { border-color: #4b3b78; backgro
     .pov2-meta { font-size: 0.76rem; color: #8d8ab0; overflow-wrap: anywhere; }
     .pov2-keyarea { cursor: pointer; }
     .pov2-meta .pov2-keyown { color: #f5c27a; font-weight: 700; cursor: pointer; }
+    .pov2-meta .pov2-meterown { color: #f5c27a; font-weight: 700; }
     .pov2-head .ambient-pov-dots { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; }
 
     /* chords: as wide as they are held — a FIXED 64px per bar (inline width; see the
@@ -18533,3 +18545,20 @@ button.sch-passlab:hover, button.sch-passlab.on { border-color: #4b3b78; backgro
 /* ✎ Edit + ↻ Loop stay on one row together (the part bar) */
 .ambient-curpart-btns { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .ambient-curpart-btns .ambient-curpart-loop { margin-left: 0; }
+
+/* ⏱ the schedule's readout in a v2 card head — one small line, never a new row */
+.v2-layer .ambient-layer-head .v2-schedtag { flex: 0 1 auto; min-width: 0; padding: 2px 8px; border-radius: 10px; font-size: 0.68rem; font-weight: 700;
+  color: #a9a6c7; background: #1b1b30; border: 1px solid #2d2d4a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%; }
+.v2-layer .ambient-layer-head .v2-schedtag.sch-silent { color: #f6ad55; border-color: #5a4520; background: #2a2112; }
+.v2-layer .ambient-layer-head .v2-schedtag.sch-plays { color: #9ae6b4; border-color: #22543d; background: #102a1e; }
+.v2-layer .ambient-layer-head .v2-schedtag.sch-solo { color: #fbd38d; border-color: #b7791f; background: #2d2207; }
+/* EQUAL SPACE BETWEEN THE TOP-LEVEL BLOCKS (2026-10-09, user: "white space between top
+   level components should be equal") — the Bloom column is a flex column with a 12px
+   gap; the area strip's 8px bottom margin and the part bar's 8px/4px margins were
+   ADDED to it (measured 20 · 20 · 16 px). The gap alone spaces them now. */
+#mix-bloom-host > .ambient-areas, .ambient-inner > .ambient-areas { margin-bottom: 0; }
+#mix-bloom-host > .ambient-curpart, .ambient-inner > .ambient-curpart { margin: 0; }
+
+/* ◫ the part a take was rolled for, in that part's colour */
+.v2-bkpart { margin-left: 6px; padding: 1px 7px; border-radius: 8px; font-size: 0.68rem; font-weight: 700; white-space: nowrap;
+  color: var(--pt, #c4b5fd); border: 1px solid color-mix(in srgb, var(--pt, #9f7aea) 55%, transparent); background: color-mix(in srgb, var(--pt, #9f7aea) 14%, transparent); }

@@ -196,7 +196,122 @@
   function barSec(cfg) {
     const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm
       : ((typeof _ambBpm === 'function') ? _ambBpm() : 120);
-    return (60 / Math.max(20, bpm)) * 4;
+    return (60 / Math.max(20, bpm)) * barQ();
+  }
+  // ── THE METER (2026-10-14) ──────────────────────────────────────────────
+  // `barQ()` is the bar's length in QUARTER NOTES from the song's time
+  // signature (03-audio-bus-fx `meterQuarters`) — 4 at 4/4, 3 at 3/4, 3.5 at
+  // 7/8. Every per-bar count in this engine (the ⊞ grid, ⊞ Resolution, a
+  // figure's steps, a pulse's notes a bar) is a NOTE VALUE written against a
+  // 4/4 bar, so a bar holds `barCells(n)` = n × q / 4 of them: 1/16 is 12
+  // cells in 3/4 and 14 in 7/8. A per-bar pattern is the 4/4 pattern CUT (or,
+  // past 4/4, WRAPPED) at the bar line — how a drummer plays a groove in an
+  // odd meter. At 4/4 every one of these is bit-identical to the old `* 4`.
+  // A PART'S OWN TIME SIGNATURE is in force while `notesFor` computes a pass of
+  // that part (`ctx.pi`), so a per-part layer counts the part's bars; this is
+  // that dynamic scope (0 = the song's meter). A whole-song layer has no `pi`
+  // and keeps the song's bar through a 3/4 bridge — it plays across it.
+  let _mCtx = null;                              // {num, den} while a part's meter is in force
+  function partMeterOf(ctx) {
+    if (!ctx || !ctx.cfg || !Number.isFinite(ctx.pi) || ctx.pi < 0 || typeof _ambPartMeter !== 'function') return null;
+    return _ambPartMeter(ctx.cfg, ctx.pi | 0);
+  }
+  const sameMeter = (a, b) => !!(a && b && a.num === b.num && a.den === b.den);
+  // run `fn` with part `pi`'s own meter in force (or as is, when it has none)
+  function withPartMeter(cfg, pi, fn) {
+    const m = partMeterOf({ cfg, pi });
+    if (!m || sameMeter(m, _mCtx)) return fn();
+    const sv = _mCtx; _mCtx = m;
+    try { return fn(); } finally { _mCtx = sv; }
+  }
+  // the scale from song bars to part bars at a window (1 with no override)
+  function partScaleOf(cfg, pi) {
+    return (Number.isFinite(pi) && pi >= 0 && typeof _ambPartMeterScale === 'function') ? _ambPartMeterScale(cfg, pi | 0) : 1;
+  }
+  // the SONG'S bar in seconds whatever part meter is in force — the clock's
+  // own unit, for anything that measures windows on the arrangement clock
+  function songBarSec(cfg) { const sv = _mCtx; _mCtx = null; try { return barSec(cfg); } finally { _mCtx = sv; } }
+  function barQ() {
+    if (_mCtx) return _mCtx.num * 4 / _mCtx.den;
+    try { if (typeof meterQuarters === 'function') { const q = meterQuarters(); if (q > 0) return q; } } catch (e) {}
+    return 4;
+  }
+  function barCells(n) { return Math.max(1, Math.round((n || 16) * barQ() / 4)); }
+  // "On beats 1 and 3" in 4/4 — the odd-numbered beats of THIS meter's bar
+  // (the ones `mixAt: 'strong'` lands on): "On beat 1" in 6/8, "1, 3 and 5" in 5/4
+  function strongBeatsTxt() {
+    const nb = meterBeats().length, odd = [];
+    for (let k = 0; k < nb; k += 2) odd.push(k + 1);
+    return odd.length === 1 ? 'On beat 1' : 'On beats ' + odd.slice(0, -1).join(', ') + ' and ' + odd[odd.length - 1];
+  }
+  // DOES THIS PART'S RULE COUNT PER BAR (and tile)? ◫ Fill on a multi-bar part
+  // always has; off 4/4 a ONE-bar part does too, because its cycle IS the bar
+  // and a 4/4 count spread over a 3/4 bar is no note value at all. At 4/4 the
+  // second arm is off, so this is exactly the old `fill` test.
+  // ── A METER CHANGE KEEPS DRAWN NOTES ON THEIR BEATS (2026-10-14) ─────────
+  // A written/recorded note is stored as a fraction of its CYCLE, and the cycle
+  // is `bars` bars — so a meter change alone would STRETCH every note with the
+  // bar (beat 4 of a 4/4 bar landing at 3.0 of a 3/4 one). This re-times them
+  // so each onset keeps its position in QUARTERS. The part keeps its bar count
+  // when every onset still fits; otherwise it grows to the fewest whole bars
+  // that hold them — a meter change never deletes a note. Free-clock parts are
+  // timed in ms and are left alone, as are step grids (their cells are 16ths).
+  // `scope`: 'song' = the records that play in the song's meter; a part index
+  // = that part's records. Returns how many records moved.
+  function remeterRecord(p, q0, q1) {
+    if (!p || p.clock === 'free' || !Array.isArray(p.notes) || !p.notes.length) return false;
+    if (!(q0 > 0 && q1 > 0) || Math.abs(q0 - q1) < 1e-9) return false;
+    const bars = Math.max(0.0625, +p.bars || 1), totQ = bars * q0;
+    const maxQ = p.notes.reduce((m, n) => Math.max(m, (+n.t || 0) * totQ), 0);
+    let nb = bars;
+    if (maxQ >= bars * q1 - 1e-6) nb = Math.min(64, Math.floor(maxQ / q1 + 1e-6) + 1);
+    const k = totQ / (nb * q1);                      // old cycle fraction → new
+    p.notes.forEach((n) => {
+      n.t = Math.min(0.99999, Math.max(0, (+n.t || 0) * k));
+      n.dur = Math.max(0.001, Math.min((+n.dur || 0.25) * k, 1 - n.t));
+    });
+    p.bars = nb;
+    return true;
+  }
+  function remeterLayers(cfg, q0, q1, scope) {
+    let moved = 0;
+    const partHasOwn = (pi) => !!(typeof _ambPartMeter === 'function' && _ambPartMeter(cfg, pi));
+    const hit = (pi) => (scope === 'song' ? !(pi >= 0 && partHasOwn(pi)) : pi === scope);
+    layersOf(cfg).forEach((L) => {
+      if (!L || !L.part) return;
+      const perPart = Number.isFinite(L.partFor) && (L.parts || L.partAll);
+      if (!perPart) { if (scope === 'song' && remeterRecord(L.part, q0, q1)) moved++; return; }
+      if (hit(L.partFor | 0) && remeterRecord(L.part, q0, q1)) moved++;
+      if (L.parts && typeof L.parts === 'object') Object.keys(L.parts).forEach((k) => {
+        if ((k | 0) !== (L.partFor | 0) && hit(k | 0) && remeterRecord(L.parts[k], q0, q1)) moved++;
+      });
+      if (scope === 'song' && L.partAll && typeof L.partAll === 'object' && remeterRecord(L.partAll, q0, q1)) moved++;
+    });
+    return moved;
+  }
+  function tilesBar(p) {
+    const bars = +(p && p.bars) || 1;
+    return (p.barsMode === 'fill' && bars > 1 + 1e-9) || (barQ() !== 4 && Math.abs(bars - 1) < 1e-9);
+  }
+  // The bar's BEATS, each a length in quarters (4/4 → [1,1,1,1], 6/8 →
+  // [1.5,1.5], 7/8 → [1,1,1.5]); `meterBeatIndex(q)` is which beat starts at
+  // quarter position `q` within the bar, or -1 when `q` is not a beat.
+  let _mbKey = '', _mbVal = [1, 1, 1, 1];
+  function meterBeats() {
+    try {
+      if (typeof meterInfo === 'function' && typeof getMeter === 'function') {
+        const m = _mCtx || getMeter(), k = m.num + '/' + m.den;
+        if (k !== _mbKey) { _mbKey = k; _mbVal = meterInfo(m.num, m.den).beats; }
+        return _mbVal;
+      }
+    } catch (e) {}
+    return [1, 1, 1, 1];
+  }
+  function meterBeatIndex(q) {
+    const bs = meterBeats();
+    let at = 0;
+    for (let k = 0; k < bs.length; k++) { if (Math.abs(q - at) < 1e-4) return k; at += bs[k]; }
+    return Math.abs(q - at) < 1e-4 ? 0 : -1;   // a hair before the bar line is the next downbeat
   }
 
   // ── NORMALIZE ───────────────────────────────────────────────────────────
@@ -954,7 +1069,7 @@
   };
   // …and over one CYCLE, which is what a note's `t`/`dur` are fractions of.
   const gridCells = (L) => Math.max(1, Math.round(Math.max(0.0625,
-    (L && L.part && L.part.bars) || 1) * gridPerBar(L)));
+    (L && L.part && L.part.bars) || 1) * gridPerBar(L) * barQ() / 4));
 
   // ── A REGION OF THE CYCLE ───────────────────────────────────────────────
   // Selection, per-region takes and per-region rules were all keyed by BAR
@@ -1355,7 +1470,10 @@
       if (q && typeof q === 'object') {
         const names = Array.isArray(q.names) ? q.names.filter((x) => typeof x === 'string' && x).slice(0, 64) : [];
         const o = { on: q.on ? 1 : 0, names: names };
-        if (q.order === 'shuffle') o.order = 'shuffle';
+        // ORDER (2026-10-09, user: "forward, reverse, shuffle, etc"): absent = in order ·
+        // 'back' backwards · 'pingpong' there and back · 'shuffle' a new deal each round
+        // through · 'random' any take each pass (a take may come up twice running)
+        if (['back', 'pingpong', 'shuffle', 'random'].indexOf(q.order) >= 0) o.order = q.order;
         if (o.on || names.length) L.bankPlay = o; else delete L.bankPlay;
       } else delete L.bankPlay;
     }
@@ -1656,7 +1774,7 @@
       // with Steps turned down. The arrays keep the LONGER of the two, and the
       // tail is inert — every reader (the emitter, both grids) iterates
       // `r.steps` and indexes directly, with no modulo over the array.
-      const gcells = clamp(Math.round(Math.max(0.0625, p.bars) * gridPerBar(L)), 1, 256);
+      const gcells = clamp(Math.round(Math.max(0.0625, p.bars) * gridPerBar(L) * barQ() / 4), 1, 256);
       if (p.form === 'steps') r.steps = gcells;
       // …but ONLY where there is something to protect. An untouched euclid roll
       // layer keeps exactly `r.steps` as it always did — otherwise every layer
@@ -2917,11 +3035,43 @@
     });
     return true;
   }
+  // ── A GROOVE IN ANOTHER METER: BEAT FOR BEAT (2026-10-14) ───────────────
+  // A ♦ Beat lane is written on a 4/4 bar. Cutting it at a 3/4 bar line keeps
+  // the kick on 1-2-3 by luck, and in 6/8 or 7/8 it lands nowhere near the
+  // beats. So off a plain four-beat bar the lane is laid out BEAT BY BEAT: the
+  // hits of 4/4 beat k go on the meter's beat k (fewer beats drop the end of
+  // the groove, more beats start it again), placed at the same fraction of
+  // that beat. Inside a beat of THREE (compound 6/8, 9/8, 12/8) the straight
+  // subdivisions fold onto the triplet grid — the "and" lands on the third
+  // eighth, the shuffle every compound groove is built on.
+  function plainFourBar() { const mb = meterBeats(); return mb.length === 4 && mb.every((b) => b === 1); }
+  function barRowMapped(row, per, cpb) {
+    const mb = meterBeats(), out = new Array(cpb).fill(0);
+    let at = 0;
+    for (let m = 0; m < mb.length; m++) {
+      const len = mb[m], src = m % 4;
+      const comp = Math.abs(len - 1.5) < 1e-6 || Math.abs(len - 0.75) < 1e-6;
+      for (let j = 0; j < per; j++) {
+        if (!row[j]) continue;
+        const x = j * 4 / per, k = Math.floor(x + 1e-9);
+        if (k !== src) continue;
+        let fr = x - k;
+        if (comp) fr = fr < 0.5 ? fr * 4 / 3 : 2 / 3 + (fr - 0.5) * 2 / 3;
+        const c = Math.round((at + fr * len) * per / 4);
+        if (c >= 0 && c < cpb) out[c] = 1;
+      }
+      at += len;
+    }
+    return out;
+  }
   function beatLanes(p, steps, seed, perBar) {
     const b = p && p.rhythm && p.rhythm.beat;
     if (!b || !Array.isArray(b.lanes)) return null;
     const st = Math.max(1, steps | 0);
     const per = Math.max(1, (perBar | 0) || st);
+    // THE BAR'S OWN CELLS: the 4/4 pattern is cut (3/4) or wrapped (5/4) at
+    // the bar line. Only when the caller asked per bar; `per` itself at 4/4.
+    const cpb = perBar ? barCells(per) : per;
     const vary = clamp(b.vary | 0, 0, 100) / 100;
     const out = [];
     let any = false;
@@ -2931,11 +3081,12 @@
       if (pu <= 0) { out.push(new Array(st).fill(0)); continue; }
       let row = [];
       try { row = euclidCells(pu, per, e.r | 0) || []; } catch (x) { row = []; }
+      const brow = (perBar && !plainFourBar()) ? barRowMapped(row, per, cpb) : null;   // null at 4/4
       const cells = new Array(st);
       for (let i = 0; i < st; i++) {
         // THE PATTERN REPEATS, the vary does not — `sd` keys on the absolute
         // step, so a long cycle breathes instead of being eight identical bars.
-        let on = row[i % per] ? 1 : 0;
+        let on = (brow ? brow[i % cpb] : row[(i % cpb) % per]) ? 1 : 0;
         if (vary > 0) {
           // keyed on (layer-seed, lane, step) so one lane's draw cannot shift
           // another's — the same isolation the chance rhythm keeps
@@ -3081,7 +3232,7 @@
   function normStmt(st) {
     st.u = (Array.isArray(st.u) ? st.u : []).map((x) => clamp(Math.round(+x) || 0, 0, 1e6)).filter((x) => x > 0).slice(0, 32);
     if (!st.u.length) st.u = [4, 2, 1, 1];
-    st.span = clamp(Math.round((+st.span || 4) * 4) / 4, 1, 32);
+    st.span = clamp(Math.round((+st.span || barQ()) * 4) / 4, 1, 32);   // absent = one bar of the meter
     if (+st.breath > 0) st.breath = clamp(Math.round(+st.breath * 4) / 4, 0, st.span - 0.25); else delete st.breath;
     if (st.re !== 'rot' && st.re !== 'mir') delete st.re;
     if (st.grid !== 'snap') delete st.grid;
@@ -3093,7 +3244,7 @@
   // profile of its own, so a lane can follow the kick the beat already plays.
   const laneShift = (ons, off, p) => {
     if (!off) return ons;
-    const d = off / (Math.max(0.25, +p.bars || 1) * 16);
+    const d = off / (Math.max(0.25, +p.bars || 1) * 4 * barQ());   // `off` is in 16ths
     return ons.map((f) => ((f + d) % 1 + 1) % 1).sort((a, b) => a - b);
   };
   function laneProfOnsets(p, li, seed, pass, deflt) {
@@ -3130,7 +3281,7 @@
     // ratios ARE the rhythm, and only Restate moves it from pass to pass.
     if (r.kind === 'statement' && r.stmt && Array.isArray(r.stmt.u) && r.stmt.u.length) {
       const st = r.stmt, u = st.u, n = u.length, tot = u.reduce((a, b) => a + b, 0) || 1;
-      const beats = Math.max(0.25, (+part.bars || 1) * 4), span = Math.max(0.25, +st.span || 4);
+      const beats = Math.max(0.25, (+part.bars || 1) * barQ()), span = Math.max(0.25, +st.span || barQ());
       const fillB = Math.max(0.0625, span - (+st.breath || 0));
       const per = Math.max(1, Math.ceil(beats / span - 1e-9));
       const seen = new Set();
@@ -3226,7 +3377,15 @@
     // room does; 8.13 bars plays eight bars of the figure and an eighth of a
     // ninth.
     const fbars = Math.max(1, +part.bars || 1);
-    const fill = part.barsMode === 'fill' && fbars > 1 + 1e-9;
+    // Off 4/4 a ONE-bar part tiles too: its cycle IS a bar, and a 16-step
+    // grid spread over a 3/4 bar would be sixteen 3/64ths, not sixteenths.
+    // (At 4/4 the two branches give the same onsets, so nothing moves.)
+    const bq = barQ();
+    const fill = tilesBar(part);
+    // A per-bar slot at QUARTER position `qp` lands at this fraction of its bar;
+    // a slot at or past the bar line does not exist in this meter (it is cut).
+    const inBar = (qp) => qp / bq;
+    const fits = (qp) => qp < bq - 1e-9;
     // ⚄ A FIGURE IS PER BAR BY DEFINITION — it is written on a bar and named
     // after what one bar sounds like — so it tiles whatever `barsMode` says,
     // and Bar variation is what makes the copies differ. `perturb` still runs
@@ -3236,9 +3395,9 @@
       const nb = Math.max(1, Math.ceil(fbars - 1e-9));
       for (let b = 0; b < nb; b++) {
         const row = figRow(r, st, b, seed);
-        for (let i = 0; i < st; i++) {
-          const on = perturb(!!row[i]);
-          const atBar = b + i / st;
+        for (let i = 0; fits(i * 4 / st); i++) {
+          const on = perturb(!!row[i % st]);
+          const atBar = b + inBar(i * 4 / st);
           if (atBar >= fbars - 1e-9) break;
           if (on) out.push(atBar / fbars);
         }
@@ -3252,12 +3411,12 @@
         const off = Number.isFinite(r.offset) ? r.offset : 0;   // ⇥ part-step shift, 0 when absent
         if (fill) {
           for (let b = 0; b < fbars - 1e-9; b++) {
-            for (let i = 0; i < st; i++) {
+            for (let i = 0; fits(i * 4 / st); i++) {
               // `perturb` is asked for EVERY slot, hit or not, exactly as the
               // untiled branch does — it spends a draw either way, and skipping
               // the misses would shift the stream and give a different take.
-              const on = perturb(!!pat[i]);
-              const atBar = b + (i + off) / st;
+              const on = perturb(!!pat[i % st]);
+              const atBar = b + inBar((i + off) * 4 / st);
               if (atBar >= fbars - 1e-9) break;
               if (on) out.push(atBar / fbars);
             }
@@ -3271,8 +3430,8 @@
     const n = Math.max(1, r.n | 0);                       // pulse (and the euclid fallback)
     if (fill) {
       for (let b = 0; b < fbars - 1e-9; b++) {
-        for (let i = 0; i < n; i++) {
-          const atBar = b + i / n;
+        for (let i = 0; fits(i * 4 / n); i++) {
+          const atBar = b + inBar(i * 4 / n);
           if (atBar >= fbars - 1e-9) break;
           out.push(atBar / fbars);
         }
@@ -3629,7 +3788,7 @@
       if (mv && mv !== 'root' && N > 1) {
         const stepsPer = Math.max(1, ((part.rhythm && part.rhythm.steps) | 0) || 16);
         const barsN = Math.max(0.125, +part.bars || 1);
-        const perBeat = Math.max(1, Math.round(stepsPer / Math.max(1, barsN * 4)));
+        const perBeat = Math.max(1, Math.round(stepsPer / Math.max(1, barsN * barQ())));
         const beat = Math.floor(Math.max(0, idx | 0) / perBeat);
         // NEAREST BY SEMITONE, never by index: over a CHORD source the fifth is entry 2
         // and over a SCALE source it is entry 4, and a shape that meant different
@@ -3757,7 +3916,7 @@
       try {
         if (strict > 0 && cfg && cfg.prog && cfg.prog.on && typeof _ambChordSpanAt === 'function') {
           const sp = _ambChordSpanAt(E, cfg, chgTime(at));
-          const lead = barSec(cfg) / 4;
+          const lead = barSec(cfg) / barQ();   // one quarter
           if (sp && sp.end > sp.start && sp.end - chgTime(at) <= lead + 1e-3) {
             const nx = withKeyTime(sp.end + 1e-3, () => toneSetAt(E, cfg, sp.end + 1e-3, L));
             if (nx && Array.isArray(nx.ivs) && (nx.root !== set.root || nx.ivs.join(',') !== set.ivs.join(','))) {
@@ -4342,6 +4501,25 @@
   // `pi` is the caller's ALREADY-RESOLVED part where it has one — `cycleWindowAt`
   // hands it out, and re-deriving it from a snapped window start answers the
   // previous part (see the note there).
+  // ◫ WHAT A PART WITH NO RECORD OF ITS OWN STARTS FROM (2026-10-09, user: "when i roll a
+  // take for this part it just plays the same chord for the first change and nothing for
+  // the second"). It was ALWAYS the iced Everywhere record — but on a layer made Per part
+  // straight away that record is the EMPTY new-layer default (one held chord a cycle, no
+  // notes), while the rules you then generated live only in the part you were editing.
+  // So a never-generated ice yields to the lowest-numbered part that HAS content — a
+  // fixed choice, never "whichever part is selected", so playback still cannot depend
+  // on what you are editing.
+  function recHasContent(r) { return !!(r && typeof r === 'object' && (r.kind === 'live' || (Array.isArray(r.notes) && r.notes.length))); }
+  function iceOf(L) {
+    const ice = (L && L.partAll && typeof L.partAll === 'object') ? L.partAll : null;
+    if (recHasContent(ice)) return ice;
+    const recs = [];
+    if (L && L.part && Number.isFinite(L.partFor)) recs.push([L.partFor | 0, L.part]);
+    if (L && L.parts && typeof L.parts === 'object') Object.keys(L.parts).forEach((k) => recs.push([k | 0, L.parts[k]]));
+    recs.sort((a, b) => a[0] - b[0]);
+    const hit = recs.find((x) => recHasContent(x[1]));
+    return hit ? hit[1] : (ice || (L && L.part) || null);
+  }
   function partRecordAt(L, E, cfg, at, pi) {
     if (!L || !L.part) return null;
     if (!(Number.isFinite(L.partFor) && (L.parts || L.partAll))) return L.part;
@@ -4358,7 +4536,7 @@
     // the floor for a part with no record yet is the ICED Everywhere record —
     // never the bench, or what a part plays would depend on which part is
     // selected for editing
-    return (L.partAll && typeof L.partAll === 'object') ? L.partAll : L.part;
+    return iceOf(L) || L.part;
   }
 
   // ── THE PART INTERFACE ──────────────────────────────────────────────────
@@ -4679,7 +4857,22 @@
       }
       if (out.length) return out;
     }
-    const step = (lenKind === 'beat') ? barLen / 4 : barLen;
+    // A BEAT IS THE METER'S beat: equal beats step evenly (4/4 exactly as
+    // before); uneven ones (7/8 = 2+2+3) are laid bar by bar in their groups.
+    const mb = meterBeats();
+    if (lenKind === 'beat' && mb.some((x) => x !== mb[0])) {
+      const bq = barQ();
+      for (let b0 = cs; b0 < cs + cyc - 1e-6; b0 += barLen) {
+        let t = b0;
+        for (const q of mb) {
+          if (t >= cs + cyc - 1e-6) break;
+          const e = t + barLen * q / bq;
+          out.push([t, Math.min(cs + cyc, e)]); t = e;
+        }
+      }
+      return out;
+    }
+    const step = (lenKind === 'beat') ? barLen / mb.length : barLen;
     for (let t = cs; t < cs + cyc - 1e-6; t += step) out.push([t, Math.min(cs + cyc, t + step)]);
     return out;
   }
@@ -4790,6 +4983,8 @@
   // established idiom; a no-op for lane engines and when a hold is open).
   let NF_HELD = false;
   function notesFor(L, ctx) {
+    { const pm = partMeterOf(ctx);
+      if (pm && !sameMeter(pm, _mCtx)) return withPartMeter(ctx.cfg, ctx.pi, () => notesFor(L, ctx)); }
     if (!NF_HELD && ctx && ctx.E && typeof _ambWithCfgHold === 'function' &&
         !(window._v2 && typeof window._v2.dragging === 'function' && window._v2.dragging())) {   // never mid-drag (see drawPartViz)
       NF_HELD = true;
@@ -5480,7 +5675,7 @@
     // 16th triplet and the 83 ms notes still read as slivers on the drawing
     // ("making some events very small") — a burst of 16ths is a run, a burst of
     // 24ths is a smear.
-    const MIN_GAP = Math.max(0.07, barSec / 16);
+    const MIN_GAP = Math.max(0.07, barSec / (4 * barQ()));   // a 16th in any meter
     const MIN_MS = Math.max(70, Math.round(MIN_GAP * 1000));
     // …AND THE FLOOR UNDER THAT FLOOR. `MIN_MS` says "never shorter than a
     // 16th of the bar", which is right for RANDOM scatter — an accidental
@@ -5527,9 +5722,9 @@
     const lenRule = (holdN > 0) ? '' : (p.shape.lenRule || '');
     const lastNote = p.shape.lastNote || '';
     const phr = (lenRule || lastNote) && ons.length ? (() => {
-      const bb = Math.max(0.25, (+p.bars || 1) * 4);
+      const bb = Math.max(0.25, (+p.bars || 1) * barQ());
       const st = (p.rhythm.kind === 'statement' && p.rhythm.stmt) ? p.rhythm.stmt : null;
-      const span = st ? Math.max(0.25, +st.span || 4) : 4, br = st ? (+st.breath || 0) : 0;
+      const span = st ? Math.max(0.25, +st.span || barQ()) : barQ(), br = st ? (+st.breath || 0) : 0;
       const ids = ons.map((f) => Math.floor(f * bb / span + 1e-9)), groups = {};
       ids.forEach((id, k) => (groups[id] = groups[id] || []).push(k));
       const g = ons.map((_, k) => gapAt(k));
@@ -5822,8 +6017,10 @@
       }
       if (p.pitch.kind === 'mixed' && mixAtEff !== 'any') {
         // beats 1 and 3 of the bar, on the onset's own (unjittered) position
-        const beat = ((ons[i] * Math.max(1, +p.bars || 1)) % 1) * 4;
-        const onStrong = Math.abs(beat - Math.round(beat)) < 1e-4 && (Math.round(beat) % 2) === 0;
+        // (in any meter: the 1st, 3rd, … BEAT of the bar — 7/8's beats are 2+2+3)
+        const beat = ((ons[i] * Math.max(1, +p.bars || 1)) % 1) * barQ();
+        const bIx = meterBeatIndex(beat);
+        const onStrong = bIx >= 0 && (bIx % 2) === 0;
         const onChange = chgPending;
         if (mixAtEff === 'change' || mixAtEff === 'arch') chgPending = false;
         // STRUCTURE SAYS WHERE A CHORD MAY LAND; ⚇ Mix % SAYS HOW MANY DO.
@@ -5833,7 +6030,7 @@
         // every other candidate is drawn at Mix %, and no two chords sit back to
         // back unless a change demands it. Chance placement (absent `mixAt`,
         // every project made before this) is untouched.
-        const beatSec = (cyc / Math.max(1, +p.bars || 1)) / 4;
+        const beatSec = (cyc / Math.max(1, +p.bars || 1)) / barQ();
         const cand = (mixAtEff === 'change') ? false
                    : (mixAtEff === 'arch') ? (onStrong && (at - lastChordAt) >= beatSec * 2 - 1e-6)
                    : onStrong;
@@ -6245,7 +6442,7 @@
       // room even for that takes no flam.
       if (ghost > 0 && ons.length > 1 && vRnd(seedBase ^ (si * 40503), 37) * 100 < ghost * 0.6) {
         const gslot = Math.max(1e-4, gapAt(i) * cyc);
-        const GH_MIN = Math.max(0.045, barSec / 32);
+        const GH_MIN = Math.max(0.045, barSec / (8 * barQ()));
         if (gslot > GH_MIN * 1.2) {
           const gAt = relSnap(at + gsnap(Math.max(GH_MIN, gslot * 0.33)));
           if (gAt < cs + cyc) out.push({ at: gAt, freq: midiToFreq(ms[0]),
@@ -6699,7 +6896,7 @@
       const e = bank[i]; if (!e || !e.name) continue;
       const got = phraseToNotes(e);
       out.push({ name: e.name, index: i, notes: got ? got.notes.length : 0,
-                 bars: got ? Math.round((got.beats / 4) * 100) / 100 : 0 });
+                 bars: got ? Math.round((got.beats / barQ()) * 100) / 100 : 0 });
     }
     return out;
   }
@@ -6717,7 +6914,7 @@
     // 1/48-bar grid the rest of the app uses, so quarters, eighths, triplets and
     // 16ths stay exact instead of accumulating float noise (the documented
     // fractional-cadence rule — an inexact length walks off the changes).
-    let bars = got.beats / 4;
+    let bars = got.beats / barQ();
     try { if (typeof _ambSnapBars === 'function') bars = _ambSnapBars(bars); }
     catch (e) { bars = Math.round(bars * 48) / 48; }
     L.part.bars = clamp(bars > 0 ? bars : 1, 0.125, 64);
@@ -6882,7 +7079,7 @@
     let sub = 1; try { if (typeof stepSubdivision === 'number') sub = stepSubdivision; } catch (e) {}
     const got = phraseToNotes({ steps: (ge.lane && ge.lane.steps) || [], subdivision: sub });
     if (!got) { L.part.notes = []; L.part.kind = 'recorded'; L.part.made = 'compose'; return true; }   // drew nothing = a rest, honoured
-    let bars = got.beats / 4;
+    let bars = got.beats / barQ();
     try { if (typeof _ambSnapBars === 'function') bars = _ambSnapBars(bars); }
     catch (e) { bars = Math.round(bars * 48) / 48; }
     L.part.bars = clamp(bars > 0 ? bars : 1, 0.125, 64);
@@ -7653,7 +7850,7 @@
   function kitStepsFn(p) {
     const bt = (p.form !== 'steps' && p.rhythm.beat && Array.isArray(p.rhythm.beat.lanes)) ? p.rhythm.beat : null;
     if (!bt) return Math.max(1, p.rhythm.steps | 0);
-    const per = beatPerOf(bt);
+    const per = barCells(beatPerOf(bt));
     return Math.max(per, Math.round(per * Math.max(0.125, +p.bars || 1)));
   }
   // ── AUDITION ONE KIT LANE ───────────────────────────────────────────────
@@ -7883,7 +8080,7 @@
   }
   function entryLayer(L, ent, cycBars) {
     const got = ent && phraseToNotes(ent); if (!got) return null;
-    const eb = Math.max(0.0625, got.beats / 4), cb = (cycBars > 0) ? cycBars : eb;
+    const eb = Math.max(0.0625, got.beats / barQ()), cb = (cycBars > 0) ? cycBars : eb;
     const notes = [];
     for (let j = 0; j * eb < cb - 1e-6 && j < 64; j++) {
       got.notes.forEach((n) => {
@@ -7896,13 +8093,23 @@
     delete sp.form; delete sp.reg;
     return Object.assign({}, L, { part: sp });
   }
-  function bankPlayLayer(L, ci, cycBars) {
+  // (this half's own copy — `takePartOf` in the card half is not reachable from here)
+  const takePartOf1 = (x) => (x && Number.isFinite(x.part)) ? (x.part | 0) : 0;
+  function bankPlayLayer(L, ci, cycBars, pi) {
     const q = L && L.bankPlay;
     if (!q || !q.on || !Array.isArray(q.names) || !q.names.length) return null;
-    const ents = q.names.map(bankEntryByName).filter(Boolean);
+    // ◫ per-part layer: only the takes rolled for THIS part — a part with none plays its own notes
+    const ents = q.names.map(bankEntryByName).filter(Boolean)
+      .filter((x) => !(Number.isFinite(L.partFor) && Number.isFinite(pi)) || takePartOf1(x) === (pi | 0));
     const n = ents.length; if (!n) return null;
     const pick = (ps) => {
       let k = ps % n;
+      if (q.order === 'back') return n - 1 - k;
+      if (q.order === 'pingpong' && n > 1) { const per = 2 * n - 2, m = ps % per; return m < n ? m : per - m; }
+      if (q.order === 'random' && n > 1) {
+        const rnd = (typeof _ambSeededRand === 'function') ? _ambSeededRand((((L.id | 0) + 7) * 2246822519 ^ (ps * 2654435761)) >>> 0) : Math.random;
+        return Math.floor(rnd() * n) % n;
+      }
       if (q.order === 'shuffle' && n > 1) {
         const rnd = (typeof _ambSeededRand === 'function') ? _ambSeededRand((((L.id | 0) + 1) * 2654435761 ^ (Math.floor(ps / n) * 40503)) >>> 0) : Math.random;
         const ord = ents.map((_, i) => i);
@@ -7914,7 +8121,7 @@
     const pass = Math.max(0, ci | 0), k = pick(pass);
     const sh = entryLayer(L, ents[k], Number.isFinite(cycBars) ? cycBars : Math.max(0.125, +L.part.bars || 1));
     // WHAT CHOSE IT, for the card's "now playing" readout (never read by playback)
-    if (sh) { sh._via = 'rot'; sh._k = (pass % n) + 1; sh._n = n; sh._next = (n > 1) ? String(ents[pick(pass + 1)].name || '') : ''; }
+    if (sh) { sh._via = 'rot'; sh._k = k + 1; sh._n = n; sh._next = (n > 1) ? String(ents[pick(pass + 1)].name || '') : ''; }
     return sh;
   }
   // which Schedule answers the v2 layer plays itself (the same test 17-ambient asks)
@@ -7926,14 +8133,21 @@
   }
   try { window._v2PsqOwn = psqOwn; } catch (e) {}
   function schedLayer(E, cfg, L, cur) {
-    const bars = cur.cyc / Math.max(0.01, barSec(cfg));
+    // in the PART'S bars when the window is a part pass (its own meter), else song bars
+    const bars = cur.cyc / Math.max(0.01, songBarSec(cfg) * partScaleOf(cfg, cur.pi));
     if (L.partSeqs && cfg && cfg.prog && cfg.prog.on && typeof _ambPartSeqSpecAt === 'function') {
       let r = null;
       try { r = _ambPartSeqSpecAt(E, cfg, L, cur.cs + Math.min(0.05, cur.cyc / 8)); } catch (e) { r = null; }
       if (r && r.spec && psqOwn(L, r)) { const ent = bankEntryByName(r.spec.n); const sh = ent ? entryLayer(L, ent, bars) : null; if (sh) { sh._via = 'sched'; return sh; } }
       if (r && (r.spec || r.gen)) return null;        // ⚡ generate = its own part; a slice/chord cell is the freeze's
     }
-    return bankPlayLayer(L, cur.idx, bars);
+    let pi = null;
+    // the WINDOW'S own part when it carries one (`cycleWindowAt` / the held-pass window):
+    // re-asking the clock at its start answered the PREVIOUS pass while ↻ Loop held a part,
+    // so the picture drew Part 1's take for an instant at every repeat (user, 2026-10-09)
+    if (Number.isFinite(cur.pi) && cur.pi >= 0) pi = cur.pi | 0;
+    else try { if (Number.isFinite(L.partFor) && typeof _ambPartChordAt === 'function') { const r0 = _ambPartChordAt(E, cfg, cur.cs + Math.min(0.05, cur.cyc / 8)); if (r0 && r0.pi >= 0) pi = r0.pi | 0; } } catch (e) { pi = null; }
+    return bankPlayLayer(L, cur.idx, bars, pi);
   }
   function emit(E, L, key, now, horizon, lead, space, cfg) {
     // A FREEZE OUTRANKS THE LIVE PIPELINE — v1's own precedence ("Recorded
@@ -8434,6 +8648,39 @@
   // ice model exists to remove. Reported as "the visualization is not resized
   // by part". ONE definition, three consumers: the tick, the drawing and the
   // playhead — two walks of one grid is how they come to disagree.
+  // ↻ A HELD PASS ANSWERS FOR ITSELF — FOR THE PICTURE (2026-10-09, user: "while looping
+  // part 2 … it's switching back to part 1 for the second half of the second change"). The
+  // loop moves the chord anchor on the HORIZON, ~1.4 s before the boundary is HEARD, so a
+  // query on the audible clock resolved the PREVIOUS pass for that stretch and the drawing
+  // flipped to Part 1 and back on every repetition. The audio was right — the emitter asks
+  // on the horizon and keeps the anchor's own answer; only the drawing callers (the V2
+  // export) get the held span.
+  function heldWindowAt(L, E, cfg, at, st) {
+    // NOTHING IS HEARD BEFORE PLAY STARTS. The audible clock trails the scheduler, so for
+    // the first ~0.4 s after ▶ it reads a moment BEFORE the start — which, once play has
+    // fast-forwarded to the part you are on, is the end of the PREVIOUS part: the picture
+    // drew Part 1 for that instant (measured). Ask at the start instead.
+    if (E && E.timer) {
+      const t0 = Math.max(Number.isFinite(E._playStartAt) ? E._playStartAt : -Infinity, Number.isFinite(E._firstHeardAt) ? E._firstHeardAt : -Infinity);
+      if (Number.isFinite(t0) && at < t0) at = t0 + 1e-3;
+    }
+    const lk = E && E._passLock;
+    const perPart = !!(L && Number.isFinite(L.partFor) && (L.parts || L.partAll));
+    if (perPart && lk && Number.isFinite(lk.pi) && lk.span > 0.02 && Number.isFinite(lk.from)) {
+      const k = Math.floor((at - lk.from) / lk.span + 1e-9);
+      return { cs: lk.from + k * lk.span, cyc: lk.span, idx: lk.pass | 0, pi: lk.pi | 0, part: true, bars: lk.span / (songBarSec(cfg) * partScaleOf(cfg, lk.pi)) };
+    }
+    // …AND IN THE FIRST INSTANT, before the first tick has engaged the hold: ↻ Loop is
+    // armed on a part, so that part is what is about to sound — measured, the picture
+    // drew Part 1's content for ~0.14 s at every Play with Part 2 looped
+    const w0 = cycleWindowAt(L, E, cfg, at, st);
+    if (perPart && E && E.timer && !lk && Number.isFinite(E._partLoop) && w0 && w0.part) return Object.assign({}, w0, { pi: E._partLoop | 0 });
+    // …and before the first tick's FAST-FORWARD to the part you are on (`_ffDone`): until
+    // then the clock still reads the top of the arrangement, so the picture drew Part 1
+    // for ~0.4 s at every Play started from Part 2 (measured)
+    if (perPart && E && E.timer && !E._ffDone && Number.isFinite(E._curPart) && w0 && w0.part) return Object.assign({}, w0, { pi: E._curPart | 0 });
+    return w0;
+  }
   function cycleWindowAt(L, E, cfg, at, st) {
     const cyc0 = Math.max(0.05, cycSecOf(L, cfg));
     const perPart = !!(L && Number.isFinite(L.partFor) && (L.parts || L.partAll));
@@ -8468,7 +8715,7 @@
           // window computes the SAME cs whatever instant it asked at.
           const aA = Number.isFinite(E && E._progAnchor) ? E._progAnchor
             : (Number.isFinite(E && E._playStartAt) ? E._playStartAt : 0);
-          const gS = barSec(cfg) / 48;
+          const gS = songBarSec(cfg) / 48;
           const s2 = aA + Math.round((sp.from - aA) / gS) * gS;
           const e2 = aA + Math.round((sp.to - aA) / gS) * gS;
           // …AND HOW MANY BARS IT IS. A pass IS a bar span of the arrangement,
@@ -8476,7 +8723,7 @@
           // `barSec` is not defined (the two-IIFE trap: a bare call there
           // throws into the caller's catch and the ruler silently keeps the
           // edited record's length, which is the bug this fixes).
-          const bsec = barSec(cfg);
+          const bsec = songBarSec(cfg) * partScaleOf(cfg, pi);   // in the PART'S bars (its own meter)
           if (e2 > s2 + 0.02) return { cs: s2, cyc: e2 - s2, idx: idx, pi: pi, part: true, bars: (e2 - s2) / bsec };
           return { cs: sp.from, cyc: sp.to - sp.from, idx: idx, pi: pi, part: true, bars: (sp.to - sp.from) / bsec };
         }
@@ -8514,6 +8761,58 @@
       }
     }
   };
+
+  // ⏱ SCHEDULE READOUT REPAINT — rounds change every few seconds at most, so twice a
+  // second is plenty; each card's text is only written when it changes.
+  setInterval(() => {
+    try {
+      const E = (typeof _masterEng !== 'undefined') ? _masterEng : null;
+      if (!E || typeof window._ambSchedState !== 'function' || document.hidden) return;
+      const cfg = E._cfg; if (!cfg) return;
+      document.querySelectorAll('.v2-layer[data-v2id] .v2-schedtag').forEach((tag) => {
+        const card = tag.closest('.v2-layer'), id = +card.getAttribute('data-v2id');
+        const L = (cfg.layers || []).find((x) => x && x.id === id);
+        // …AND THE NAME TOGGLE FOLLOWS `L.on` — Monitor / All off / a queued flip all write
+        // the field, and a card toggle built once kept saying "on" (user, 2026-10-09)
+        const tg = card.querySelector('.ambient-layer-head .ambient-toggle.v2-on');
+        if (tg && L && !tg.classList.contains('queued') && tg.classList.contains('on') !== (L.on !== false)) tg.classList.toggle('on', L.on !== false);
+        // ◫ THE PER-PART CHIP FOLLOWS WHAT IS HEARD (2026-10-09, user: "this part readout does
+        // not update at part boundary"). It was written once when the panel opened, from
+        // `partFor` — but in 👁 View every layer follows playback, so at a boundary the
+        // picture moved to Part 2 while the chip kept saying Part 1. While playing in View it
+        // names the part being heard; otherwise the part you hold for editing.
+        // ONE SOURCE OF TRUTH: the Part bar's own choice (it follows playback in 👁 View,
+        // holds in ✎ Editing, and keeps the last part when stopped). Reading the clock here
+        // instead disagreed with it whenever playback was stopped (user, 2026-10-09:
+        // "part status still out of sync" — bar said 2, chip said 1). The card's part
+        // colour (its left edge) follows the same answer.
+        const pp = card.querySelector('.v2-pop-pp.on');
+        if (L && Number.isFinite(L.partFor)) {
+          let pi = L.partFor | 0;
+          try {
+            const bar = document.querySelector('select.ambient-curpart-sel');
+            if (bar && bar.value !== '' && Number.isFinite(+bar.value)) pi = +bar.value | 0;
+          } catch (e) {}
+          if (card._pi !== pi) {
+            card._pi = pi;
+            let nm = 'Part ' + (pi + 1);
+            try { nm = (typeof _ambPartLabelShort === 'function' ? _ambPartLabelShort(cfg, pi) : '') || nm; } catch (e) {}
+            let ord = '';
+            try { if (typeof _ambPartOrd === 'function') ord = String(_ambPartOrd(pi)); } catch (e) {}
+            if (ord && card.hasAttribute('data-part')) card.setAttribute('data-part', ord);
+            if (pp) { pp.textContent = '\u25eb Per part \u00b7 ' + nm; if (ord) pp.setAttribute('data-part', ord); }
+          } else if (pp && !pp._done) { pp._done = 1; card._pi = -1; }
+        }
+        const st = L ? window._ambSchedState(E, L) : { k: '', t: '' };
+        if (tag._t === st.t + st.k) return;
+        tag._t = st.t + st.k; tag.textContent = st.t; tag.hidden = !st.t;
+        tag.className = 'v2-schedtag' + (st.k ? ' sch-' + st.k : '');
+        tag.title = st.k === 'solo' ? 'Soloed: this layer plays through every Rounds, Schedule and Arc setting. Un-solo it (⋯ → S Solo) and the schedule applies again.'
+          : st.k === 'silent' ? 'The schedule holds this layer back right now. Solo it (⋯ → S Solo) to hear it anyway, or change it in ⇶ Arrangement → ⟳ Rounds.'
+          : 'What ⇶ Arrangement’s schedule does to this layer.';
+      });
+    } catch (e) {}
+  }, 500);
 
   // ── PREVIEW ─────────────────────────────────────────────────────────────
   // One cycle of the layer, through the REAL emitter and the layer's own
@@ -8976,7 +9275,8 @@
     // documented roll bug). Whole steps per bar, densest of 4/2/1 that fits the
     // 32 ceiling: quarters on anything up to 8 bars.
     const barsInt = Math.max(1, Math.round(+p.bars || 1));
-    const perBar = [4, 2, 1].find((pb) => pb * barsInt <= 32) || 1;
+    // (counted in the METER's bar: quarters are 3 a bar in 3/4)
+    const perBar = [4, 2, 1].map(barCells).find((pb) => pb * barsInt <= 32) || 1;
     const steps = Math.max(2, Math.min(32, perBar * barsInt));
     // EUCLID rather than an even pulse: evenly spaced notes read as an
     // exercise, and a euclid spread is still a Pattern grid you can edit after.
@@ -9048,7 +9348,7 @@
     // the densest of 8/4/2/1 steps per bar under the 32-step ceiling, with the
     // same 5-in-8 spread, and `fill` keeps it when the bars change.
     const barsIntM = Math.max(1, Math.round(+p.bars || 1));
-    const perBarM = [8, 4, 2, 1].find((pb) => pb * barsIntM <= 32) || 1;
+    const perBarM = [8, 4, 2, 1].map(barCells).find((pb) => pb * barsIntM <= 32) || 1;
     const stepsM = Math.max(2, Math.min(32, perBarM * barsIntM));
     p.rhythm = { kind: 'euclid', steps: stepsM, pulses: Math.max(1, Math.round(stepsM * 5 / 8)), rotate: 0 };
     // ARCHITECTURAL BY DEFAULT (2026-09-17): chords on the changes and the
@@ -9149,15 +9449,22 @@
   const fillsPerBar = (p) => p.barsMode === 'fill' && (+p.bars || 1) > 1 + 1e-9;
   function speedOfFn(L) {
     const p = L && L.part; if (!p || !p.rhythm) return null;
-    const r = p.rhythm, bars = (fillsPerBar(p) && r.kind !== 'drawn') ? 1 : Math.max(0.125, +p.bars || 1);   // drawn spans the cycle
-    if (r.kind === 'pulse') return (r.n | 0) / bars;
-    if (r.kind === 'euclid' || r.kind === 'drawn') return (r.steps | 0) / bars;
+    const tl = tilesBar(p) && p.rhythm.kind !== 'drawn';
+    const r = p.rhythm, bars = tl ? 1 : Math.max(0.125, +p.bars || 1);   // drawn spans the cycle
+    // a count over the CYCLE is cells of the meter's bar; per bar it reads as
+    // a 4/4 note value (16 = sixteenths) — exact at 4/4 (× 4 / 4)
+    const nv = (x) => (tl ? x : x * 4 / barQ());
+    if (r.kind === 'pulse') return nv((r.n | 0) / bars);
+    if (r.kind === 'euclid' || r.kind === 'drawn') return nv((r.steps | 0) / bars);
     return null;
   }
   function setSpeedFn(E, L, perBar, density) {
     const p = L && L.part; if (!p || !p.rhythm) return false;
-    const bars = fillsPerBar(p) ? 1 : Math.max(0.125, +p.bars || 1), r = p.rhythm;
-    const v = Math.max(1, +perBar || 1);
+    const tl = tilesBar(p);
+    const bars = tl ? 1 : Math.max(0.125, +p.bars || 1), r = p.rhythm;
+    // per bar the count is the 4/4 note value and tiles; over the cycle it is
+    // the meter bar's own cells (exact at 4/4)
+    const v = Math.max(1, +perBar || 1) * (tl ? 1 : barQ() / 4);
     if (r.kind === 'pulse') {
       r.n = clamp(Math.round(v * bars), 1, 64);
     } else if (r.kind === 'euclid' || r.kind === 'drawn') {
@@ -9894,7 +10201,7 @@
       });
       return moved;
     },
-    cycleWindowAt: cycleWindowAt,
+    cycleWindowAt: heldWindowAt,   // the drawing's answer — see `heldWindowAt`
     recordAt: partRecordAt,
     pinOf: pinOf,
     phraseNotes: phraseToNotes,     // a bank entry as notes (lossless when it carries them)
@@ -10051,7 +10358,7 @@
                   return;
                 }
               }
-              const rec = JSON.parse(JSON.stringify(L.partAll));
+              const rec = JSON.parse(JSON.stringify(iceOf(L) || L.partAll));
               fitTo(rec, pi);
               L.parts[String(pi)] = rec;
             });
@@ -10190,7 +10497,7 @@
     // ⊟ a lane's own hits (profile or link) as cycle fractions, for the card's strip
     laneProfOnsets: (p, li) => { try { return laneProfOnsets(p, li, 0, 0, null); } catch (e) { return null; } },
     // …and a drum lane's OWN one-bar row (the beat's euclid), for the same strip
-    beatLaneRow: (p, li) => { try { const per = beatPerOf(p.rhythm.beat); const rows = beatLanes(p, per, 0, per); return rows ? rows[li] : null; } catch (e) { return null; } },
+    beatLaneRow: (p, li) => { try { const per = beatPerOf(p.rhythm.beat); const rows = beatLanes(p, barCells(per), 0, per); return rows ? rows[li] : null; } catch (e) { return null; } },
     // …and the lane AUDITION with them. The card's IIFE cannot see
     // `_ambPlaySynthDrum`'s two arms, `_AMB_V2_STAGE` or the semitone map, so a
     // label press asks the model to make the sound rather than making it itself.
@@ -10207,6 +10514,9 @@
     // builds its row and its scaler from these, and a second copy of the list
     // is how the panel comes to offer a grid the emitter will not honour.
     BEAT_PERS, BEAT_PER_BAR, beatPerOf,
+    // The meter, for the card's half and Generate: quarters per bar, a per-bar
+    // note value's cell count, and the bar's beats (in quarters).
+    barQ, barCells, meterBeats, meterBeatIndex, tilesBar, withPartMeter, remeterLayers, strongBeatsTxt,
     // ⑁ The shape table crosses to the CARD's IIFE for its labels — exported
     // rather than duplicated, the same rule the lane table states: two copies
     // of one table is how the two halves come to disagree about what a figure
@@ -10237,9 +10547,9 @@
       const p = L && L.part; if (!p || !p.rhythm) return null;
       const b = p.rhythm.beat;
       if (!b || !Array.isArray(b.lanes)) return null;
-      const per = beatPerOf(b);
+      const per = beatPerOf(b), cpb = barCells(per);
       const st = Math.max(1, (steps | 0) ||
-        Math.max(per, Math.round(per * Math.max(0.125, +p.bars || 1))));
+        Math.max(cpb, Math.round(cpb * Math.max(0.125, +p.bars || 1))));
       let rows = null;
       try { rows = beatLanes(p, st, 0, per); } catch (e) { rows = null; }
       return rows ? { steps: st, lanes: rows } : null;
@@ -10384,8 +10694,8 @@
       if (!L.parts || typeof L.parts !== 'object') L.parts = {};
       L.parts[String(cur)] = L.part;
       const nx = L.parts[String(pi)];
-      L.part = (nx && typeof nx === 'object') ? nx
-        : clone2((L.partAll && typeof L.partAll === 'object') ? L.partAll : L.part);
+      L.part = (nx && typeof nx === 'object' && recHasContent(nx)) ? nx
+        : clone2(iceOf(L) || L.part);
       delete L.parts[String(pi)];
       L.partFor = pi;
       try { E.getCfg(); } catch (e) {}
@@ -10693,6 +11003,23 @@
 (function () {
   'use strict';
   const V2 = window._v2; if (!V2) return;
+  // ── THE METER, AS THE CARD DRAWS AND NAMES IT ─────────────────────────────
+  // Where each beat of a bar starts, as a fraction of the bar (4/4 → 0, ¼, ½,
+  // ¾; 7/8 → 0, 2/7, 4/7), and a bar position named bar.beat.16th in the
+  // meter's own beats. Every ruler, beat line and position readout on this
+  // card reads these, so the picture and the numbers name the same beats.
+  function beatFracs() {
+    const bs = V2.meterBeats(), q = V2.barQ(), out = [];
+    let at = 0; bs.forEach((b) => { out.push(at / q); at += b; });
+    return out;
+  }
+  // `inBar` (0..1 of a bar) → { beat (0-based), six (0-based 16th inside it), q (quarters into the bar) }
+  function beatPos(inBar) {
+    const bs = V2.meterBeats(), q = inBar * V2.barQ();
+    let at = 0, k = 0;
+    for (; k < bs.length - 1; k++) { if (q < at + bs[k] - 1e-6) break; at += bs[k]; }
+    return { beat: k, six: Math.floor((q - at) * 4 + 1e-6), q, start: at, len: bs[k] };
+  }
   // WHAT A RECORD DOES WHEN THE CHORDS MOVE: its own `harmonize` (a seeded
   // ＋ Part copy of hand-written notes) outranks the layer's `harmony`. Defined
   // in BOTH IIFEs — a bare name from the other half throws into a catch.
@@ -11776,6 +12103,17 @@
   // Same chrome as the grid it replaces — `.ambient-select` for the picker,
   // `.ambient-slice-cell` for the cells, the same 8-per-row chunking at 390px,
   // for the same reason (a 16-wide block is 17px a cell, under the touch floor).
+  // STEPS A ROW. 16 (8 on a phone) is one 4/4 bar of sixteenths, or half of
+  // one. Off 4/4 a row is the METER's bar (or half of it when it divides evenly
+  // and a whole bar will not fit), so a row break is always a bar line — a
+  // 12-step 3/4 bar is not wrapped at 16. 4/4 is left exactly as it was.
+  function rowPer(L, cap) {
+    if (V2.barQ() === 4) return cap;
+    const cpb = V2.barCells(V2.gridPerBar(L));
+    if (cpb <= cap) return cpb;
+    if (cpb % 2 === 0 && cpb / 2 <= cap) return cpb / 2;
+    return cap;
+  }
   function gridRowsHtml(L) {
     const st = Math.max(1, (L.part.rhythm || {}).steps | 0);
     const rw = (L.part.pitch || {}).rows || {};
@@ -11823,8 +12161,8 @@
       for (let q = a + 1; q <= z; q++) state[q] = 2;
       if (z > a) endAt[z] = 1; else soloAt[a] = 1;
     });
-    const PER = (typeof window !== 'undefined' && window.innerWidth > 0 &&
-                 window.innerWidth <= 540) ? 8 : 16;
+    const PER = rowPer(L, (typeof window !== 'undefined' && window.innerWidth > 0 &&
+                 window.innerWidth <= 540) ? 8 : 16);
     let g = '';
     for (let b0 = 0; b0 < st; b0 += PER) {
       const n = Math.min(PER, st - b0);
@@ -11881,8 +12219,8 @@
     // that changes this mid-session is a rotation. `test:ui` is single-viewport
     // at 390px, so the gate covers the 8 branch only — the 16 branch is the
     // desktop half this file warns is always ungated.
-    const PER = (typeof window !== 'undefined' && window.innerWidth > 0 &&
-                 window.innerWidth <= 540) ? 8 : 16;
+    const PER = rowPer(L, (typeof window !== 'undefined' && window.innerWidth > 0 &&
+                 window.innerWidth <= 540) ? 8 : 16);
     let h = '';
     for (let b0 = 0; b0 < st; b0 += PER) {
       const n = Math.min(PER, st - b0);
@@ -12701,7 +13039,19 @@
     return sh;
   }
   function drawPartViz(card, L, E) {
-    if (E && !DRAG && typeof _ambWithCfgHold === 'function') return _ambWithCfgHold(E, () => drawPartVizRaw(card, L, E));
+    // A PER-PART LAYER IS DRAWN IN ITS PART'S TIME SIGNATURE — ruler beats, grid
+    // cells and readouts all read the meter in force (a pass of another part
+    // re-scopes itself inside `notesFor`).
+    // (resolved INSIDE the cfg hold, so the getCfg it needs is the held one)
+    if (E && !DRAG && typeof _ambWithCfgHold === 'function') return _ambWithCfgHold(E, () => drawPartVizMeter(card, L, E));
+    return drawPartVizMeter(card, L, E);
+  }
+  function drawPartVizMeter(card, L, E) {
+    const vpi = (L && Number.isFinite(L.partFor) && (L.parts || L.partAll)) ? (L.partFor | 0) : -1;
+    if (vpi >= 0 && V2.withPartMeter) {
+      let cfgV = null; try { cfgV = E && E.getCfg ? E.getCfg() : null; } catch (e) {}
+      if (cfgV) return V2.withPartMeter(cfgV, vpi, () => drawPartVizRaw(card, L, E));
+    }
     return drawPartVizRaw(card, L, E);
   }
   function drawPartVizRaw(card, L, E) {
@@ -13465,7 +13815,7 @@
           const st = (L.part.rhythm || {}).steps | 0;
           if (st > 0) return st;
         }
-        return Math.max(1, Math.round(barsF * 4));
+        return Math.max(1, Math.round(barsF * V2.barQ()));   // quarters
       })();
       // …skipped when it would be denser than the eye can use — the bar lines
       // still give the reading
@@ -13498,11 +13848,14 @@
       if (FV) {
         g.save();
         g.fillStyle = '#141428'; g.fillRect(GUT, CHT, w - GUT, TOP - CHT);
-        const pxBar = (PLOT / Math.max(1e-6, barsF)) / VSC, BPB = 4, pxBeat = pxBar / BPB;
+        // the METER's beats (7/8's 2+2+3 are ticked where they fall); a label
+        // needs room in the NARROWEST beat
+        const BF = beatFracs(), BPB = BF.length;
+        const pxBar = (PLOT / Math.max(1e-6, barsF)) / VSC, pxBeat = pxBar * Math.min(...BF.map((f, i) => (i + 1 < BPB ? BF[i + 1] : 1) - f));
         g.textBaseline = 'alphabetic';
         for (let b3 = 0; b3 < nbars; b3++) {
           for (let k = 0; k < BPB; k++) {
-            const fr = (b3 + k / BPB) / barsF; if (fr >= 1 - 1e-9) break;
+            const fr = (b3 + BF[k]) / barsF; if (fr >= 1 - 1e-9) break;
             const x = Math.round(xF(fr)) + 0.5;
             if (x < GUT - 1) continue; if (x > w) break;
             g.strokeStyle = k ? 'rgba(200,190,240,0.35)' : 'rgba(200,190,240,0.75)'; g.lineWidth = 1;
@@ -13645,9 +13998,22 @@
       try { vizChrome(card, L, E); } catch (e) {}
       g.fillStyle = '#6b6b8a'; g.font = '12px -apple-system, Segoe UI, sans-serif';
       g.fillText('silent for this cycle', GUT + 8, TOP + (h - TOP) / 2 + 4);
-      labWrite(lab, { head: liveTxt(L, cfg), facts: [barTxt, 'silent this cycle'],
-        more: (cv._drawnPi >= 0 && Number.isFinite(L.partFor) && (cv._drawnPi | 0) !== (L.partFor | 0))
-          ? '\ud83d\udc41 showing another part' : '' });
+      // SAY WHY IT IS SILENT (2026-10-09, user: "not clear what … is causing this layer to
+      // not play on first pass"): the part this cycle plays, when this layer has nothing
+      // there — and whether ↻ Order is what moved that part into this slot.
+      const otherPi = (cv._drawnPi >= 0 && Number.isFinite(L.partFor) && (cv._drawnPi | 0) !== (L.partFor | 0));
+      let why = '';
+      try {
+        if (otherPi) {
+          let nm = 'Part ' + ((cv._drawnPi | 0) + 1);
+          try { if (typeof _ambPartLabel === 'function') nm = _ambPartLabel(cfg, cv._drawnPi | 0) || nm; } catch (e) {}
+          why = nm + ' has no notes on this layer';
+        }
+        const ao = cfg && cfg.prog && cfg.prog.arrOrder;
+        if (otherPi && ao && ao.mode) why += ' \u2014 \u273a Variation \u2192 \u21bb Order ' + (ao.mode === 'reverse' ? 'reverses' : 'shuffles') + ' the parts, so this round plays it here';
+      } catch (e) {}
+      labWrite(lab, { head: liveTxt(L, cfg), facts: [barTxt, 'silent this cycle'], warn: why,
+        more: otherPi ? '\ud83d\udc41 showing another part' : '' });
       return;
     }
     // WHOSE RECORD YOU ARE LOOKING AT, said outright. In 👁 View the picture
@@ -14156,12 +14522,13 @@
         if (off < 1e-6 || off > 1 - 1e-6) return '';
         // NAMED, NOT PRINTED AS A DECIMAL. "0.13 bar later" is the same number
         // that already failed to communicate; "half a beat" is the thing you
-        // can hear. Four-four, so a bar is four beats.
-        const NAMES = { 0.125: 'half a beat', 0.25: 'a beat', 0.375: 'a beat and a half',
-          0.5: 'two beats', 0.625: 'two and a half beats', 0.75: 'three beats',
-          0.875: 'three and a half beats' };
-        const frac = NAMES[Math.round(off * 1000) / 1000] ||
-          (Math.round(off * 4 * 100) / 100 + ' beats');
+        // can hear. Counted in quarter-note beats of the METER's bar (4 in 4/4, 3 in 3/4).
+        const NAMES = { 0.5: 'half a beat', 1: 'a beat', 1.5: 'a beat and a half',
+          2: 'two beats', 2.5: 'two and a half beats', 3: 'three beats',
+          3.5: 'three and a half beats' };
+        const offQ = off * V2.barQ();
+        const frac = NAMES[Math.round(offQ * 1000) / 1000] ||
+          (Math.round(offQ * 100) / 100 + ' beats');
         // WHOSE LENGTH IS ODD? Two different faults wear the same symptom, and
         // sending you at the wrong one is worse than saying nothing:
         //   · THE CADENCE is not a whole number of bars — the chords add up to
@@ -14905,7 +15272,7 @@
         // one that changes how fast everything above it reads.
         if (beat3 > 0) {
           const bp3 = V2.beatPerOf(rh3.beat);
-          if (bp3 !== V2.BEAT_PER_BAR) bits.push('\u229e ' + bp3 + ' a bar');
+          if (bp3 !== V2.BEAT_PER_BAR) bits.push('\u229e ' + V2.barCells(bp3) + ' a bar');   // the bar's actual steps
         }
         const st3 = (rh3.steps | 0) || 0;
         const bi3 = Math.max(1, Math.round(cb3));
@@ -14939,7 +15306,7 @@
       const opts = [[4, 'Quarter notes'], [8, '8th notes'], [12, '8th-note triplets'], [16, '16th notes']];
       const hit = opts.find((o) => v != null && Math.abs(o[0] - v) < 0.01);
       const cur = hit ? String(hit[0]) : 'x';
-      const odd = (v != null && !hit) ? (Math.round(v * 100) / 100) + ' a bar' : '';
+      const odd = (v != null && !hit) ? (Math.round(v * V2.barQ() / 4 * 100) / 100) + ' a bar' : '';   // counted in this meter's bar
       const sig = cur + '|' + odd;
       if (sel._sig !== sig) {
         sel._sig = sig;
@@ -15074,7 +15441,7 @@
       });
       if (pr && pr.speed && V2.speedOf) {
         const sp = V2.speedOf(L);
-        if (sp != null && Math.abs(sp - pr.speed) > 0.01) chips.push({ lab: 'Speed', val: (Math.round(sp * 100) / 100) + ' a bar', f: '#speed', v: pr.speed, from: 'character' });
+        if (sp != null && Math.abs(sp - pr.speed) > 0.01) chips.push({ lab: 'Speed', val: (Math.round(sp * V2.barQ() / 4 * 100) / 100) + ' a bar', f: '#speed', v: pr.speed, from: 'character' });
       }
       if (L.followSalt) {
         const sr = pop.querySelector('.v2-gensalt');
@@ -15975,7 +16342,8 @@
   const _dtFrac = (sixteenths) => {
     const s = Math.round(sixteenths * 4) / 4;              // 64ths, enough for any grid here
     if (s <= 0) return '0';
-    const bars = Math.floor(s / 16), rem = Math.round((s - bars * 16) * 4);   // remainder in 64ths
+    const spB = 4 * V2.barQ();                             // sixteenths in the METER's bar
+    const bars = Math.floor(s / spB), rem = Math.round((s - bars * spB) * 4);   // remainder in 64ths
     let r = '';
     // A NOTE VALUE, said as one: "¼ note", "⅜ note" — a bare "1/2" next to "bar"
     // read as half a BAR (2026-10-05, "doesn't seem to be making any sense")
@@ -16001,11 +16369,11 @@
     const name = NOTE_NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
     const pos = Math.max(0, n.t) * bars;                    // in bars
     const bar = Math.floor(pos + 1e-6) + 1, inBar = pos - (bar - 1);
-    const beat = Math.floor(inBar * 4 + 1e-6) + 1, six = Math.floor(inBar * 16 + 1e-6) % 4 + 1;
+    const bp = beatPos(inBar), beat = bp.beat + 1, six = bp.six + 1;
     // OFF THE 16th (⇢ Slip, triplets): how far past it, in ticks of 120 per 16th
-    const tk = Math.round(((inBar * 16 + 1e-6) % 1) * 120);
+    const tk = Math.round(((bp.q * 4 + 1e-6) % 1) * 120);
     const atTxt = bar + '.' + beat + '.' + six + (tk > 0 && tk < 120 ? ' +' + tk + '/120' : '');
-    const size = _dtFrac(Math.max(0, n.dur) * bars * 16);
+    const size = _dtFrac(Math.max(0, n.dur) * bars * 4 * V2.barQ());
     const lvl = Number.isFinite(n.vel) ? (n.vel | 0) : 100;
     if (FULL && FULL.id === (L.id | 0)) {
       fullReadout(ev, '<b>' + name + '</b> <span><i>at</i> ' + atTxt + '</span> <span><i>size</i> ' + size + '</span> <span><i>level</i> ' + lvl + '%</span>');
@@ -16485,7 +16853,7 @@
         else if (act === 'sel:inv') pick = ns.map((_, i) => i).filter((i) => !cur.has(i));
         else if (act === 'sel:n2' || act === 'sel:n3' || act === 'sel:n4') { const N = +act.slice(-1); onsets.forEach((k, j) => { if (j % N === 0) pick.push(...byOn(k)); }); }
         else if (act === 'sel:chord') onsets.forEach((k) => { const g = byOn(k); if (g.length > 1) pick.push(...g); });
-        else if (act === 'sel:beat') { const bf = Math.max(0.0625, L.part.bars || 1); ns.forEach((n, i) => { const q = n.t * bf * 4; if (Math.abs(q - Math.round(q)) < 1e-6) pick.push(i); }); }
+        else if (act === 'sel:beat') { const bf = Math.max(0.0625, L.part.bars || 1); ns.forEach((n, i) => { const x = n.t * bf, inB = x - Math.floor(x + 1e-9); if (V2.meterBeatIndex(inB * V2.barQ()) >= 0) pick.push(i); }); }
         mselSet(L, pick.length ? new Set(pick) : null); NE = null;
         fullSay(pick.length ? ('\u2b1a Selected ' + pick.length + ' note' + (pick.length === 1 ? '' : 's')) : 'Nothing selected');
         const cS = _fullCard(); if (cS) { try { drawPartViz(cS, L, E); } catch (e) {} }
@@ -17223,7 +17591,7 @@
   }
   const compStep = (L) => 1 / (Math.max(0.0625, (L.part && L.part.bars) || 1) * Math.max(1, V2.gridPerBar(L)));
   const compPos = (L, t) => { const bars = Math.max(0.0625, L.part.bars || 1), pos = t * bars, b = Math.floor(pos + 1e-6);
-    const inB = pos - b, bt = Math.floor(inB * 4 + 1e-6), sx = Math.floor(inB * 16 + 1e-6) % 4; return (b + 1) + '.' + (bt + 1) + '.' + (sx + 1); };
+    const bp = beatPos(pos - b); return (b + 1) + '.' + (bp.beat + 1) + '.' + (bp.six + 1); };
   const compFind = (L, h) => (L.part.notes || []).findIndex((n) => n && Math.abs(n.t - h.t) < 1e-9 && (n.midi | 0) === h.midi);
   // the cursor moves; every key still HELD grows to it
   function compAdvance(E, L, dt) {
@@ -17683,7 +18051,7 @@
       const cfg = E.getCfg(), L = layer() || L0;
       const partBars = Math.max(0.25, +L.part.bars || 1);
       const bpm = (cfg && cfg.bpm > 0) ? cfg.bpm : ((typeof _ambBpm === 'function') ? _ambBpm() : 120);
-      const barSec = 240 / Math.max(20, bpm);
+      const barSec = (60 / Math.max(20, bpm)) * V2.barQ();
       const q = (cfg && Number.isFinite(cfg.recQuant)) ? (cfg.recQuant | 0) : 16;
       const last = raw[raw.length - 1], end = last.at + last.durMs / 1000;
       let t0 = raw[0].at, span = Math.max(0.2, end - t0), bars = partBars;
@@ -17764,7 +18132,7 @@
       try { if (typeof Tone !== 'undefined' && Tone.start) Tone.start(); } catch (e) {}
       const cfg = E.getCfg();
       const bpm = (cfg && cfg.bpm > 0) ? cfg.bpm : ((typeof _ambBpm === 'function') ? _ambBpm() : 120);
-      const cycMs = st.bars * (240 / Math.max(20, bpm)) * 1000;
+      const cycMs = st.bars * ((60 / Math.max(20, bpm)) * V2.barQ()) * 1000;
       const P = { type: 'triangle', attack: 12, decay: 80, sustain: 70, release: 200, volume: 40 };
       st.notes.forEach(n => {
         st.hear.push(setTimeout(() => {
@@ -18202,7 +18570,7 @@
     if (!list.length) return null;
     const bars = Math.max(0.125, p.bars || 1);
     const gridN = clamp(((p.rhythm && p.rhythm.steps) | 0) || 16, 1, 64);
-    const cellBeats = (bars * 4) / gridN;
+    const cellBeats = (bars * V2.barQ()) / gridN;
     const cells = [];
     list.forEach((n) => {
       const i = Math.min(gridN - 1, Math.max(0, Math.round(n.t * gridN)));
@@ -18246,8 +18614,14 @@
                   from: L.id | 0, fromName: String(L.name || ''), notes: notes,
                   bars: Math.max(0.125, +src.part.bars || 1) };
     if (Number.isFinite(take)) ent.take = take | 0;
+    // ◫ TAKES ARE SCOPED BY PART (2026-10-09, user: "why are there Takes in part 2 when i
+    // only rolled takes for part 1"). A per-part layer stamps the part it was rolled in.
+    if (Number.isFinite(L.partFor)) ent.part = L.partFor | 0;
     return ent;
   }
+  // which part a take belongs to — an UNSTAMPED take (rolled before scoping) is Part 1's,
+  // which is where every take was rolled until per-part layers existed
+  const takePartOf = (x) => (x && Number.isFinite(x.part)) ? (x.part | 0) : 0;
   function saveTakeFn(E, L) {
     // A GENERATED PART CAN BE BANKED WITHOUT BEING FROZEN. The bank takes a
     // take whatever made it — that is why it is not filed under WRITTEN — and
@@ -18363,7 +18737,7 @@
     try {
       if (typeof savedSequences === 'undefined' || !Array.isArray(savedSequences)) return [];
       return savedSequences.map((s2, i) => ({ i: i, name: (s2 && s2.name) || ('#' + (i + 1)),
-        from: (s2 && Number.isFinite(s2.from)) ? (s2.from | 0) : null, fromName: (s2 && s2.fromName) || '',
+        from: (s2 && Number.isFinite(s2.from)) ? (s2.from | 0) : null, fromName: (s2 && s2.fromName) || '', part: takePartOf(s2),
         n: (s2 && Array.isArray(s2.notes) && s2.notes.length) ? s2.notes.length
           : ((s2 && s2.steps) || []).filter((x) => x && (x.freq != null || x.chord)).length }));
     } catch (e) { return []; }
@@ -18394,14 +18768,29 @@
     try { ent = (savedSequences || []).find((x) => x && x.name === name) || null; } catch (e) { ent = null; }
     const got = ent && V2.phraseNotes(ent); if (!got || !L || !L.part) return false;
     const sp = Object.assign({}, L.part, { kind: 'recorded', notes: got.notes, made: 'phrase', transpose: 0,
-      bars: clamp(Math.round((got.beats / 4) * 48) / 48 || 1, 0.125, 64) });
+      bars: clamp(Math.round((got.beats / V2.barQ()) * 48) / 48 || 1, 0.125, 64) });
     delete sp.form; delete sp.reg;
     try { V2.preview(E, Object.assign({}, L, { part: sp })); } catch (e) { return false; }
     return true;
   };
   function bankRowHtml(L) {
     const all = bankList(), id = L.id | 0;
-    const mine = all.filter((b2) => b2.from === id), other = all.filter((b2) => b2.from !== id);
+    // a PER-PART layer lists the takes of the part the Part bar shows; the rest fold away
+    let spi = null;
+    if (Number.isFinite(L.partFor)) {
+      spi = L.partFor | 0;
+      try { const bar = document.querySelector('select.ambient-curpart-sel'); if (bar && bar.value !== '' && Number.isFinite(+bar.value)) spi = +bar.value | 0; } catch (e) {}
+    }
+    const isMine = (b2) => b2.from === id && (spi == null || b2.part === spi);
+    const pp1 = spi != null;
+    const partChip = (pi) => {
+      let nm = 'Part ' + (pi + 1), ord = '';
+      try { const c0 = (typeof _masterEng !== 'undefined' && _masterEng) ? _masterEng.getCfg() : null;
+        if (c0 && typeof _ambPartLabelShort === 'function') nm = 'Part ' + (_ambPartLabelShort(c0, pi) || (pi + 1)); } catch (e) {}
+      try { if (typeof _ambPartOrd === 'function') ord = String(_ambPartOrd(pi)); } catch (e) {}
+      return '<span class="v2-bkpart"' + (ord ? ' data-part="' + ord + '"' : '') + '>' + esc(nm) + '</span>';
+    };
+    const mine = all.filter(isMine), other = all.filter((b2) => !isMine(b2));
     const q = L.bankPlay || {}, on = !!q.on, rot = new Set(Array.isArray(q.names) ? q.names : []);
     // ▦ WHERE THE SCHEDULE USES EACH ONE (this layer's Phrase mapping), by part name
     let bound = {};
@@ -18414,6 +18803,8 @@
         '<button type="button" class="v2-bkhear" data-bi="' + b2.i + '" aria-label="Hear ' + esc(b2.name) + '" title="Hear it through this layer\u2019s sound \u2014 nothing is loaded">\u25b6</button>' +
         '<button type="button" class="v2-bkload" data-bi="' + b2.i + '" title="Use this as this part \u2014 the part becomes FROZEN and plays exactly these notes. It asks first whether to keep what is here.">' +
           esc(b2.name) + '<span class="v2-bkn">' + b2.n + '</span>' +
+          // ◫ WHICH PART IT IS FOR (2026-10-09, user: "identification … of what part each take is for")
+          (pp1 ? partChip(b2.part) : '') +
           ((!own && b2.fromName) ? '<span class="v2-bkfrom">' + esc(b2.fromName) + '</span>' : '') +
           ((bound[b2.name] || []).length ? '<span class="v2-bkfrom v2-bkmapped" title="Mapped in \u25a6 Schedule \u2192 Phrase">\u25a6 ' + esc(bound[b2.name].join(', ')) + '</span>' : '') + '</button>' +
         ((on && own) ? '<button type="button" class="v2-bkrot' + (rot.has(b2.name) ? ' on' : '') + '" data-bi="' + b2.i + '" aria-pressed="' + rot.has(b2.name) + '" aria-label="In the rotation" title="In the ↻ rotation — tap to leave it out or bring it back">\u21bb</button>' : '') +
@@ -18429,8 +18820,8 @@
         '<button type="button" class="ambient-seg v2-bkplay' + (on ? ' active' : '') + '" aria-pressed="' + on + '" title="Each pass plays the next of this layer\u2019s saved takes instead of the part">' +
           (on ? '\u21bb Playing in turn' : '\u21bb Play in turn') + '</button>' +
         (on ? '<select class="ambient-select v2-bkorder" aria-label="Order">' +
-          '<option value="turn"' + (q.order === 'shuffle' ? '' : ' selected') + '>In order</option>' +
-          '<option value="shuffle"' + (q.order === 'shuffle' ? ' selected' : '') + '>Shuffled</option></select>' : '') +
+          [['turn', 'In order'], ['back', 'Backwards'], ['pingpong', 'Back and forth'], ['shuffle', 'Shuffled'], ['random', 'Random']]
+            .map(([v, t]) => '<option value="' + v + '"' + ((q.order || 'turn') === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' : '') +
       '</span>' +
       '<span class="v2-bank">' +
         (mine.length ? mine.map((b2) => row(b2, true)).join('')
@@ -18637,12 +19028,12 @@
   function posTxt(step, gridN, bars) {
     const perBar = Math.max(1, gridN / Math.max(0.0625, bars));
     const bar = Math.floor(step / perBar) + 1;
-    const beat = ((step % perBar) / (perBar / 4)) + 1;
+    const bp = beatPos((step % perBar) / perBar), beat = bp.beat + (bp.q - bp.start) / bp.len + 1;
     const bt = Math.round(beat * 100) / 100;
     return (bars > 1 ? 'bar ' + bar + ' · ' : '') + 'beat ' + bt;
   }
   function lenTxt(steps, gridN, bars) {
-    return beatTxt(steps * (4 * bars / Math.max(1, gridN)));
+    return beatTxt(steps * (V2.barQ() * bars / Math.max(1, gridN)));
   }
   // A ± PRESS SNAPS AN OFF-GRID NOTE ONTO THE GRID, instead of stepping from
   // the field's ROUNDED copy of it. The shared stepper delegation parses with
@@ -20477,7 +20868,14 @@
       else if (card.hasAttribute('data-part')) card.removeAttribute('data-part');
     });
   }
+  // A PER-PART LAYER'S CARD IS BUILT IN ITS PART'S TIME SIGNATURE — step rows,
+  // "N a bar" counts, beat wording — the same scope its drawing uses.
   function cardHtml(L) {
+    const vpi = (L && Number.isFinite(L.partFor) && (L.parts || L.partAll)) ? (L.partFor | 0) : -1;
+    const cfgV = vpi >= 0 ? _cfgOf() : null;
+    return (cfgV && V2.withPartMeter) ? V2.withPartMeter(cfgV, vpi, () => cardHtmlRaw(L)) : cardHtmlRaw(L);
+  }
+  function cardHtmlRaw(L) {
     const i = L.instrument, p = L.part, r = p.rhythm || {}, t = p.pitch || {}, sh = p.shape || {};
     // HEAD = v1's shape exactly: the name lives inside the on/off toggle, a
     // readout span sits beside it, per-layer actions live behind ⋯, and the
@@ -20487,6 +20885,8 @@
       '<div class="ambient-layer-head">' +
         '<button type="button" class="ambient-toggle v2-on' + (L.on ? ' on' : '') + '" title="Play / silence this layer">' +
           '<span class="ambient-layer-name">' + esc(L.name) + '</span></button>' +
+        // ⏱ THE SCHEDULE'S READOUT — kept current by `schedTick` (a computed face needs a repaint)
+        '<span class="v2-schedtag" hidden></span>' +
         // `data-phkey` is how `_ambSyncLevelUI` locates the card to mirror the
         // Level value into — Level has TWO controls (this card's slider and the
         // mixer fader) over ONE field, and without this the two drift apart
@@ -20523,11 +20923,8 @@
         // renders a second copy of a control, because two surfaces for one
         // field is the duplication this file keeps paying for. 16px or iOS
         // zooms the page on focus and never zooms back.
-        '<div class="v2-find">' +
-          '<input type="search" class="v2-findin" placeholder="\ud83d\udd0d Find a control\u2026" ' +
-            'aria-label="Find a control" autocomplete="off" autocorrect="off" spellcheck="false">' +
-          '<div class="v2-findres"></div>' +
-        '</div>' +
+        // (🔍 Find a control REMOVED 2026-10-09, user: "remove Find control search bar".
+        // Its handlers stay and find nothing to bind to.)
             // ── THE GENERATED POPOVER ────────────────────────────────────
         // INSIDE THE CARD, never body-attached: every control in here is
         // an ordinary `.v2-f` row, and the whole delegation resolves its
@@ -21111,7 +21508,7 @@
                   'all single notes \u2192 all chords', 'kind:live;voice:synth;pitch:mixed') +
               gsel(L, 'part.pitch.mixAt', 'Chords land', (L.part.pitch || {}).mixAt || '',
                    [['arch', 'On the changes and strong beats'], ['change', 'On each change'],
-                    ['strong', 'On beats 1 and 3'], ['any', 'Anywhere \u2014 a coin flip']],
+                    ['strong', V2.strongBeatsTxt()], ['any', 'Anywhere \u2014 a coin flip']],
                    '', 'kind:live;voice:synth;pitch:mixed') +
               gst(L, 'part.pitch.span', 'Range', (L.part.pitch || {}).span, 1, 12,
                   'tones', 'kind:live;voice:synth;pitch:walk,mixed') +
@@ -22980,10 +23377,10 @@
         const x = Math.round(GUT + (b / bars) * (PLOT - 1)) + 0.5;
         g.strokeStyle = '#2d2d3f'; g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, hCss); g.stroke();
         if (b < bars) { g.fillStyle = '#6b6b8a'; g.fillText(String(b + 1), x + 3, 10); }
-        if (b < bars) for (let q = 1; q < 4; q++) {
-          const xq = Math.round(GUT + ((b + q / 4) / bars) * (PLOT - 1)) + 0.5;
+        if (b < bars) beatFracs().slice(1).forEach((fq) => {
+          const xq = Math.round(GUT + ((b + fq) / bars) * (PLOT - 1)) + 0.5;
           g.strokeStyle = '#1b1b2b'; g.beginPath(); g.moveTo(xq, TOP); g.lineTo(xq, hCss); g.stroke();
-        }
+        });
       }
       // ── THE NOTES ─────────────────────────────────────────────────────────
       played.forEach((n, i) => {
@@ -23149,16 +23546,18 @@
       // carrying what its rows now hold (the dashboard rule).
       // ✺ LIVE says WHAT varies, in the badge's own words — or FIXED
       Live: lvS.live ? (lvWord + ' \u00b7 what: ' + (lvS.tags || []).join(', ')) : 'FIXED',
+      // NO REPEATS OF THE DRAWING'S READOUT (2026-10-09, user: "less duplication") — the
+      // state word, the bars and the note count are the picture's own line just below,
+      // so this says only what that line does not. ("hits: N" counted a Beat's DRAWN
+      // lanes, which a generated beat leaves empty — it read "hits: 0" over 56 notes.)
       Content: (() => {
-        const head = lvWord + (p.kind === 'recorded' ? ' \u00b7 notes: ' + (p.notes || []).length : '') +
-          ' \u00b7 ' + (p.clock === 'free' ? 'free: ' + (p.ms || 2000) + 'ms' : 'bars: ' + p.bars);
-        const rh = (now.voice === 'kit')
-          ? ('hits: ' + (p.rhythm.lanes || []).reduce((a4, row) => a4 + (row || []).reduce((x, c3) => x + (c3 ? 1 : 0), 0), 0))
-          : (p.kind === 'recorded' ? '' : 'rhythm: ' + (now.rhythm === 'drawn' ? 'drawn' : now.rhythm) + ' \u00b7 steps: ' + p.rhythm.steps);
+        const head = (p.clock === 'free' ? 'free: ' + (p.ms || 2000) + 'ms' : '');
+        const rh = (now.voice === 'kit') ? 'drums: per lane'
+          : (p.kind === 'recorded' ? '' : 'rhythm: ' + (now.rhythm === 'drawn' ? 'drawn' : now.rhythm) + (now.rhythm === 'drawn' ? ' \u00b7 steps: ' + p.rhythm.steps : ''));
         const feel = onOf([['swing', 'swing'], ['accent', 'accent'], ['humanize', 'humanize']]);
         if (L.tight) feel.push('tight');
         const xfW = (p.kind !== 'recorded') ? (V2.xfWords(L) || []) : [];
-        return head + (rh ? ' \u00b7 ' + rh : '') + (feel.length ? ' \u00b7 feel: ' + feel.join(' + ') : '') +
+        return [head, rh].filter(Boolean).join(' \u00b7 ') + (feel.length ? ' \u00b7 feel: ' + feel.join(' + ') : '') +
           (xfW.length ? ' \u00b7 transform: ' + xfW.join(' + ') : '') +
           ((typeof L.when === 'string' && L.when && L.when !== 'always') ? ' \u00b7 when: not every cycle' : '');
       })(),
@@ -23955,6 +24354,16 @@
   // while the ⇶ strip said Chorus: ◫ Per part and the ⟲ Locked rung both take
   // the part from here. `_ambCurPartEdit` falls back through a layer's persisted
   // `partFor`, which is the thing that actually survives a reload.
+  // THE PART THE CARDS WEAR = the part the Part bar SHOWS (2026-10-09) — the one answer
+  // every face uses, so the cards and the bar never disagree. Edits still file under
+  // `curPartPi` (the part you hold), which this deliberately does not change.
+  const shownPartPi = (E) => {
+    try {
+      const bar = document.querySelector('select.ambient-curpart-sel');
+      if (bar && bar.value !== '' && Number.isFinite(+bar.value)) return +bar.value | 0;
+    } catch (e) {}
+    return curPartPi(E);
+  };
   const curPartPi = (E) => {
     try {
       if (typeof _ambCurPartEdit === 'function') return _ambCurPartEdit(E) | 0;
@@ -24437,7 +24846,7 @@
     ov.style.setProperty('display', 'flex', 'important');   // body-attached — the view-mode hide rules
     // BEATS, because that is the unit the ruler above is drawn in and the one
     // the note editor's own Position and Length already speak.
-    const beats = (frac) => Math.round(frac * bars * 4 * 1000) / 1000;
+    const beats = (frac) => Math.round(frac * bars * V2.barQ() * 1000) / 1000;
     const nm = () => {
       try { return _AMB_CHROM[(((n0.midi | 0) % 12) + 12) % 12] + (Math.floor((n0.midi | 0) / 12) - 1); }
       catch (e) { return 'note'; }
@@ -25807,7 +26216,7 @@
       try { if (typeof _ambRenderRamps === 'function') _ambRenderRamps(E); } catch (e) {}
       // …and the part hue, on THIS path too — a part change leaves the card set
       // untouched, so without it the colour only moved on a structural edit.
-      try { paintPartHue(E, curPartPi(E)); } catch (e) {}
+      try { paintPartHue(E, shownPartPi(E)); } catch (e) {}
       return;
     }
     h._sig = sig;
@@ -26046,7 +26455,7 @@
         sy.addEventListener('change', syAp); sy.addEventListener('input', syAp);
       }
     });
-    try { paintPartHue(E, curPartPi(E)); } catch (e) {}
+    try { paintPartHue(E, shownPartPi(E)); } catch (e) {}
     if (!h._wired) {
       h._wired = true;
       const layerOf = (el) => {
@@ -26405,9 +26814,9 @@
         const bko = ev.target.closest && ev.target.closest('.v2-bkorder');
         if (bko) {
           const ctx = layerOf(bko); if (!ctx || !ctx.L.bankPlay) return;
-          const want = bko.value === 'shuffle' ? 'shuffle' : 'turn';
-          if ((ctx.L.bankPlay.order === 'shuffle' ? 'shuffle' : 'turn') === want) return;
-          if (want === 'shuffle') ctx.L.bankPlay.order = 'shuffle'; else delete ctx.L.bankPlay.order;
+          const want = ['back', 'pingpong', 'shuffle', 'random'].indexOf(bko.value) >= 0 ? bko.value : 'turn';
+          if ((ctx.L.bankPlay.order || 'turn') === want) return;
+          if (want !== 'turn') ctx.L.bankPlay.order = want; else delete ctx.L.bankPlay.order;
           try { if (E.timer && E._v2Phase) delete E._v2Phase['v2:' + (ctx.L.id | 0)]; } catch (e) {}
           commit(ctx); h._sig = ''; V2.render(E);
           return;
@@ -28981,7 +29390,7 @@
             return;
           }
           if (t.closest('.v2-fs-sz') && LF) {
-            fullSheet('Size', [['0.03125', '1/32'], ['0.0625', '1/16'], ['0.125', '1/8'], ['0.25', '1/4'], ['0.5', '1/2'], ['1', '1 bar']].map((z) => sheetItem('sz:' + z[0], z[1], '')).join('') +
+            fullSheet('Size', [[0.03125, '1/32'], [0.0625, '1/16'], [0.125, '1/8'], [0.25, '1/4'], [0.5, '1/2']].map((z) => [String(z[0] * 4 / V2.barQ()), z[1]]).concat([['1', '1 bar']]).map((z) => sheetItem('sz:' + z[0], z[1], '')).join('') +
               sheetItem('x2', '\u00d72 longer', '') + sheetItem('h2', '\u00f72 shorter', '') + sheetItem('quant', '\u229e Quantize', 'starts + lengths to the grid'));
             return;
           }
@@ -29006,7 +29415,7 @@
           if (t.closest('.v2-fsrules') && LF) {
             fullSheet('Select', sheetItem('sel:all', 'All notes', '') + sheetItem('sel:none', 'None', '') + sheetItem('sel:inv', 'Invert', 'everything not selected') +
               sheetItem('sel:n2', 'Every 2nd', 'by onset') + sheetItem('sel:n3', 'Every 3rd', 'by onset') + sheetItem('sel:n4', 'Every 4th', 'by onset') +
-              sheetItem('sel:chord', 'Chords', 'notes that start together') + sheetItem('sel:beat', 'On the beat', 'starts on a quarter note'));
+              sheetItem('sel:chord', 'Chords', 'notes that start together') + sheetItem('sel:beat', 'On the beat', 'starts on a beat of the bar'));
             return;
           }
           const ntab = t.closest('.v2-ntab');
@@ -29261,7 +29670,7 @@
             // part is the entry's notes, at the entry's own length
             const got = ent && V2.phraseNotes(ent); if (!got) return;
             const sp = Object.assign({}, L0.part, { kind: 'recorded', notes: got.notes, made: 'phrase', transpose: 0,
-              bars: clamp(Math.round((got.beats / 4) * 48) / 48 || 1, 0.125, 64) });
+              bars: clamp(Math.round((got.beats / V2.barQ()) * 48) / 48 || 1, 0.125, 64) });
             delete sp.form; delete sp.reg;
             try { V2.preview(E, Object.assign({}, L0, { part: sp })); } catch (e) {}
             return;
@@ -30591,6 +31000,29 @@
                   try { if (typeof _ambSoloSyncAll === 'function') _ambSoloSyncAll(E); } catch (e) {}
                   h._sig = ''; V2.render(E);
                 }, 0) },
+              // ◫ START THIS PART FROM ANOTHER PART'S RULES (2026-10-09, user: Part 2 "still not
+              // generating anything for change 2" — it held a take of the empty new-layer
+              // default). Copies the chosen part's record onto the part being edited, fitted
+              // to this part's length, then that part goes on as its own. It replaces this part's
+              // content (the menu says so).
+              ...((Number.isFinite(ctx.L.partFor) && (ctx.L.parts || ctx.L.partAll)) ? (() => {
+                const cf0 = E.getCfg(), rg0 = (typeof _ambGridRanges === 'function' ? _ambGridRanges(cf0) : []) || [];
+                return rg0.filter((r) => r.pi !== (ctx.L.partFor | 0)).map((r) => {
+                  let nm = 'Part ' + (r.pi + 1); try { if (typeof _ambPartLabel === 'function') nm = _ambPartLabel(cf0, r.pi) || nm; } catch (e) {}
+                  return { label: '\u25eb Start this part from ' + nm + ' (replaces it)', fn: () => setTimeout(() => {
+                    const L0 = ctx.L, src = (L0.parts && L0.parts[String(r.pi)]) || null;
+                    if (!src) { try { showToast(nm + ' has no content of its own on this layer yet.', { ms: 3500 }); } catch (e) {} return; }
+                    const rec = JSON.parse(JSON.stringify(src));
+                    try { const b = +_ambLenPartBars(E.getCfg(), L0.partFor | 0); if (b > 0) rec.bars = Math.round(b * 48) / 48; } catch (e) {}
+                    L0.part = rec;
+                    try { E.getCfg(); } catch (e) {}
+                    try { if (E.timer && E._v2Phase) delete E._v2Phase['v2:' + (L0.id | 0)]; } catch (e) {}
+                    try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {}
+                    try { showToast('This part now starts from ' + nm + '\u2019s rules \u2014 change it freely, ' + nm + ' is untouched.', { ms: 4500 }); } catch (e) {}
+                    h._sig = ''; V2.render(E);
+                  }, 0) };
+                });
+              })() : []),
               // ✦ GENERATE V2 (beta) — the redesigned sheet, beside the classic one
               // (js/bloops/18-generate-v2.js); edits this layer live, ✕ restores it.
               { label: '\u270e Rename\u2026', fn: () => setTimeout(() => {

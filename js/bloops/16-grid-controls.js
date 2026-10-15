@@ -1713,6 +1713,53 @@
     // Build the groove controls into `host` (a section of the combined
     // Tempo/Volume/Groove menu) and wire them to the global groove state.
     // `_groovePanelEl` points at the host so refreshGrooveUI keeps it in sync.
+    // ---- Time signature (beside Tempo) -----------------------------------
+    // Any n/2, n/4, n/8 or n/16 (n 1–15), built from the Groove section's own
+    // rows and segmented buttons. The hint names what the choice IS — simple /
+    // compound / asymmetric, how its beats group, odd or even, and whether it
+    // is a standard meter — because a free pair of numbers says none of that.
+    let _meterPanelEl = null;
+    const _METER_COMMON = [[2, 4], [3, 4], [4, 4], [5, 4], [6, 8], [7, 8], [9, 8], [12, 8]];
+    function _buildMeterControls(host) {
+      if (!host || typeof getMeter !== 'function') return;
+      host.innerHTML =
+        '<div class="groove-row"><div class="groove-lab">Beats a bar <span class="groove-val" id="mt-sig">4/4</span></div>' +
+          '<div class="groove-divs">' +
+            '<button type="button" class="gv-meter-opt" data-mt="num-" aria-label="Fewer beats a bar">−</button>' +
+            '<button type="button" class="gv-meter-opt active" id="mt-num" disabled aria-live="polite">4</button>' +
+            '<button type="button" class="gv-meter-opt" data-mt="num+" aria-label="More beats a bar">+</button>' +
+          '</div></div>' +
+        '<div class="groove-row"><div class="groove-lab">Beat note</div>' +
+          '<div class="groove-divs">' +
+            [2, 4, 8, 16].map((d) => '<button type="button" class="gv-meter-opt" data-mt="den" data-v="' + d + '" aria-label="Beat note 1/' + d + '">/' + d + '</button>').join('') +
+          '</div></div>' +
+        '<div class="groove-row"><div class="groove-lab">Common</div>' +
+          '<div class="groove-divs meter-common">' +
+            _METER_COMMON.map(([n, d]) => '<button type="button" class="gv-meter-opt" data-mt="pick" data-n="' + n + '" data-d="' + d + '">' + n + '/' + d + '</button>').join('') +
+          '</div></div>' +
+        '<div class="groove-row"><div class="meter-hint" id="mt-hint"></div></div>';
+      _meterPanelEl = host;
+      host.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-mt]'); if (!b) return;
+        const m = getMeter(), k = b.getAttribute('data-mt');
+        const U = { user: true };
+        if (k === 'num-') setMeter(m.num - 1, m.den, U);
+        else if (k === 'num+') setMeter(m.num + 1, m.den, U);
+        else if (k === 'den') setMeter(m.num, +b.getAttribute('data-v'), U);
+        else if (k === 'pick') setMeter(+b.getAttribute('data-n'), +b.getAttribute('data-d'), U);
+      });
+      refreshMeterUI();
+    }
+    function refreshMeterUI() {
+      const host = _meterPanelEl; if (!host || typeof getMeter !== 'function') return;
+      const m = getMeter(), info = meterInfo(m.num, m.den);
+      const set = (id, t) => { const el = host.querySelector('#' + id); if (el) el.textContent = t; };
+      set('mt-sig', m.num + '/' + m.den); set('mt-num', String(m.num)); set('mt-hint', info.hint);
+      host.querySelectorAll('[data-mt="den"]').forEach((b) => b.classList.toggle('active', +b.getAttribute('data-v') === m.den));
+      host.querySelectorAll('[data-mt="pick"]').forEach((b) => b.classList.toggle('active', +b.getAttribute('data-n') === m.num && +b.getAttribute('data-d') === m.den));
+      const dn = host.querySelector('[data-mt="num-"]'), up = host.querySelector('[data-mt="num+"]');
+      if (dn) dn.disabled = m.num <= 1; if (up) up.disabled = m.num >= 15;
+    }
     function _buildGrooveControls(host) {
       if (!host) return;
       host.innerHTML =
@@ -1836,6 +1883,7 @@
         '" onclick="var h=this.href;event.preventDefault();uiConfirm(\'' + _homeAsk + '\').then(function(ok){if(ok)location.href=h;});return false;">' + _homeTxt + '</a></div>' +
         '<div class="xport-sec"><div class="xport-sec-title">Edit</div><div class="xport-row" id="xport-edit-row"></div></div>' +
         '<div class="xport-sec"><div class="xport-sec-title">Tempo</div><div class="xport-row" id="xport-tempo-row"></div></div>' +
+        '<div class="xport-sec"><div class="xport-sec-title">Time signature</div><div class="xport-groove" id="xport-meter-row"></div></div>' +
         '<div class="xport-sec"><div class="xport-sec-title">Volume</div><div class="xport-row" id="xport-vol-row"></div></div>' +
         '<div class="xport-sec"><div class="xport-sec-title">Groove</div><div class="xport-groove" id="xport-groove-row"></div></div>' +
         '<div class="xport-sec"><div class="xport-sec-title">MIDI</div><div class="xport-row" id="xport-midi-row"></div></div>' +
@@ -1867,6 +1915,7 @@
       const mvLabel = document.querySelector('#master-vol-panel .master-vol');
       if (mvLabel) panel.querySelector('#xport-vol-row').appendChild(mvLabel);
       _buildGrooveControls(panel.querySelector('#xport-groove-row'));
+      _buildMeterControls(panel.querySelector('#xport-meter-row'));
       // Undo/Redo + MIDI now live in this one upper-right menu too.
       const urPair = document.querySelector('.undo-redo-pair');
       if (urPair) panel.querySelector('#xport-edit-row').appendChild(urPair);

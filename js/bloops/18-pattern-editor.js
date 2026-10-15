@@ -30,7 +30,12 @@
   const layer = () => (P && P.E && (P.E.getCfg().layers || []).find((x) => x && x.id === P.id)) || null;
   const isKit = (L) => ((L && L.instrument) || {}).voice === 'kit';
   const cellsOf = (L) => Math.max(1, ((L.part.rhythm || {}).steps | 0) || V2.gridCells(L));
-  const spbOf = (L) => Math.max(1, V2.gridPerBar(L) | 0);
+  // the grid is a NOTE VALUE (16 = sixteenths); the bar holds `V2.barCells` of
+  // them in the song's meter (12 sixteenths in 3/4)
+  const gvOf = (L) => Math.max(1, V2.gridPerBar(L) | 0);
+  const spbOf = (L) => V2.barCells(gvOf(L));
+  const onBeat = (i, spb) => V2.meterBeatIndex((i % spb) / spb * V2.barQ()) >= 0;
+  const beatNo = (i, spb) => { const q = (i % spb) / spb * V2.barQ(), bs = V2.meterBeats(); let at = 0, k = 0; for (; k < bs.length - 1; k++) { if (q < at + bs[k] - 1e-6) break; at += bs[k]; } return k; };
   const barsOf = (L) => Math.max(1, Math.ceil(cellsOf(L) / spbOf(L) - 1e-9));
   // HOW MANY STEPS ON SCREEN: a bar (two, wide) — halved until a step is a finger wide
   // (~34 px), so 1/16 on a phone pages by half-bars at ~37 px a step instead of 21
@@ -146,7 +151,7 @@
       + '<button type="button" data-pe="mode" data-k="edit" class="' + (P.mode === 'edit' ? 'on' : '') + '" aria-pressed="' + (P.mode === 'edit') + '">◎ Edit</button>'
       + '<button type="button" data-pe="mode" data-k="compose" class="' + (P.mode === 'compose' ? 'on' : '') + '" aria-pressed="' + (P.mode === 'compose') + '">⌨ Compose</button></span>'
       + '<label class="pe-gridsel">⊞ <select data-pe="grid" aria-label="Steps a bar">'
-      + (V2.GRIDS || []).map(([v, lab]) => '<option value="' + v + '"' + (v === spb ? ' selected' : '') + '>' + esc(lab) + '</option>').join('') + '</select></label></div>';
+      + (V2.GRIDS || []).map(([v, lab]) => '<option value="' + v + '"' + (v === gvOf(L) ? ' selected' : '') + '>' + esc(lab) + '</option>').join('') + '</select></label></div>';
     // compose panel
     if (P.mode === 'compose') {
       h += '<div class="pe-comp">';
@@ -176,7 +181,7 @@
     let segs = null;
     try { const cm = V2.changeSpans ? V2.changeSpans(P.E, L) : null; if (cm && cm.length > 1) segs = cm.map((c) => ({ a: Math.round(c.f0 * cells), z: Math.round(c.f1 * cells), nm: c.nm })).filter((g) => g.z > g.a); } catch (e) { segs = null; }
     if (!segs || !segs.length) segs = Array.from({ length: nb }, (_, i) => ({ a: i * spb, z: Math.min(cells, (i + 1) * spb), nm: 'Bar ' + (i + 1) }));
-    const where = (st) => (Math.floor(st / spb) + 1) + '.' + (Math.floor((st % spb) / Math.max(1, spb / 4)) + 1);
+    const where = (st) => (Math.floor(st / spb) + 1) + '.' + (beatNo(st, spb) + 1);
     h += '<div class="pe-body">';
     segs.forEach((g, gi) => {
       for (let a0 = g.a; a0 < g.z; a0 += page) {
@@ -315,10 +320,9 @@
       const cls = shade ? (shade[i] === 'out' ? ' out' : ' in') : (ms && isBlack(ms[i]) ? ' blk' : (!ms && i % 2 ? ' alt' : ''));
       s += '<span class="pe-row' + cls + '" style="top:' + (i * rh) + 'px;height:' + rh + 'px;right:auto;width:' + wPct + '%"></span>';
     }
-    const q = Math.max(1, spb / 4);
     for (let k = 1; k < (Number.isFinite(used) ? used : cols); k++) {
       const st = c0 + k;
-      s += '<span class="pe-vl' + (st % spb === 0 ? ' bar' : (st % q === 0 ? ' beat' : '')) + '" style="left:' + (k / cols * 100) + '%"></span>';
+      s += '<span class="pe-vl' + (st % spb === 0 ? ' bar' : (onBeat(st, spb) ? ' beat' : '')) + '" style="left:' + (k / cols * 100) + '%"></span>';
     }
     return s;
   }

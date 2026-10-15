@@ -190,8 +190,9 @@ const ok = (name, cond, detail) => {
   const doorPicked = await page.evaluate(() => {
     const bs = [...document.querySelectorAll('.ambient-addpop-ov .addpop-btn')];
     if (!bs.length) return 'Add-layer popover did not open';
-    const t = bs.find((x) => x.textContent.trim() === 'Layer');
-    if (!t) return 'no "Layer" entry among: ' + bs.map((x) => x.textContent.trim()).join(' | ');
+    // the plain layer is "Roll" since the Roll/Pattern type split (2026-10-05; same `v2` key)
+    const t = bs.find((x) => x.textContent.trim() === 'Roll');
+    if (!t) return 'no "Roll" entry among: ' + bs.map((x) => x.textContent.trim()).join(' | ');
     t.click(); return null;
   });
   await zz(450);
@@ -204,7 +205,7 @@ const ok = (name, cond, detail) => {
     t.click(); return null;
   });
   await zz(600);
-  ok('+ Add layer → "Layer" → "Keep it empty" creates a v2 card', !doorOpened && !doorPicked && !kindPicked, doorOpened || doorPicked || kindPicked);
+  ok('+ Add layer → "Roll" → "Keep it empty" creates a v2 card', !doorOpened && !doorPicked && !kindPicked, doorOpened || doorPicked || kindPicked);
   await page.evaluate(() => { _ambRebuildMaster(); });   // 3. THE STEP ad-hoc probes skip
   await zz(500);
 

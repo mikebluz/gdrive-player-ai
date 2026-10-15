@@ -159,7 +159,7 @@
   const bpmOf = (cfg) => ((cfg && cfg.bpm > 0) ? cfg.bpm : ((typeof _ambBpm === 'function') ? _ambBpm() : 120));
   // ◫ FILL = PER BAR: with `barsMode: 'fill'` the engine solves a euclid/pulse
   // rule over ONE bar and tiles it (18-layer-v2 onsets), so its steps ARE a bar
-  const perBarRule = (L) => { const p = L.part || {}, k = (p.rhythm || {}).kind; return p.barsMode === 'fill' && barsOf(L) > 1 + 1e-9 && (k === 'euclid' || k === 'pulse'); };
+  const perBarRule = (L) => { const p = L.part || {}, k = (p.rhythm || {}).kind; return (V2.tilesBar ? V2.tilesBar(p) : (p.barsMode === 'fill' && barsOf(L) > 1 + 1e-9)) && (k === 'euclid' || k === 'pulse'); };
   function spbOf(L) {
     const r = (L.part || {}).rhythm || {};
     if (r.kind === 'fig') return 16;
@@ -167,8 +167,21 @@
       if (r.kind === 'euclid') return clamp((r.steps | 0) || 16, 1, 64);
       const n = Math.max(1, r.n | 0); return (16 % n === 0) ? 16 : clamp(n, 1, 64);
     }
-    return clamp(Math.round((r.steps | 0) / barsOf(L)) || 16, 1, 64);
+    return clamp(Math.round((r.steps | 0) / barsOf(L) * 4 / V2.barQ()) || 16, 1, 64);
   }
+  // THE METER. `spbOf` is a NOTE VALUE written against a 4/4 bar (16 =
+  // sixteenths) — what the Grid chips, the note names and "steps a bar" say.
+  // The bar's actual CELLS are `cpbOf` (12 sixteenths in 3/4); every piece of
+  // geometry (cells, strips, beat lines, positions) counts those.
+  const cpbOf = (L) => V2.barCells(spbOf(L));
+  // which beat of the bar cell `i` of `cpb` falls in (0-based), and whether it STARTS one
+  function beatOfCell(i, cpb) {
+    const q = i / cpb * V2.barQ(), bs = V2.meterBeats();
+    let at = 0, k = 0;
+    for (; k < bs.length - 1; k++) { if (q < at + bs[k] - 1e-6) break; at += bs[k]; }
+    return k;
+  }
+  const startsBeat = (i, cpb) => V2.meterBeatIndex(i / cpb * V2.barQ()) >= 0;
 
   // ── the 🎲 controls (a re-roll changes them) and the tab contents ─────────
   const S_ = (path, label, min, max, dice, unit, w) => ({ path, label, min, max, dice: !!dice, unit: unit || '', w: w || '' });
@@ -317,7 +330,7 @@
         S_('part.shape.lenRatio', 'Note length', 1, 400, 0, '%'), S_('lenVary', 'Length wobble', 0, 100, 1),
         S_('part.shape.lenDepth', 'Shape depth', 0, 200, 0, '%', 'rhythm:pulse,euclid,drawn,chance'), S_('part.shape.lenWeight', 'Shape weight', 0, 100, 0, '%', 'rhythm:pulse,euclid,drawn,chance'),
         S_('part.shape.lenTurn', 'Shape turn', 0, 15, 0, '', 'rhythm:pulse,euclid,drawn,chance')]],
-      ['Drums', [C_('part.rhythm.beat.per', 'Resolution', () => (V2.BEAT_PERS || [4, 8, 12, 16, 24, 32, 48, 64]).map((n) => [String(n), n + ' a bar']), 'voice:kit', { num: true, def: '16', what: 'How finely a bar is cut. The pattern scales with it, so twice the grid is twice the speed.' }),
+      ['Drums', [C_('part.rhythm.beat.per', 'Resolution', () => (V2.BEAT_PERS || [4, 8, 12, 16, 24, 32, 48, 64]).map((n) => [String(n), V2.barCells(n) + ' a bar']), 'voice:kit', { num: true, def: '16', what: 'How finely a bar is cut. The pattern scales with it, so twice the grid is twice the speed.' }),
         S_('part.rhythm.beat.vary', 'Beat vary', 0, 100, 0, '', 'voice:kit'), S_('pitchVary', 'Pitch vary', 0, 12, 0, '', 'voice:kit')]],
     ] },
     { id: 'pitch', label: 'Pitch', secs: [
@@ -345,7 +358,7 @@
         S_('part.pitch.voiceCap', 'Voice cap', 0, 12, 0, '', 'voice:synth;pitch:chord'), S_('part.pitch.subdiv', 'Subdivide', 1, 16, 0, '', 'voice:synth;pitch:chord'),
         S_('part.pitch.phraseLen', 'Phrase', 1, 16, 0, '', 'voice:synth;pitch:chord'), S_('part.pitch.repeats', 'Hold for', 1, 16, 0, '', 'voice:synth;pitch:chord'),
         S_('part.pitch.mix', 'Chords vs notes', 0, 100, 0, '', 'voice:synth;pitch:mixed'),
-        C_('part.pitch.mixAt', 'Chords land', [['arch', 'Changes + strong beats'], ['change', 'On each change'], ['strong', 'On beats 1 and 3'], ['any', 'Anywhere', 'A coin flip.']], 'voice:synth;pitch:mixed', { def: 'arch', what: 'Where the chords fall among the single notes.' }),
+        C_('part.pitch.mixAt', 'Chords land', () => [['arch', 'Changes + strong beats'], ['change', 'On each change'], ['strong', V2.strongBeatsTxt()], ['any', 'Anywhere', 'A coin flip.']], 'voice:synth;pitch:mixed', { def: 'arch', what: 'Where the chords fall among the single notes.' }),
         C_('part.pitch.lineUp', 'Line sits', [['1', 'An octave above the chords'], ['0', 'In the same register']], 'voice:synth;pitch:mixed', { num: true, def: '1', what: 'Where the single-note line sits against the chords.', get: (L) => (((L.part.pitch || {}).lineUp === 0) ? '0' : '1') })]],
       ['Line', [C_('part.pitch.home', 'Home', [['floor', 'Floor', 'Walks up from Register.'], ['center', 'Centre', 'Register is in the middle.'], ['ceiling', 'Ceiling', 'Walks down from Register.']], 'voice:synth;pitch:walk', { def: 'floor', what: 'Where the line lives relative to Register.' }),
         C_('part.pitch.walkMode', 'Line moves', [['step', 'Steps from the last note'], ['scatter', 'Scatters in Range']], 'voice:synth;pitch:walk,mixed', { what: 'Whether each note steps from the last or lands anywhere in the range.', get: (L) => (L.part.pitch || {}).walkMode || (pk(L) === 'mixed' ? 'step' : 'scatter') }),
@@ -518,15 +531,40 @@
   }
 
   // the layer's REAL notes for one cycle — what the preview draws
+  // THE SAME PICTURE AS THE CARD'S (2026-10-09, user: "it visualizes differently in the
+  // layer content visualizer and the generate visualizer"). Two differences made them
+  // disagree: this asked from cycle start 0 — which on a per-part layer is PART 1's place
+  // in the progression, so Part 2's notes were resolved over Part 1's chords — and it never
+  // applied the chord CHOKE, which releases a held note at the next change exactly as
+  // playback does (so a chord held across G → D drew to the end here, and stopped at D on
+  // the card and in your ears). Both now match the card: anchored where the part starts,
+  // choked by the same rule.
   function notesNow(L) {
     const E = G.E, cfg = E.getCfg();
-    const cyc = barsOf(L) * 240 / bpmOf(cfg);
+    const cyc = barsOf(L) * 60 * V2.barQ() / bpmOf(cfg);
+    let cs = 0;
+    try {
+      if (Number.isFinite(L.partFor) && cfg.prog && cfg.prog.on && typeof _ambPartStartOffsetSec === 'function') {
+        const org = Number.isFinite(E._progAnchor) ? E._progAnchor : (Number.isFinite(E._playStartAt) ? E._playStartAt : 0);
+        cs = org + (_ambPartStartOffsetSec(E, cfg, L.partFor | 0) || 0);
+      }
+    } catch (e) { cs = 0; }
     let ns = [];
     try {
-      const ask = () => V2.notesFor(L, { E, cfg, key: 'v2:' + L.id, cycleStart: 0, cycleSec: cyc });
+      const ask = () => V2.notesFor(L, { E, cfg, key: 'v2:' + L.id, cycleStart: cs, cycleSec: cyc });
       ns = V2.withEdit ? V2.withEdit(() => V2.withTake(V2.pinOf(L), ask)) : V2.withTake(V2.pinOf(L), ask);
     } catch (e) { ns = []; }
-    return { ns: ns || [], cyc };
+    ns = (ns || []).map((n) => {
+      let o = cs ? Object.assign({}, n, { at: n.at - cs }) : n;
+      try {
+        if (typeof window._ambNoteChoke === 'function' && n.durMs > 0 && !(n.line || n.hl)) {
+          const ms = window._ambNoteChoke('v2:' + L.id, n.at, n.durMs, n.antic > 0 ? { _chokeLead: n.antic } : {});
+          if (ms > 0 && ms < n.durMs) o = Object.assign({}, o, { durMs: ms });
+        }
+      } catch (e) {}
+      return o;
+    });
+    return { ns, cyc };
   }
   const midiOf = (f) => 69 + 12 * Math.log2(Math.max(1, f) / 440);
 
@@ -551,10 +589,10 @@
   function partHits(L) {
     const bare = unwobbled(L); delete bare.restProb; delete bare.breath; delete bare.flourish; delete bare.ghosts;
     if (bare.part && bare.part.pitch) bare.part.pitch.stutter = 0;
-    const { ns, cyc } = notesNow(bare), spb = spbOf(L), nb = Math.max(1, Math.round(barsOf(L))), tot = spb * nb, lit = new Set();
+    const { ns, cyc } = notesNow(bare), gv = spbOf(L), spb = V2.barCells(gv), nb = Math.max(1, Math.round(barsOf(L))), tot = spb * nb, lit = new Set();
     const span = cyc * nb / barsOf(L);
     ns.forEach((n) => { if (n.at < span - 1e-6) lit.add(clamp(Math.round(n.at / span * tot), 0, tot - 1)); });
-    return { spb, nb, tot, lit };
+    return { spb, gv, nb, tot, lit };
   }
   function writePart(L, spb, nb, lit) {
     const cells = []; for (let i = 0; i < spb * nb; i++) cells.push(lit.has(i) ? 1 : 0);
@@ -592,17 +630,19 @@
   }
   const styleName = (L) => ((STYLES.find((x) => x.k === styleOf(L)) || {}).name || 'The style');
 
-  function regrid(n) {
+  // `n` is a note value (16 = sixteenths); `cells` (optional) asks for exactly
+  // that many steps in THIS meter's bar instead — what "steps a bar" types
+  function regrid(n, cells) {
     let msg = '';
     edit((L) => {
       toMine(L);
-      const cur = partHits(L), lit = new Set();
-      for (let b = 0; b < cur.nb; b++) for (let j = 0; j < n; j++) if (cur.lit.has(b * cur.spb + (j % cur.spb))) lit.add(b * n + j);
+      const cur = partHits(L), lit = new Set(), nc = cells > 0 ? cells : V2.barCells(n);
+      for (let b = 0; b < cur.nb; b++) for (let j = 0; j < nc; j++) if (cur.lit.has(b * cur.spb + (j % cur.spb))) lit.add(b * nc + j);
       if (!lit.size) lit.add(0);
-      writePart(L, n, cur.nb, lit);
-      msg = n === cur.spb ? '' : (n > cur.spb
+      writePart(L, nc, cur.nb, lit);
+      msg = nc === cur.spb ? '' : (nc > cur.spb
         ? 'Shorter steps: the pattern plays faster and repeats to fill the bar.'
-        : 'Longer steps: the pattern plays slower; steps past ' + n + ' are cut.');
+        : 'Longer steps: the pattern plays slower; steps past ' + nc + ' are cut.');
     }, '');
     if (msg) { G.note = msg; paint(); }
   }
@@ -640,7 +680,7 @@
         // the PATTERN, not the notes heard: with rests/breath/flourish on, the heard
         // notes have holes, and drawing those in would make the silence permanent
         const bare = JSON.parse(JSON.stringify(L3)); delete bare.restProb; delete bare.breath; delete bare.flourish; delete bare.ghosts;
-        const { ns, cyc } = notesNow(bare), spb = spbOf(L3), bars = Math.max(1, Math.round(barsOf(L3))), barSec = cyc / barsOf(L3);
+        const { ns, cyc } = notesNow(bare), spb = cpbOf(L3), bars = Math.max(1, Math.round(barsOf(L3))), barSec = cyc / barsOf(L3);
         const cells = [];
         for (let k = 0; k < bars; k++) for (let i = 0; i < spb; i++) cells.push(0);
         ns.forEach((n) => { cells[clamp(Math.round(n.at / barSec * spb), 0, cells.length - 1)] = 1; });
@@ -662,13 +702,13 @@
   // how far off the grid it sits when it does not land on a line (swing, nudge).
   // measured from where the note was WRITTEN (`home`: the take with the wobbles
   // off), so a deliberate part-step Shift reads as shifted, not as off the grid
-  function noteInfoHTML(L, n, cyc, spb, bpb, nameOf, home) {
+  function noteInfoHTML(L, n, cyc, spb, nameOf, home) {
     const barSec = cyc / barsOf(L), m = Math.round(midiOf(n.freq)), h0 = Number.isFinite(home) ? home : n.at;
     const bar = Math.floor(h0 / barSec + 1e-6), inBarSteps = (h0 - bar * barSec) / barSec * spb;
     const st = Math.floor(inBarSteps + 0.05), sfr = inBarSteps - st;
     const off = (n.at - h0) / barSec * spb;
-    const gname = (GRIDS.find((g) => g[0] === spb) || [0, spb + ' steps a bar'])[1].toLowerCase();
-    const where = 'bar ' + (bar + 1) + (bpb < spb ? ' · beat ' + (Math.floor(st / bpb) + 1) : '')
+    const gv = spbOf(L), gname = (GRIDS.find((g) => g[0] === gv) || [0, gv + ' steps a bar'])[1].toLowerCase();
+    const where = 'bar ' + (bar + 1) + (V2.meterBeats().length < spb ? ' · beat ' + (beatOfCell(st, spb) + 1) : '')
       + ' · step ' + (st + 1) + ' of ' + spb + ' (' + gname + ')' + (sfr > 0.05 ? ' · shifted ' + Math.round(sfr * 100) + '% of a step later' : '');
     const offTxt = Math.abs(off) < 0.05 ? (sfr > 0.05 ? 'no wobble' : 'on the grid') : '<span style="color:#f5b04a">' + Math.round(Math.abs(off) * 100) + '% of a step ' + (off > 0 ? 'late' : 'early') + '</span>';
     const lenSteps = (n.durMs / 1000) / barSec * spb;
@@ -815,7 +855,18 @@
   const DIE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="currentColor" stroke-width="2"></rect><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"></circle><circle cx="15.5" cy="8.5" r="1.7" fill="currentColor"></circle><circle cx="12" cy="12" r="1.7" fill="currentColor"></circle><circle cx="8.5" cy="15.5" r="1.7" fill="currentColor"></circle><circle cx="15.5" cy="15.5" r="1.7" fill="currentColor"></circle></svg>';
   const ico = (d, w) => '<svg width="' + (w || 22) + '" height="' + (w ? Math.round(w * 0.72) : 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"></path></svg>';
 
-  function paint() {
+  // A PER-PART LAYER IS GENERATED, DRAWN AND LABELLED IN ITS PART'S TIME
+  // SIGNATURE: painting and every click/change run inside that meter's scope,
+  // so "steps a bar", beat lines and the cells an edit writes all agree.
+  function inMeter(fn) {
+    try {
+      const L = layer();
+      if (L && V2.withPartMeter && Number.isFinite(L.partFor) && (L.parts || L.partAll)) return V2.withPartMeter(G.E.getCfg(), L.partFor | 0, fn);
+    } catch (e) {}
+    return fn();
+  }
+  function paint() { return inMeter(paintRaw); }
+  function paintRaw() {
     if (!G || !G.root) return;
     const L = layer();
     if (!L) { close(false); return; }
@@ -882,12 +933,12 @@
     }
     // THE STEP GRID: a line per step of the Grid, stronger on each beat (4 a bar;
     // Triplets beat every 3). Too dense to read (< 5px a step) → beats only.
-    const spb = spbOf(L), bpb = (spb % 4 === 0) ? spb / 4 : (spb % 3 === 0 ? 3 : spb);
+    const spb = cpbOf(L);   // the METER's beats: 4 a bar in 4/4, 3+3 in 6/8, 2+2+3 in 7/8
     const rollPx = Math.max(200, ((G.box && G.box.clientWidth) || 390) - 28 - KEYW);
     const stepPx = rollPx / (bars * spb);
     for (let k = 1; k < Math.round(bars * spb); k++) {
       if (k % spb === 0) continue;                       // the bar line is the bar button's edge
-      const beat = k % bpb === 0;
+      const beat = startsBeat(k % spb, spb);
       if (!beat && stepPx < 5) continue;
       h += '<div style="position:absolute;top:' + TOP + 'px;bottom:0;width:1px;pointer-events:none;left:calc(' + KEYW + 'px + (100% - ' + KEYW + 'px) * ' + (k / (bars * spb)).toFixed(5) + ');background:' + (beat ? '#2c2c4a' : '#1b1b2e') + '"></div>';
     }
@@ -905,7 +956,7 @@
     // WHERE EACH NOTE WAS WRITTEN: the same take with the three wobbles off. A
     // note the wobbles moved gets an amber mark at that spot and a gap bar.
     const wob = WOB.some(([pp]) => +getPath(L, pp) > 0) && !(L.part.rhythm && L.part.rhythm.straight);
-    const stepSec = cyc / (barsOf(L) * spbOf(L));
+    const stepSec = cyc / (barsOf(L) * cpbOf(L));
     const homes = ns.map((n) => n.at);
     if (wob && ns.length) {
       const bare = notesNow(unwobbled(L)).ns.map((x) => x.at);
@@ -939,7 +990,7 @@
         + '<button type="button" data-a="rollmode" data-k="info" class="' + (info ? 'on' : '') + '" aria-pressed="' + info + '" title="Tap a note to see what it is">ⓘ Info</button></span>' : '')
       + '<span>' + ns.length + (isPat ? ' hits · ' : ' notes · ') + (Math.round(bars * 100) / 100) + ' bar' + (bars === 1 ? '' : 's') + (offN ? ' · <span style="color:#f5b04a">' + offN + ' off the grid</span>' : '') + '</span>'
       + (G.hist.length ? '<button type="button" class="g2-btn" data-a="undo" style="margin-left:auto;min-height:34px;font-size:13px">↶ Undo' + (G.hist.length > 1 ? ' (' + G.hist.length + ')' : '') + '</button>' : '') + '</div>';
-    if (info && ns[G.pick]) h += noteInfoHTML(L, ns[G.pick], cyc, spb, bpb, nameOf, homes[G.pick]);
+    if (info && ns[G.pick]) h += noteInfoHTML(L, ns[G.pick], cyc, spb, nameOf, homes[G.pick]);
 
     // 1. ONE SET OF TABS, then ONE PANEL (user, 2026-10-09: stages and tabs side by
     // side were "unclear how these interact"). Hits → Style → Lengths stay in their
@@ -1086,7 +1137,7 @@
       h += '<div style="display:grid;grid-template-columns:' + colsT + ';column-gap:1px;align-items:center;height:16px">'
         + '<span style="font-size:10px;font-weight:700;color:#a9a6c7;text-align:right;padding-right:6px;white-space:nowrap;overflow:hidden">' + esc(rw.nm) + '</span>';
       for (let k = 0; k < cells; k++) {
-        h += '<span style="height:12px;border-radius:2px;' + (k && k % spb === 0 ? 'margin-left:3px;' : '') + 'background:' + (rw.on[k] ? col : ((Math.floor((k % spb) / Math.max(1, spb / 4)) % 2) ? '#1c1c33' : '#24243e')) + '"></span>';
+        h += '<span style="height:12px;border-radius:2px;' + (k && k % spb === 0 ? 'margin-left:3px;' : '') + 'background:' + (rw.on[k] ? col : ((beatOfCell(k % spb, spb) % 2) ? '#1c1c33' : '#24243e')) + '"></span>';
       }
       h += '</div>';
     });
@@ -1164,8 +1215,10 @@
     let h = '';
     const p = L.part, r = p.rhythm || {}, sn = styleName(L);
     let mine = isMine(r);
-    const { spb, nb, tot, lit } = partHits(L);
-    const bpb = (spb % 4 === 0) ? spb / 4 : (spb % 3 === 0 ? 3 : spb);
+    const { spb, gv, nb, tot, lit } = partHits(L);
+    // cells in ONE beat — only when the meter's beats are equal and whole (a
+    // 7/8 bar's 2+2+3 has no single "a beat" to shift by)
+    const mbs = V2.meterBeats(), bpb = (mbs.every((x) => x === mbs[0]) && Number.isInteger(spb / mbs.length)) ? spb / mbs.length : spb;
     h += '<div class="g2-stack">';
     // WHERE THE RHYTHM COMES FROM: the style's take (generated, bent by the
     // wobbles) or the Step grid (uniform, written by you); the other is kept
@@ -1188,7 +1241,7 @@
     const row = (lab, inner, id) => '<div class="g2-ctl"' + (id ? ' id="' + id + '"' : '') + '><span class="g2-lab">' + lab + '</span><span class="g2-r">' + inner + '</span></div>';
     const sq = (a, k, lab, aria) => '<button type="button" class="g2-btn g2-sq" data-a="' + a + '" data-k="' + k + '" aria-label="' + aria + '">' + lab + '</button>';
     const GSHORT = { 4: 'Quarter', 8: '8th', 12: 'Triplet', 16: '16th', 32: '32nd' };
-    const gridRow = row('Grid', '<span class="g2-seg g2-seg-s" role="group" aria-label="Grid">' + GRIDS.map(([n, nm]) => '<button type="button" data-a="grid" data-n="' + n + '" aria-label="' + esc(nm) + '" class="' + (spb === n ? 'on' : '') + '" aria-pressed="' + (spb === n) + '">' + GSHORT[n] + '</button>').join('') + '</span>')
+    const gridRow = row('Grid', '<span class="g2-seg g2-seg-s" role="group" aria-label="Grid">' + GRIDS.map(([n, nm]) => '<button type="button" data-a="grid" data-n="' + n + '" aria-label="' + esc(nm) + '" class="' + (gv === n ? 'on' : '') + '" aria-pressed="' + (gv === n) + '">' + GSHORT[n] + '</button>').join('') + '</span>')
       + (mine ? row('', '<label class="g2-hint" style="display:flex;align-items:center;gap:6px">or <input type="number" inputmode="numeric" min="1" max="64" value="' + spb + '" data-a="gridn" aria-label="Steps a bar" style="width:52px;height:32px;border-radius:9px;border:1px solid #3a3a5c;background:#1b1b30;color:#fff;text-align:center;font:inherit"> steps a bar</label>') : '');
     if (!mine) {
       const chips = chipsHTML(L);
@@ -1204,7 +1257,7 @@
       }
       if (r.kind === 'euclid') {
         // SHIFT IN A UNIT YOU PICK: finer than a step (a part-step offset), a step, a beat
-        const units = [[0.25, NOTE[spb * 4] || '¼ step'], [0.5, NOTE[spb * 2] || '½ step'], [1, NOTE[spb] || '1 step']];
+        const units = [[0.25, NOTE[gv * 4] || '¼ step'], [0.5, NOTE[gv * 2] || '½ step'], [1, NOTE[gv] || '1 step']];
         if (bpb > 1 && bpb < spb) units.push([bpb, 'Beat']);
         const u = units.some((x) => x[0] === G.sunit) ? G.sunit : 1;
         h += row('Shift', sq('shift', '-1', '◀', 'Shift earlier') + sq('shift', '1', '▶', 'Shift later')
@@ -1212,7 +1265,7 @@
         // YOUR shift only (`r.shift`) — the style's own starting rotation is not a shift
         const sh = Number.isFinite(r.shift) ? r.shift : 0, a = Math.abs(sh), w = Math.floor(a + 1e-9), fr = Math.round((a - w) * 4) / 4;
         const nv = (d) => (NOTE[d] || '').toLowerCase(), an = (x) => (/^[8]/.test(x) ? 'an ' : 'a ') + x;
-        const qN = nv(spb * 4) || 'quarter step', hN = nv(spb * 2) || 'half step', stepN = nv(spb) || 'step';
+        const qN = nv(gv * 4) || 'quarter step', hN = nv(gv * 2) || 'half step', stepN = nv(gv) || 'step';
         const frN = { 0.25: an(qN), 0.5: an(hN), 0.75: '3 ' + qN + 's' }[fr] || '';
         const wN = w === 1 ? an(stepN) : (w ? w + ' ' + stepN + 's' : '');
         h += row('', !sh ? '<span class="g2-hint">Not shifted.</span>'
@@ -1236,7 +1289,7 @@
       let strip = '<div class="g2-gw"><span class="g2-gut">Steps</span><div class="g2-strip" style="grid-template-columns:repeat(' + tot + ',minmax(0,1fr))" role="group" aria-label="Step grid">';
       for (let k = 0; k < tot; k++) {
         const on = lit.has(k), i = k % spb, b = Math.floor(k / spb);
-        const cls = 'g2-sc' + (on ? ' on' : '') + (Math.floor(i / bpb) % 2 ? ' odd' : '') + (i === 0 ? ' bar' : '');
+        const cls = 'g2-sc' + (on ? ' on' : '') + (beatOfCell(i, spb) % 2 ? ' odd' : '') + (i === 0 ? ' bar' : '');
         strip += tapStrip ? '<button type="button" class="' + cls + '" data-a="step" data-i="' + k + '" aria-label="Bar ' + (b + 1) + ' step ' + (i + 1) + (on ? ', on' : ', off') + '"></button>'
           : '<span class="' + cls + '"></span>';
       }
@@ -1483,7 +1536,10 @@
     // TEMPLATES FIRST — the quickest way in, right under Hits from (user, 2026-10-09)
     let h = rowH('Templates', selH('sfam', G.fam || '', [['', G.fam ? '' : 'Pick one…']].filter((x) => x[1]).concat(STMT_FAMS), 'Templates')
       + '<button type="button" class="g2-btn g2-sq" data-a="sfam" data-k="' + (G.fam || '*') + '" aria-label="' + (G.fam ? 'Another one like it' : 'Any template, at random') + '" title="' + (G.fam ? 'Another one like it' : 'Any template, at random') + '" style="color:#5eead4">🎲</button>');
-    h += rowH('Span', selH('sspan', st.span, [[2, '2 beats'], [3, '3 beats'], [4, '1 bar'], [5, '5 beats'], [6, '6 beats'], [7, '7 beats'], [8, '2 bars']], 'Span'));
+    // a span is in quarter beats; "1 bar" / "2 bars" are THIS meter's (3 and 6 in 3/4)
+    const bq = V2.barQ(), spLab = (v) => (Math.abs(v - bq) < 1e-6 ? '1 bar' : Math.abs(v - 2 * bq) < 1e-6 ? '2 bars' : v + ' beats');
+    const spOpts = [2, 3, 4, 5, 6, 7, 8, bq, 2 * bq].filter((v, i, a) => v <= 32 && a.indexOf(v) === i).sort((x, y) => x - y);
+    h += rowH('Span', selH('sspan', st.span, spOpts.map((v) => [v, spLab(v)]), 'Span'));
     h += rowH('Breath', selH('sbreath', st.breath || 0, [[0, 'None'], [0.5, '½ beat'], [1, '1 beat'], [2, '2 beats']].filter((x) => x[0] < st.span), 'Breath'));
     // READABLE FIRST (user, 2026-10-09: "7/16 7/32 7/64 7/64" was hard to read). The
     // note values lead only while every gap IS a plain note value (a 16th or longer,
@@ -1491,7 +1547,7 @@
     // strip labels its gaps in the ratio's units too.
     const vs = st.u.map((u, i) => gapVal(st, i)), plain = vs.every((v) => v.d <= 16 && (isP2(v.d) || v.tri));
     const mixed = (x) => { const w = Math.floor(x + 1e-9), fr = Math.round((x - w) * 4) / 4; return (w || !fr ? String(w) : '') + ({ 0.25: '¼', 0.5: '½', 0.75: '¾' }[fr] || ''); };
-    const fills = st.breath ? mixed(fb) + ' of ' + mixed(st.span) + ' beats' : (st.span === 4 ? '1 bar' : st.span === 8 ? '2 bars' : mixed(st.span) + ' beats');
+    const fills = st.breath ? mixed(fb) + ' of ' + mixed(st.span) + ' beats' : (st.span === V2.barQ() ? '1 bar' : st.span === 2 * V2.barQ() ? '2 bars' : mixed(st.span) + ' beats');
     G.stPlain = plain;
     h += '<div class="g2-formula">' + (plain
       ? '<div class="g2-fvals">' + vs.map((v) => (v.tri ? '<span style="color:#f5b04a">' + esc(v.txt) + '³</span>' : esc(v.txt))).join(' ') + '</div><div class="g2-hint" style="font-size:12px">ratio <span class="g2-num">' + st.u.join(' : ') + '</span> · fills ' + fills + '</div>'
@@ -1714,13 +1770,13 @@
     return rk(L) === 'euclid' ? 'Interlocks with the others' : 'The part’s hits';
   }
   function rowNotesSum(L, i) { const rp = ((L.part || {}).rowPitch || {})[String(i)]; return rp ? (MOVE_SHORT[moveOf({ part: { pitch: rp } }) || ''] || 'own notes') : 'one note'; }
-  // the lane's first bar as 16 cells — what the strip beside its name shows
+  // the lane's first bar as sixteenths (16 in 4/4, 12 in 3/4) — the strip beside its name
   function laneBar1(L, key, i) {
-    const p = L.part || {}, lh = lhGet(L), bars = barsOf(L), cells = new Array(16).fill(0);
-    const fromOns = (ons) => { (ons || []).forEach((f) => { const x = f * bars; if (x < 1 - 1e-9) cells[clamp(Math.round(x * 16), 0, 15)] = 1; }); };
+    const N = V2.barCells(16), p = L.part || {}, lh = lhGet(L), bars = barsOf(L), cells = new Array(N).fill(0);
+    const fromOns = (ons) => { (ons || []).forEach((f) => { const x = f * bars; if (x < 1 - 1e-9) cells[clamp(Math.round(x * N), 0, N - 1)] = 1; }); };
     const dflt = (j) => { if (key !== 'beat' || !V2.beatLaneRow) return null; const row = V2.beatLaneRow(p, j) || [], n = row.length || 16; const o = []; row.forEach((on, k) => { if (on) o.push(k / n / bars); }); return o; };
     const e = lh[String(i)];
-    if (e) { let o = V2.laneProfOnsets ? V2.laneProfOnsets(p, i) : null; if (!o && e.link != null) { const d = dflt(e.link); if (d) { const sh = (e.off | 0) / (bars * 16); o = d.map((f) => ((f + sh) % 1 + 1) % 1); } } fromOns(o); }
+    if (e) { let o = V2.laneProfOnsets ? V2.laneProfOnsets(p, i) : null; if (!o && e.link != null) { const d = dflt(e.link); if (d) { const sh = (e.off | 0) / (bars * 4 * V2.barQ()); o = d.map((f) => ((f + sh) % 1 + 1) % 1); } } fromOns(o); }
     else fromOns(dflt(i));
     return cells;
   }
@@ -1764,7 +1820,7 @@
         + (sel ? '<button type="button" class="g2-pick' + (pk2 ? ' on' : '') + '" data-a="lnpick" data-i="' + i + '" aria-pressed="' + pk2 + '" aria-label="Pick ' + esc(laneNm(key, i)) + '">' + (pk2 ? '✓' : '') + '</button>' : '')
         + '<b style="min-width:58px;font-size:13px;display:flex;align-items:center;gap:6px">' + (key === 'rows' ? '<i style="width:9px;height:9px;border-radius:50%;background:' + rowCol(i, '#f472b6') + '"></i>' : '') + esc(laneNm(key, i)) + '</b>'
         + '<button type="button" class="g2-lchip' + ((lhGet(L)[String(i)] || {}).link != null ? ' ln' : '') + '" data-a="lnopen" data-k="' + key + '" data-i="' + i + '" aria-expanded="' + open + '">' + esc(laneSum(L, key, i) + (key === 'rows' ? ' · ' + rowNotesSum(L, i) : '')) + ' ' + (open ? '▴' : '▾') + '</button></div>'
-        + '<div class="g2-mini" aria-hidden="true">' + cells.map((c, k) => '<i class="' + (c ? 'on' : (Math.floor(k / 4) % 2 ? 'b2' : '')) + '"' + (c && key === 'rows' ? ' style="background:' + rowCol(i, '#a78bfa') + '"' : '') + '></i>').join('') + '</div>'
+        + '<div class="g2-mini" aria-hidden="true"' + (cells.length !== 16 ? ' style="grid-template-columns:repeat(' + cells.length + ',minmax(0,1fr))"' : '') + '>' + cells.map((c, k) => '<i class="' + (c ? 'on' : (beatOfCell(k, cells.length) % 2 ? 'b2' : '')) + '"' + (c && key === 'rows' ? ' style="background:' + rowCol(i, '#a78bfa') + '"' : '') + '></i>').join('') + '</div>'
         + (open ? laneEditorHTML(L, key, i, n) : '') + '</div>';
     }
     return h;
@@ -1906,7 +1962,8 @@
         '<button type="button" class="g2-pill' + (hm === k ? ' on' : '') + '" data-a="harm" data-k="' + k + '">' + esc(nm) + '</button>').join('') + '</div></div>';
   }
   // ── actions ───────────────────────────────────────────────────────────────
-  function onClick(ev) {
+  function onClick(ev) { return inMeter(() => onClickRaw(ev)); }
+  function onClickRaw(ev) {
     const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b || !G) return;
     if (b.tagName === 'SELECT' && ev.type !== 'change') return;   // a dropdown answers on change, not on the tap that opens it
     const a = b.getAttribute('data-a'), E = G.E;
@@ -2146,7 +2203,7 @@
     if (a === 'fig') {   // START FROM a figure: written onto the Step grid, every bar (stays uniform)
       const f = FIGS.find((x) => x[0] === b.getAttribute('data-k')); if (!f) return;
       edit((L) => { toMine(L); const cur = partHits(L), lit = new Set();
-        for (let bb = 0; bb < cur.nb; bb++) f[2].forEach((i16) => lit.add(bb * cur.spb + clamp(Math.round(i16 * cur.spb / 16), 0, cur.spb - 1)));
+        for (let bb = 0; bb < cur.nb; bb++) f[2].forEach((i16) => { const c = Math.min(Math.round(i16 * cur.gv / 16), cur.gv - 1); if (c < cur.spb) lit.add(bb * cur.spb + c); });   // a figure step past this meter's bar line is cut
         writePart(L, cur.spb, cur.nb, lit); }, 'Started from ' + f[1] + '.'); return;
     }
     if (a === 'grid' && !isMine((layer().part || {}).rhythm)) {
@@ -2259,7 +2316,8 @@
     const el = { tagName: 'BUTTON', closest() { return el; }, getAttribute: (n) => (n === 'data-a' ? 'style' : n === 'data-k' ? 'line' : null), setAttribute() {} };
     onClick({ type: 'change', target: el });
   }
-  function onChange(ev) {
+  function onChange(ev) { return inMeter(() => onChangeRaw(ev)); }
+  function onChangeRaw(ev) {
     const el = ev.target; if (!el || !G) return;
     const a = el.getAttribute('data-a');
     if (a === 'ctl') { const p = el.getAttribute('data-p'), val = +el.value; edit((L) => setPath(L, p, val), ''); }
@@ -2289,8 +2347,9 @@
     if (/^(style|sspan|sbreath|sfam)$/.test(a) && el.value !== '') { el.setAttribute('data-k', el.value); onClick({ type: 'change', target: el }); return; }
     if (a === 'lens') { const k = el.value; edit((L) => setLens(L, k), ''); return; }
     if (a === 'gridn') {
+      // typed as the bar's own steps (12 is sixteenths in 3/4); the note value follows
       const n = clamp(parseInt(el.value, 10) || 16, 1, 64);
-      regrid(n);
+      regrid(Math.max(1, Math.round(n * 4 / V2.barQ())), n);
     }
   }
 

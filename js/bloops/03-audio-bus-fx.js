@@ -8,6 +8,7 @@
     let _metronomeTimer   = null;
     let _metronomeSynth   = null;
     let _metronomeNextAt  = 0;   // next click's absolute audio-context time
+    let _metronomeBeatIx  = 0;   // which beat of the bar the next click is (0 = the downbeat)
     function _getMetronomeSynth() {
       if (_metronomeSynth) return _metronomeSynth;
       try {
@@ -48,15 +49,21 @@
       // (matches the cold-start cushion used elsewhere).
       if (_metronomeNextAt === 0 || _metronomeNextAt < now - 0.05) {
         _metronomeNextAt = now + 0.06;
+        _metronomeBeatIx = 0;
       }
+      // THE METER'S BEATS, in quarters — 4/4 is [1,1,1,1], so the spacing is
+      // exactly the old 60/bpm; 6/8 clicks dotted quarters, 7/8 goes 2+2+3.
+      // The downbeat of each bar is accented (a higher click).
+      let beats = [1, 1, 1, 1];
+      try { if (typeof meterInfo === 'function') { const m = getMeter(); beats = meterInfo(m.num, m.den).beats; } } catch (e) {}
       const horizon = now + 0.5; // 500 ms lookahead, matches the sequence scheduler
       const synth = _getMetronomeSynth();
       const btn = document.getElementById('metronome-btn');
       let safety = 0;
       while (_metronomeNextAt < horizon && safety++ < 64) {
-        const t = _metronomeNextAt;
+        const t = _metronomeNextAt, bix = _metronomeBeatIx % beats.length;
         if (synth) {
-          try { synth.triggerAttackRelease('C5', '32n', t); } catch (e) {}
+          try { synth.triggerAttackRelease(bix === 0 ? 'G5' : 'C5', '32n', t); } catch (e) {}
         }
         if (btn) {
           scheduleVisual(() => {
@@ -65,7 +72,8 @@
             setTimeout(() => btn.classList.remove('tick'), 60);
           }, t);
         }
-        _metronomeNextAt += intervalSec;
+        _metronomeNextAt += intervalSec * beats[bix];
+        _metronomeBeatIx = bix + 1;
       }
     }
     function _startMetronomeTimer() {
@@ -98,7 +106,7 @@
     function startMetronomeAt(anchorSec) {
       _metronomeOn = true;
       _stopMetronomeTimer();                  // clear any running timer (resets next)
-      if (anchorSec && anchorSec > 0) _metronomeNextAt = anchorSec;
+      if (anchorSec && anchorSec > 0) { _metronomeNextAt = anchorSec; _metronomeBeatIx = 0; }   // an anchor is a bar's first beat
       refreshMetronomeBtn();
       _scheduleMetronomeAhead();               // fill the first lookahead window now
       _metronomeTimer = setInterval(_scheduleMetronomeAhead, 100);
@@ -142,6 +150,74 @@
       // BPM drives rate/bar-based unit lengths — refresh the Bloom header readouts.
       try { if (typeof _ambSyncLayerUnits === 'function') { _ambSyncLayerUnits(_masterEng); _ambSyncLayerUnits(_laneEng); } } catch (e) {}
       persistWorkspace();
+    }
+
+    // ---- Time signature (meter) ------------------------------------------
+    // ONE song-wide meter, held beside the tempo and carried per area exactly
+    // like bpm (`cfg.meter`, captured/applied in 17-ambient). 4/4 is the
+    // default and is never stored, so every project saved before this reads
+    // and re-saves unchanged.
+    // THE ONE NUMBER THE ENGINES READ is `meterQuarters()` — the bar's length
+    // in quarter notes (num × 4 / den). A bar's seconds are (60 / bpm) × that,
+    // and a "per bar" grid of note value g has g × q / 4 cells. In 4/4 it is
+    // exactly 4, so `(60 / bpm) * meterQuarters()` is bit-identical to the
+    // `* 4` it replaced.
+    const METER_DENS = [2, 4, 8, 16];
+    let _meterNum = 4, _meterDen = 4;
+    function _meterClamp(num, den) {
+      const n = Math.max(1, Math.min(15, (num | 0) || 4));
+      const d = METER_DENS.includes(den | 0) ? (den | 0) : 4;
+      return { num: n, den: d };
+    }
+    function getMeter() { return { num: _meterNum, den: _meterDen }; }
+    function meterQuarters() { return _meterNum * 4 / _meterDen; }
+    function meterIsDefault(m) { return !m || (m.num === 4 && m.den === 4); }
+    // How the bar is FELT: its beats (each a group of `den` units) and the
+    // words for it. Compound = beats of three (6/8, 9/8, 12/8); odd/asymmetric
+    // = an odd count of eighths or sixteenths, grouped twos with a three at
+    // the end (7/8 = 2+2+3). Simple = every `den` unit is a beat.
+    function meterInfo(num, den) {
+      const m = _meterClamp(num, den), n = m.num, d = m.den;
+      let groups;
+      if (d >= 8 && n > 3 && n % 3 === 0) groups = new Array(n / 3).fill(3);
+      else if (d >= 8 && n > 4 && n % 2 === 1) { groups = new Array((n - 3) / 2).fill(2); groups.push(3); }
+      else if (d >= 8 && n > 4) { groups = [3, 3]; for (let r = n - 6; r > 0; r -= 2) groups.push(2); }
+      else groups = new Array(n).fill(1);
+      const compound = d >= 8 && n > 3 && n % 3 === 0;
+      const odd = !compound && groups.some((g) => g !== groups[0]);
+      const COUNT = { 1: 'single', 2: 'duple', 3: 'triple', 4: 'quadruple' };
+      const nb = groups.length;
+      const feel = (compound ? 'Compound ' : odd ? 'Asymmetric ' : 'Simple ') + (COUNT[nb] || (nb + '-beat'));
+      const UNIT = { 2: 'half', 4: 'quarter', 8: 'eighth', 16: 'sixteenth' };
+      const beatWord = compound ? ('dotted ' + (d === 8 ? 'quarter' : 'eighth')) : (odd ? 'uneven' : UNIT[d]);
+      const COMMON = ['2/4', '3/4', '4/4', '2/2', '3/2', '6/8', '9/8', '12/8', '3/8', '6/4'];
+      const OFTEN = ['5/4', '7/8', '5/8', '7/4', '6/4', '4/8', '2/8', '11/8', '9/4', '12/16', '7/16'];
+      const sig = n + '/' + d;
+      const standard = COMMON.includes(sig) ? 'standard' : (OFTEN.includes(sig) ? 'uncommon but well used' : 'non-standard');
+      const parity = (n % 2 === 0) ? 'even' : 'odd';
+      const grouping = odd || compound ? ' (' + groups.join('+') + ')' : '';
+      // An odd count of quarters/halves has even beats but is rarely FELT evenly:
+      // 5/4 is heard 3+2 (or 2+3), 7/4 as 4+3 — said, since the click stays even.
+      const FELT = { 5: '3+2', 7: '4+3', 9: '3+3+3', 11: '3+3+3+2', 13: '4+4+5' };
+      const felt = (d <= 4 && n >= 5 && n % 2 === 1 && FELT[n]) ? ' · often felt ' + FELT[n] : '';
+      return {
+        num: n, den: d, q: n * 4 / d, groups,
+        beats: groups.map((g) => g * 4 / d),          // each beat's length in quarters
+        compound, odd, parity, standard, feel,
+        hint: feel + ' · ' + nb + ' ' + beatWord + ' beat' + (nb === 1 ? '' : 's') + grouping +
+              felt + ' · ' + parity + ' · ' + standard,
+      };
+    }
+    function setMeter(num, den, opts) {
+      const m = _meterClamp(num, den);
+      if (m.num === _meterNum && m.den === _meterDen) return;
+      const prev = getMeter();
+      _meterNum = m.num; _meterDen = m.den;
+      try { if (typeof refreshMeterUI === 'function') refreshMeterUI(); } catch (e) {}
+      // Bar length drives unit lengths exactly like bpm does.
+      try { if (typeof _ambSyncLayerUnits === 'function') { _ambSyncLayerUnits(_masterEng); _ambSyncLayerUnits(_laneEng); } } catch (e) {}
+      try { document.dispatchEvent(new CustomEvent('bloopsMeterChanged', { detail: Object.assign(getMeter(), { prev, user: !!(opts && opts.user) }) })); } catch (e) {}
+      if (!(opts && opts.quiet)) persistWorkspace();
     }
     // Restart the bpm-pulse animation across all digits at the next
     // animation frame, in sync. Used both when the cycle duration

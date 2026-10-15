@@ -1187,6 +1187,9 @@
     function _ambCaptureGlobalsInto(cfg) {   // live global tempo+groove → this area
       if (!cfg) return;
       try { if (typeof getBpm === 'function') { const b = getBpm(); if (b > 0) cfg.bpm = b; } } catch (e) {}
+      // Meter rides with the tempo. 4/4 is ABSENT (not null): an area saved
+      // before meters existed is 4/4, never "inherit whatever was playing".
+      try { if (typeof getMeter === 'function') { const m = getMeter(); if (meterIsDefault(m)) delete cfg.meter; else cfg.meter = { num: m.num, den: m.den }; } } catch (e) {}
       // MERGE, don't replace: the legacy snapshot only carries the old global-
       // groove fields (swing/swingDiv/humanize/accentEvery/accentAmt); a bare
       // assign wiped the Area-Groove model (accent/density/ghost/rolls/pushMode/
@@ -1197,6 +1200,7 @@
     function _ambApplyAreaGlobals(cfg) {     // this area's tempo+groove → global (null = inherit)
       if (!cfg) return;
       try { if (Number.isFinite(cfg.bpm) && cfg.bpm > 0 && typeof setBpm === 'function') setBpm(cfg.bpm); } catch (e) {}
+      try { if (typeof setMeter === 'function') setMeter(cfg.meter ? cfg.meter.num : 4, cfg.meter ? cfg.meter.den : 4); } catch (e) {}
       if (cfg.groove) _ambApplyGroove(cfg.groove);
     }
     function _ambSyncActiveAreaGlobals() {   // called from persist so the active area stays current
@@ -1211,6 +1215,25 @@
       try { _ambientInit(_masterEng); } catch (e) {}
       finally { _ambNormMemo = null; }
     }
+    // A TIME SIGNATURE CHANGE redraws every bar-shaped thing on the panel (rulers,
+    // beat lines, step grids, readouts) — nothing else repaints them. Only on the
+    // user's own change: an area switch or a restore applies the meter quietly
+    // and already rebuilds (or has not built yet).
+    try {
+      document.addEventListener('bloopsMeterChanged', (e) => {
+        if (!(e && e.detail && e.detail.user && _masterEng && _masterEng.inited)) return;
+        // DRAWN NOTES KEEP THEIR BEATS across the change (see `remeterLayers`) —
+        // the song-meter records only; a part with its own meter is not moving.
+        try {
+          const pv = e.detail.prev, cfgM = _masterEng.getCfg();
+          if (pv && cfgM && window._v2 && window._v2.remeterLayers) {
+            const n = window._v2.remeterLayers(cfgM, pv.num * 4 / pv.den, _ambBarQ(), 'song');
+            if (n) try { showToast('𝄴 ' + n + ' drawn part' + (n === 1 ? '' : 's') + ' kept on their beats', { ms: 3500 }); } catch (x) {}
+          }
+        } catch (x) {}
+        try { _ambRebuildMaster(); } catch (x) {}
+      });
+    } catch (e) {}
     // Debounce handle for `defer` switches — see below.
     let _ambSwitchRepaintT = null;
     function _ambSwitchToArea(idx, opts) {
@@ -1753,7 +1776,7 @@
     function _ambAreaDurSec(cfg, playsOverride) {
       if (!cfg) return 8;
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : (typeof _ambBpm === 'function' ? _ambBpm() : 120);
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       // One play is normally the area's `bars`. With playsUnit='sections' it is one
       // full SECTION CYCLE instead, so "×2" means "twice through the arrangement"
       // rather than twice through a bar count that may not divide into it — an area
@@ -1804,7 +1827,7 @@
     function _ambAreaLoopBars(E, cfg) {
       if (!cfg) return 0;
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : (typeof _ambBpm === 'function' ? _ambBpm() : 120);
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       if (!(barSec > 0.05) || !E) return 0;
       let tw = 12, any = false;   // 12 twelfths/bar seeds whole-bar alignment
       const add = (L, key) => {
@@ -1820,7 +1843,7 @@
       _ambSampleList(cfg).forEach(L => add(L, 'samp:' + (L && (L.id | 0))));
       if (cfg.prog && cfg.prog.on && Array.isArray(cfg.prog.chords) && cfg.prog.chords.length) {
         const _bpc0 = Math.max(0.01, cfg.barsPerChord || 1);
-        const _cycleBars = cfg.prog.chords.reduce((s, c) => s + ((c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : _bpc0), 0);   // per-chord lengths sum to the prog cycle
+        const _cycleBars = cfg.prog.chords.reduce((s, c, i) => s + _ambChLen(cfg, cfg.prog.chords, i, _bpc0), 0);   // per-chord lengths sum to the prog cycle
         tw = _ambLcm(tw, Math.max(1, Math.round(_cycleBars * 12))); any = true;
       }
       return any ? Math.min(256, Math.round(tw / 12)) : 0;
@@ -3636,6 +3659,7 @@
           // into prog.parts). It is the last section field that was not carried
           // here, so binding one survived exactly until the next getCfg.
           if (Number.isFinite(p.part) && (p.part | 0) >= 0) e0.part = p.part | 0;
+          { const _mt0 = _ambMeterCoerce(p.meter); if (_mt0) e0.meter = _mt0; }   // own time signature
           out.push(e0); continue;
         }
         if (acc >= total) break;                 // no chords left for a changes part
@@ -3683,6 +3707,8 @@
           const sc = (typeof SCALES !== 'undefined' && SCALES[p.key.scale]) ? p.key.scale : 'major';
           e.key = { root: (((p.key.root | 0) % 12) + 12) % 12, scale: sc };
         }
+        // PER-PART TIME SIGNATURE — absent = the song's. Fresh-object rule again.
+        { const _mt = _ambMeterCoerce(p.meter); if (_mt) e.meter = _mt; }
         out.push(e); acc += len;
       }
       if (!out.length) return undefined;
@@ -4055,6 +4081,12 @@
       cfg.plays = Math.max(1, Math.min(64, cfg.plays | 0));
       cfg.barLock = !!cfg.barLock;
       if (cfg.bpm != null && (!Number.isFinite(cfg.bpm) || cfg.bpm <= 0)) cfg.bpm = null;   // null = inherit global tempo
+      // Time signature: ADDITIVE, ABSENT = 4/4. Pruned at 4/4 and when malformed.
+      if ('meter' in cfg) {
+        const m = cfg.meter, n = m && (m.num | 0), dd = m && (m.den | 0);
+        if (!m || typeof m !== 'object' || !(n >= 1 && n <= 15) || ![2, 4, 8, 16].includes(dd) || (n === 4 && dd === 4)) delete cfg.meter;
+        else cfg.meter = { num: n, den: dd };
+      }
       if (cfg.groove != null && typeof cfg.groove !== 'object') cfg.groove = null;           // null = inherit global groove
       if (!cfg.reverb || typeof cfg.reverb !== 'object') cfg.reverb = { ...d.reverb };
       else { if (!Number.isFinite(cfg.reverb.size)) cfg.reverb.size = d.reverb.size; if (!Number.isFinite(cfg.reverb.damp)) cfg.reverb.damp = d.reverb.damp; }
@@ -6194,8 +6226,11 @@
       const p = cfg.prog, parts = Array.isArray(p.parts) ? p.parts : null;
       let out = (p.chords ? p.chords.length : 0) + ';' + (cfg.barsPerChord || 1) + ';';
       if (p.chords) out += p.chords.map(c => (c && c.bars) || 0).join('.');
-      out += ';';
-      if (parts) parts.forEach(pt => { out += (pt.open ? 'o' : '') + (pt.len | 0) + ':' + _ambGridSigOf(pt.grid) + ','; });
+      out += ';' + _ambMeterSig(cfg) + ';';   // the cum is in clock bars, which a meter rescales
+      // `plays` TOO (2026-10-09, user: "I reduced passes to 1 from 4 and part 1 is still
+      // playing 4 times") — a grid-less part's repeat count decides how many visits the
+      // plan holds, and a sig blind to it served the pre-edit expansion until a reload.
+      if (parts) parts.forEach(pt => { out += (pt.open ? 'o' : '') + (pt.len | 0) + 'x' + ((pt.plays | 0) || 1) + ':' + _ambGridSigOf(pt.grid) + ','; });
       else out += _ambGridSigOf(p.grid);
       // \u21bb PART ORDER IN THE SIG, or the memo serves a pre-edit expansion: the plan
       // is keyed on this string alone, and the order changes WHICH SLOTS it holds.
@@ -6613,7 +6648,7 @@
       _ambProgHangHint = null;   // cleared on EVERY walk — a stale hint would silence layers outside any hang
       const cfg = E._cfg || (typeof _ambPlayCfg === 'function' ? _ambPlayCfg(E) : (E.getCfg && E.getCfg()));
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const bpc = Math.max(0.01, (cfg && cfg.barsPerChord) || 1);   // fractional bars/chord supported
       const anchor = Number.isFinite(E._progAnchor) ? E._progAnchor
         : (Number.isFinite(E._playStartAt) ? E._playStartAt : 0);
@@ -6665,13 +6700,13 @@
             return null;
           })();
           const _lens = [], _hangs = [];
-          if (_AMB_HANG_PLAYBACK && _pt && _pt.head) { _lens.push(_pt.head.bars); _hangs.push({ kind: 'head', layers: _pt.head.layers || [], at: 0 }); }
+          const _ptSc = _ambChordScale(cfg, _part.from);   // the part's meter (1 with none)
+          if (_AMB_HANG_PLAYBACK && _pt && _pt.head) { _lens.push(_pt.head.bars * _ptSc); _hangs.push({ kind: 'head', layers: _pt.head.layers || [], at: 0 }); }
           for (let i = 0; i < _part.len; i++) {
-            const c = _all[_part.from + i];
-            _lens.push((c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc);
+            _lens.push(_ambChLen(cfg, _all, _part.from + i, bpc));
             _hangs.push(null);
           }
-          if (_AMB_HANG_PLAYBACK && _pt && _pt.tail) { _lens.push(_pt.tail.bars); _hangs.push({ kind: 'tail', layers: _pt.tail.layers || [], at: Math.max(0, _part.len - 1) }); }
+          if (_AMB_HANG_PLAYBACK && _pt && _pt.tail) { _lens.push(_pt.tail.bars * _ptSc); _hangs.push({ kind: 'tail', layers: _pt.tail.layers || [], at: Math.max(0, _part.len - 1) }); }
           const _cycle = _lens.reduce((s, v) => s + v, 0) || bpc;
           const _into = Math.max(0, bars - (_at.startBar || 0));   // bars since this section began
           const _loops = Math.floor(_into / _cycle);
@@ -6773,17 +6808,17 @@
           // inside the `plays` loop, exactly as _ambChainWithHangs places them on
           // the other path.
           let from = 0;
-          cfg.prog.parts.forEach(p => {
+          cfg.prog.parts.forEach((p, ppi) => {
             const plen = Math.max(1, p.len | 0), plays = Math.max(1, p.plays | 0);
+            const msc = _ambPartMeterScale(cfg, ppi);   // hangs are in the part's bars
             const last = Math.min(L - 1, from + plen - 1);
             for (let r = 0; r < plays; r++) {
-              if (_AMB_HANG_PLAYBACK && p.head && from < L && (!p.head.once || r === 0)) seq.push({ abs: from, len: p.head.bars, hang: 'head', hlayers: p.head.layers || [] });
+              if (_AMB_HANG_PLAYBACK && p.head && from < L && (!p.head.once || r === 0)) seq.push({ abs: from, len: p.head.bars * msc, hang: 'head', hlayers: p.head.layers || [] });
               for (let i = 0; i < plen; i++) {
                 const abs = from + i; if (abs >= L) break;
-                const c = all[abs];
-                seq.push({ abs, len: (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc });
+                seq.push({ abs, len: _ambChLen(cfg, all, abs, bpc) });
               }
-              if (_AMB_HANG_PLAYBACK && p.tail && last >= 0 && (!p.tail.once || r === plays - 1)) seq.push({ abs: last, len: p.tail.bars, hang: 'tail', hlayers: p.tail.layers || [] });
+              if (_AMB_HANG_PLAYBACK && p.tail && last >= 0 && (!p.tail.once || r === plays - 1)) seq.push({ abs: last, len: p.tail.bars * msc, hang: 'tail', hlayers: p.tail.layers || [] });
             }
             from += plen;
           });
@@ -6838,8 +6873,10 @@
       // whether ANY salt applies, not just the global amount.
       const _saltAny = _ambProgSaltAnyLen(cfg);
       const _saltLen = (_saltAny && chords && chords.length > 1 && cfg && cfg.prog && chords === cfg.prog.chords) ? 1 : 0;
-      if (chords && chords.length && (_saltLen || chords.some(c => c && Number.isFinite(c.bars) && c.bars > 0))) {
-        let lens = chords.map(c => (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc);
+      // a part meter takes the per-chord walk too: the uniform grid below cannot scale
+      const _mtr = !!(cfg && cfg.prog && chords === cfg.prog.chords && _ambChordScales(cfg));
+      if (chords && chords.length && (_saltLen || _mtr || chords.some(c => c && Number.isFinite(c.bars) && c.bars > 0))) {
+        let lens = chords.map((c, i) => _ambChLen(cfg, chords, i, bpc));
         const cycle = lens.reduce((s, v) => s + v, 0) || bpc;   // WRITTEN total — salt preserves it, so cycle math is stable
         const cyc = Math.floor(bars / cycle);
         if (_saltLen) lens = _ambProgSaltLensParted(lens, cyc, (cfg.seed | 0), cfg);
@@ -6865,7 +6902,7 @@
       E = E || _E; if (!E) return { step: 0, pos: 0 };
       const cfg = E._cfg || (typeof _ambPlayCfg === 'function' ? _ambPlayCfg(E) : (E.getCfg && E.getCfg()));
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const bpc = Math.max(0.01, (cfg && cfg.barsPerChord) || 1);
       const anchor = Number.isFinite(E._progAnchor) ? E._progAnchor : (Number.isFinite(E._playStartAt) ? E._playStartAt : 0);
       const bars = Math.max(0, atSec - anchor) / barSec;
@@ -6873,8 +6910,9 @@
       const chords = srcCh || ((cfg && cfg.prog && Array.isArray(cfg.prog.chords)) ? cfg.prog.chords : null);
       const _saltAny2 = _ambProgSaltAnyLen(cfg);
       const _saltLen2 = (_saltAny2 && chords && chords.length > 1 && cfg && cfg.prog && chords === cfg.prog.chords) ? 1 : 0;
-      if (chords && chords.length && (_saltLen2 || chords.some(c => c && Number.isFinite(c.bars) && c.bars > 0))) {
-        let lens = chords.map(c => (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc);
+      const _mtr2 = !!(cfg && cfg.prog && chords === cfg.prog.chords && _ambChordScales(cfg));
+      if (chords && chords.length && (_saltLen2 || _mtr2 || chords.some(c => c && Number.isFinite(c.bars) && c.bars > 0))) {
+        let lens = chords.map((c, i) => _ambChLen(cfg, chords, i, bpc));
         const cycle = lens.reduce((s2, v) => s2 + v, 0) || bpc;
         const cyc = Math.floor(bars / cycle);
         if (_saltLen2) lens = _ambProgSaltLensParted(lens, cyc, (cfg.seed | 0), cfg);
@@ -7100,7 +7138,21 @@
     // through the playNote hook). Absent = skip, today's behaviour. The flag is
     // raised only for the duration of that playback call.
     let _ambGateAtPlayback = false;
+    // ── S SOLO IS AN AUDITION (2026-10-09, user: "an override … for when you've created
+    // your arrangement and scheduling, but just want to loop one layer/part solo'ed").
+    // A SOLOED layer plays through EVERY schedule — Rounds cells, the Schedule's chord
+    // cells, unit gates, sections, the Arc, hangs — so Solo + ↻ Loop is "just this
+    // layer, just this part, over and over". The schedule itself is untouched; un-solo
+    // and it applies again. (Solo is already exclusive: only soloed layers sound.)
+    function _ambSoloAudition(key) {
+      try {
+        const E = (typeof _E !== 'undefined' && _E) ? _E : _masterEng;
+        const L = E && key ? _ambLayerByKey(E, key) : null;
+        return !!(L && L.solo);
+      } catch (e) { return false; }
+    }
     function _ambChordGateOK(E, L, atSec, cfg, src, hard) {
+      if (L && L.solo) return true;                      // S Solo = audition, see above
       // Composing in the Grid: play every chord (see _ambGridComposing).
       if (L && _bloomGridEdit && _ambGridComposing(_ambKeyOfLayer(E, L))) return true;
       if (L && L.gateMode === 'mute' && !_ambGateAtPlayback) return true;
@@ -7311,10 +7363,7 @@
       const p = cfg && cfg.prog, bpc = Math.max(0.01, (cfg && cfg.barsPerChord) || 1);
       if (!p || !Array.isArray(p.chords)) return 0;
       let t = 0;
-      for (let i = 0; i < part.len; i++) {
-        const c = p.chords[part.from + i];
-        t += (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc;
-      }
+      for (let i = 0; i < part.len; i++) t += _ambChLen(cfg, p.chords, part.from + i, bpc);
       return t > 0 ? t : 0;
     }
     function _ambSectionBars(cfg, s, secIdx) {
@@ -7387,7 +7436,7 @@
       const secs = cfg && cfg.sections;
       if (!Array.isArray(secs) || !secs.length) return null;
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const anchor = (E && Number.isFinite(E._progAnchor)) ? E._progAnchor : ((E && Number.isFinite(E._playStartAt)) ? E._playStartAt : 0);
       const bars = Math.max(0, atSec - anchor) / barSec;
       const lens = secs.map(x => Math.max(0.25, Number(x && x.bars) || 4));
@@ -7551,7 +7600,7 @@
       const a = cfg && cfg.prog && cfg.prog.arc;
       const arcBars = Math.max(2, Math.min(128, (a && (a.bars | 0)) || _AMB_ARC_BARS));
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const anchor = (E && Number.isFinite(E._progAnchor)) ? E._progAnchor : ((E && Number.isFinite(E._playStartAt)) ? E._playStartAt : 0);
       const bars = Math.max(0, (+atSec || 0) - anchor) / barSec;
       return Math.floor(bars / (arcBars / _AMB_ARC_SLICES));
@@ -7603,7 +7652,7 @@
       const m = cfg && cfg.prog && cfg.prog.mixmove;
       const mbars = Math.max(2, Math.min(128, (m && (m.bars | 0)) || 16));
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const anchor = (E && Number.isFinite(E._progAnchor)) ? E._progAnchor : ((E && Number.isFinite(E._playStartAt)) ? E._playStartAt : 0);
       const bars = Math.max(0, (+atSec || 0) - anchor) / barSec;
       return Math.floor(bars / (mbars / _AMB_ARC_SLICES));
@@ -7668,7 +7717,7 @@
       E._mixMoved = true;
       const m = cfg.prog.mixmove;
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const q = Math.max(0, Math.min(100, Number.isFinite(m.glide) ? (m.glide | 0) : 50)) / 100;
       const dur = 0.03 + q * q * (barSec * 4);          // squared: the low end stays fine-grained
       const slice = _ambMixSliceAt(E, now, cfg);
@@ -8184,6 +8233,7 @@
       return true;
     }
     function _ambSectionGateOK(E, L, atSec, cfg, hard) {
+      if (L && L.solo) return true;                      // S Solo = audition (the Arc and sections too)
       // 🌒 ARC FIRST, and independently of `sectionMask`: the arc thins the whole
       // arrangement, so a layer with NO mask must still be subject to it — most
       // projects have no masks at all, and gating the arc behind one would have made
@@ -9340,7 +9390,7 @@
     function _ambUnitSnapNatural(E, key, L, cfg) {
       if (!L) return false;
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       if (!(barSec > 0.05)) return false;
       let nat = 0; try { nat = _ambNaturalUnitSec(E, key, L, cfg); } catch (e) {}
       if (!(nat > 0.02)) return false;
@@ -9355,7 +9405,7 @@
       if (!cfg) return 0;
       _E = E;
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       if (!(barSec > 0.05)) return 0;
       const snap = (key, L) => {
         if (!L || (L.unit && L.unit.mode === 'sync')) return false;   // missing / already synced
@@ -11860,6 +11910,67 @@
       const v = (typeof tempoInput !== 'undefined' && tempoInput) ? parseInt(tempoInput.value, 10) : 120;
       return Math.max(20, v || 120);
     }
+    // The bar's length in QUARTER NOTES from the song's time signature
+    // (03-audio-bus-fx `meterQuarters`). Every bar-seconds site in this file is
+    // `(60 / bpm) * _ambBarQ()` — exactly 4 at 4/4, so the default is
+    // bit-identical to the hard-wired `* 4` it replaced.
+    function _ambBarQ() {
+      try { if (typeof meterQuarters === 'function') { const q = meterQuarters(); if (q > 0) return q; } } catch (e) {}
+      return 4;
+    }
+    // ── PER-PART METER (time signature override, 2026-10-14) ───────────────
+    // A part may state its own time signature (`prog.parts[i].meter`, absent =
+    // the song's). The ARRANGEMENT CLOCK stays in ONE unit — the song's bar —
+    // and a part's chords, hangs and open length are written in the PART'S
+    // bars, so each is converted at the read: a 1-bar chord in a 3/4 part
+    // under a 4/4 song lasts ¾ of a clock bar. `_ambChordScale` is that factor
+    // per written chord (exactly 1 with no overrides, so x * 1 === x and every
+    // project without one is bit-identical).
+    function _ambMeterQOf(m) { return (m && m.num > 0 && m.den > 0) ? m.num * 4 / m.den : 0; }
+    // {num, den} or null — a malformed or out-of-range meter is dropped
+    function _ambMeterCoerce(m) {
+      if (!m || typeof m !== 'object') return null;
+      const n = m.num | 0, d = m.den | 0;
+      return (n >= 1 && n <= 15 && [2, 4, 8, 16].includes(d)) ? { num: n, den: d } : null;
+    }
+    function _ambPartMeter(cfg, pi) {
+      const pt = (cfg && cfg.prog && Array.isArray(cfg.prog.parts)) ? cfg.prog.parts[pi] : null;
+      return (pt && pt.meter && pt.meter.num > 0) ? pt.meter : null;
+    }
+    function _ambPartBarQ(cfg, pi) { return _ambMeterQOf(_ambPartMeter(cfg, pi)) || _ambBarQ(); }
+    function _ambPartMeterScale(cfg, pi) { const q = _ambMeterQOf(_ambPartMeter(cfg, pi)); return q ? q / _ambBarQ() : 1; }
+    let _ambChScaleMemo = null;
+    // chord index → (part's quarters a bar) / (song's), or null with no overrides
+    function _ambChordScales(cfg) {
+      const p = cfg && cfg.prog, parts = (p && Array.isArray(p.parts)) ? p.parts : null;
+      if (!parts || !parts.some((x) => x && x.meter)) return null;
+      const n = Array.isArray(p.chords) ? p.chords.length : 0, gq = _ambBarQ();
+      const sig = gq + '|' + n + '|' + parts.map((x) => (x ? (x.open ? 'o' : (x.len | 0)) + (x.meter ? ':' + x.meter.num + '/' + x.meter.den : '') : '-')).join(',');
+      if (_ambChScaleMemo && _ambChScaleMemo.sig === sig) return _ambChScaleMemo.arr;
+      const arr = new Float64Array(n).fill(1);
+      let from = 0;
+      parts.forEach((pt) => {
+        if (!pt || pt.open) return;
+        const len = Math.max(1, pt.len | 0), q = _ambMeterQOf(pt.meter);
+        for (let k = 0; k < len && from + k < n; k++) arr[from + k] = q ? q / gq : 1;
+        from += len;
+      });
+      _ambChScaleMemo = { sig, arr };
+      return arr;
+    }
+    function _ambChordScale(cfg, i) { const a = _ambChordScales(cfg); return (a && i >= 0 && i < a.length) ? a[i] : 1; }
+    // A written chord's length IN CLOCK BARS. `chords` is whatever list the
+    // caller walks; only the area's own progression carries part meters.
+    function _ambChLen(cfg, chords, i, bpc) {
+      const c = chords[i];
+      const b = (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc;
+      return (cfg && cfg.prog && chords === cfg.prog.chords) ? b * _ambChordScale(cfg, i) : b;
+    }
+    // the meter signature a clock memo must key on
+    function _ambMeterSig(cfg) {
+      const ps = cfg && cfg.prog && Array.isArray(cfg.prog.parts) ? cfg.prog.parts : [];
+      return _ambBarQ() + (ps.some((x) => x && x.meter) ? ':' + ps.map((x) => (x && x.meter ? x.meter.num + '/' + x.meter.den : '')).join(',') : '');
+    }
     function _ambStepSec() {
       const sub = (typeof stepSubdivision === 'number' && stepSubdivision > 0) ? stepSubdivision : 0.5;
       return (60 / _ambBpm()) * sub;
@@ -13170,7 +13281,7 @@
       if (type !== 'bed' && type !== 'drone') return null;   // chord-capable layers (v1)
       const subdiv = Math.max(1, Math.min(16, (lc && lc.progSubdiv | 0) || 1));
       const bpm = (cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       // THE CHORD IN FORCE, not a uniform assumption. This used to be
       // `barsPerChord * barSec` for every chord — fine while per-chord lengths
       // were rare, and wrong the moment CADENCE made them normal: a prog-synced
@@ -13304,19 +13415,20 @@
       const all = (p && Array.isArray(p.chords)) ? p.chords : [];
       if (!all.length) return null;
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const bpc = Math.max(0.01, cfg.barsPerChord || 1);
-      const lensOf = (list) => list.reduce((s, c) => s + ((c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc), 0) || bpc;
+      // `list` is a slice of the area's chords; map back to written indices for the part meter
+      const lensOf = (list, from0) => list.reduce((s, c, i) => s + ((c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc) * (Number.isFinite(from0) ? _ambChordScale(cfg, from0 + i) : 1), 0) || bpc;
       const secAt = (Array.isArray(cfg.sections) && cfg.sections.length) ? _ambSectionAt(E, atSec, cfg) : null;
       const part = secAt ? _ambSectionPart(cfg, secAt.idx) : null;
       if (part) {
         const chords = all.slice(part.from, part.from + part.len);
-        const cycSec = Math.max(0.1, lensOf(chords) * barSec);
+        const cycSec = Math.max(0.1, lensOf(chords, part.from) * barSec);
         const secStart = psi.anchor + secAt.startBar * barSec;
         const k = Math.max(0, Math.floor((atSec - secStart) / cycSec + 1e-9));
         return { startSec: secStart + k * cycSec, lenSec: cycSec, chords };
       }
-      const cycSec = Math.max(0.1, lensOf(all) * barSec);
+      const cycSec = Math.max(0.1, lensOf(all, 0) * barSec);
       const k = Math.max(0, Math.floor((atSec - psi.anchor) / cycSec + 1e-9));
       return { startSec: psi.anchor + k * cycSec, lenSec: cycSec, chords: all };
     }
@@ -14255,7 +14367,7 @@
       if (!E[phaseStore]) E[phaseStore] = {};
       if (typeof euclideanPattern !== 'function') return;
       const bpm = _ambBpm();
-      const barSec = (60 / bpm) * 4 * _ambLayerScale(E, key, inst, cfg);   // 4/4, Unit-Sync scaled
+      const barSec = (60 / bpm) * _ambBarQ() * _ambLayerScale(E, key, inst, cfg);   // meter bar, Unit-Sync scaled
       const bars   = Math.max(1, Math.min(8, inst.bars | 0) || 1);
       const phraseSec = bars * barSec;            // content length
       if (!(phraseSec > 0.05)) return;
@@ -14324,7 +14436,7 @@
         const _sp = _ambLayerSpace(inst);
         const _spreadLfo = _sp > 0 && inst.panMode !== 'pan';
         const _me = (E.mod && E.mod[key]) || (_E && _E.mod && _E.mod[key]) || null;
-        const _barSec = (60 / _ambBpm()) * 4 * _ambLayerScale(E, key, inst, cfg);
+        const _barSec = (60 / _ambBpm()) * _ambBarQ() * _ambLayerScale(E, key, inst, cfg);
         _ambArpSpreadLfo(E, key, _me, (inst.panMode === 'pan') ? 0 : _sp, _barSec);
         _ambEmitEuclidCore(E, inst, key, now, horizon, lead, space, cfg, phaseStore, (ctx) => {
           const { bars, steps, pulses, rotate, slotSec, cStart, rnd, tFrom, tTo, dest, dmod, rVar, restP } = ctx;
@@ -14666,7 +14778,7 @@
       if (!E.runPhase) E.runPhase = {};
       let _prevRunDeg = 0;   // Slide: previous slot's degree (leap detection)
       const bpm = _ambBpm();
-      const barSec = (60 / bpm) * 4 * _ambLayerScale(E, key, inst, cfg);   // 4/4, Unit-Sync scaled
+      const barSec = (60 / bpm) * _ambBarQ() * _ambLayerScale(E, key, inst, cfg);   // meter bar, Unit-Sync scaled
       const bars   = Math.max(1, Math.min(16, inst.bars | 0) || 2);
       const phraseSec = bars * barSec;
       if (!(phraseSec > 0.05)) return;
@@ -14885,7 +14997,7 @@
       // ---- clock geometry (phrase → slots; a drone is a 1-slot phrase) ----
       let phraseSec, loopSec, slotSec, totalSlots, cycleSec = 0, unitSec = 0;
       if (kind === 'pedal') {
-        const barSec = (60 / _ambBpm()) * 4 * _scale;
+        const barSec = (60 / _ambBpm()) * _ambBarQ() * _scale;
         const bars = Math.max(1, Math.min(16, inst.bars | 0) || 1);
         phraseSec = bars * barSec;
         if (!(phraseSec > 0.05)) return;
@@ -15644,7 +15756,7 @@
       const N = Math.max(1, _ambScaleIntervals(src).length);
       const nb = (d2) => _ambDegreeFreq(((d2 % N) + N) % N, oct + Math.floor(d2 / N), src);
       const bpm = _ambBpm();
-      const flick = Math.max(0.03, Math.min(0.09, (60 / Math.max(20, bpm)) * 4 / 32));
+      const flick = Math.max(0.03, Math.min(0.09, (60 / Math.max(20, bpm)) * _ambBarQ() / 32));
       const main = nb(deg), up = nb(deg + 1), dn = nb(deg - 1);
       if (main == null || up == null || dn == null) return;
       const r = rndFn();
@@ -16185,7 +16297,7 @@
       const fr = _AMB_ARP_RES_FRAC[arp.arpRes];
       if (!fr) return null;   // 'fit' (or pre-normalize) → legacy unit-fit
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      return Math.max(0.02, (60 / Math.max(20, bpm)) * 4 * fr);
+      return Math.max(0.02, (60 / Math.max(20, bpm)) * _ambBarQ() * fr);
     }
     // Windowed, phase-anchored Arp scheduler. Each note's time is RE-DERIVED as
     // startAt + idx × interval (no C += step accumulation, no "fell behind →
@@ -16304,7 +16416,7 @@
       if (!E.runPhase) E.runPhase = {};
       if (typeof euclideanPattern !== 'function') return;
       const bpm = _ambBpm();
-      const barSec = (60 / bpm) * 4 * _ambLayerScale(E, key, arp, cfg);
+      const barSec = (60 / bpm) * _ambBarQ() * _ambLayerScale(E, key, arp, cfg);
       const bars = Math.max(1, Math.min(8, (arp.bars | 0) || 1));
       const phraseSec = bars * barSec; if (!(phraseSec > 0.05)) return;
       const loopSec = phraseSec + Math.max(0, (arp.unitPadMs | 0)) / 1000;
@@ -17032,7 +17144,7 @@
         if (!L) info = null;
         else {
           const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-          const barSec = (60 / Math.max(20, bpm)) * 4;
+          const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
           info = { L, barSec, unitBars: _ambUnitLaneBars(E, key, L, cfg, _ambSchedViewBars(cfg), barSec) };
         }
         _ambUgMemo.m.set(key, info);
@@ -17070,6 +17182,33 @@
     // the same reason it sits after the capture tee: Write/Bar-Lock keep the
     // whole phrase and this stays a PLAYBACK filter, editable live on a frozen
     // loop with no rewrite.
+    // ⏱ THE SCHEDULE, SAID ON THE CARD (2026-10-09, user: "the layer header needs a
+    // readout reflecting scheduling"). One short phrase, or '' when nothing schedules it.
+    function _ambSchedState(E, L, at) {
+      if (!E || !L) return { k: '', t: '' };
+      if (L.on === false) return { k: '', t: '' };                    // the card's own toggle says "off"
+      if (L.solo) return { k: 'solo', t: 'S solo \u00b7 ignores the schedule' };
+      const cfg = E._cfg || (E.getCfg && E.getCfg());
+      try { if (typeof _ambComputeAnySolo === 'function' && _ambComputeAnySolo(cfg)) return { k: 'silent', t: '\u23f8 another layer is soloed' }; } catch (e) {}
+      const g = L.iterGate;
+      if (g && Array.isArray(g.steps) && g.steps.length) {
+        const n = g.steps.length, ref = g.ref || 'round';
+        let i = -1;
+        // the AUDIBLE clock, as the Part bar's playing mark uses — so both turn over together
+        const now0 = Number.isFinite(at) ? at : ((typeof _shapeAudibleNow === 'function') ? _shapeAudibleNow() : Tone.now());
+        try { if (E.timer) i = _ambIterIndexAt(E, cfg, ref, now0); } catch (e) { i = -1; }
+        if (i >= 0) {
+          if (ref === 'round' && cfg && cfg.prog && cfg.prog.arrGrid && cfg.prog.arrGrid.reps) i = _ambRoundCol(cfg, i);
+          const r = ((i % n) + n) % n, on = !!g.steps[r];
+          return { k: on ? 'plays' : 'silent', t: (on ? '\u25b6 plays' : '\u23f8 silent') + ' \u00b7 ' + ref + ' ' + (r + 1) + '/' + n };
+        }
+        const list = []; g.steps.forEach((v, q) => { if (v) list.push(q + 1); });
+        return { k: 'sched', t: list.length ? ref + 's ' + list.join(', ') + ' of ' + n : 'silent every ' + ref };
+      }
+      if (L.chordMask || L.unitGate || L.sectionMask) return { k: 'sched', t: 'scheduled per chord' };
+      return { k: '', t: '' };
+    }
+    try { window._ambSchedState = _ambSchedState; } catch (e) {}
     function _ambIterGateShouldSkip(key, at) {
       const E = _E;
       // DELIBERATELY NOT gated on E.timer. The first tick is kicked from
@@ -17141,6 +17280,7 @@
       // silences itself".
       if (_ambHangEmitting) return false;
       if (_ambGridComposing(key)) return false;
+      if (_ambSoloAudition(key)) return false;
       return _ambUnitGateShouldSkip(key, at) || _ambIterGateShouldSkip(key, at) || _ambHangShouldSkip(key, at) ||
         _ambChordMuteShouldSkip(key, at);
     }
@@ -17261,7 +17401,7 @@
       if (!layers.length) { try { if (typeof showToast === 'function') showToast('No layers yet.'); } catch (e) {} return; }
       const esc = (s2) => String(s2).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const VIEW = _ambSchedViewBars(cfg);
       const ov = document.createElement('div');
       ov.className = 'sm-overlay ambient-qe-ov';
@@ -17714,7 +17854,7 @@
       const cfg = E._cfg || E.getCfg(); if (!cfg) return;
       const esc = (s) => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const unitBars = _ambUnitLaneBars(E, key, L, cfg, _ambSchedViewBars(cfg), barSec);
       // Seed `period` from what the lane DRAWS, so "the units you can see" are the
       // ones that repeat. Only on first creation — an existing gate keeps its own.
@@ -18926,7 +19066,7 @@
         const u = inst && inst.unit;
         synced = !!(u && u.mode === 'sync' && u.ref);
         if (synced && E && key) {
-          const realBar = (60 / _ambBpm()) * 4;
+          const realBar = (60 / _ambBpm()) * _ambBarQ();
           const resolved = _ambResolvedUnitSec(E, key, cfg, new Set());
           if (realBar > 0 && resolved > 0) playBars = resolved / realBar;
         }
@@ -20054,7 +20194,7 @@
     function _ambWordGridSec(E) {
       const cfg = (E && (E._cfg || (E.getCfg && E.getCfg()))) || null;
       const bpm = (cfg && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      return (60 / Math.max(20, bpm)) * 4;
+      return (60 / Math.max(20, bpm)) * _ambBarQ();
     }
     function _ambWordAnchor(E) {
       if (Number.isFinite(E._barGridAnchor)) return E._barGridAnchor;
@@ -24888,7 +25028,7 @@
       // of the NEXT pass before restarting (measured exactly that: p3.c0 between
       // repetitions). Same float-noise trap `_ambSnapBars` was added for.
       const _bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const _barSec = (60 / Math.max(20, _bpm)) * 4;
+      const _barSec = (60 / Math.max(20, _bpm)) * _ambBarQ();
       const _span = Math.max(1e-6, _ambSnapBars((sp.to - sp.from) / _barSec) * _barSec);
       E._passLock = { pi: sp.pi, pass: sp.pass, from: sp.from, to: sp.from + _span, span: _span, reps: 0 };
       return E._passLock;
@@ -26977,7 +27117,7 @@
       if (!(period > 0)) return '';
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
       if (!(bpm > 0)) return '';
-      return _ambBarsPretty(period / ((60 / bpm) * 4));
+      return _ambBarsPretty(period / ((60 / bpm) * _ambBarQ()));
     }
     // LAYER MODEL v2 — render seam. _ambSyncControls calls this, so v2 cards
     // repaint on the same path v1 cards do (and, critically, while STOPPED —
@@ -27044,7 +27184,7 @@
         //  • FREE → show the unit's length; only surface "seed A → B (×r)" when
         //    RATE has actually rescaled it (r ≠ 1), since that IS the seed warping.
         const _fitBpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : (typeof _ambBpm === 'function' ? _ambBpm() : 120);
-        const _fitBar = (60 / Math.max(20, _fitBpm)) * 4;
+        const _fitBar = (60 / Math.max(20, _fitBpm)) * _ambBarQ();
         const _fitFmt = (sec) => { const b = sec / _fitBar; return (b >= 0.24) ? ((Math.round(b * 100) / 100) + ' bar' + (Math.abs(b - 1) < 0.005 ? '' : 's')) : (Math.round(sec * 1000) + ' ms'); };
         host.querySelectorAll('.ambient-unit-fit').forEach(span => {
           const key = (typeof _ambCardKey === 'function') ? _ambCardKey(span.closest('.ambient-layer')) : null;
@@ -27251,7 +27391,7 @@
     function _ambUnitMatchPlan(E, L, key, cfg, desiredSec) {
       const type = _ambEffType(L, key);   // gen → its role
       if (type === 'bass' || type === 'run' || type === 'pedal' || (type === 'beat' && L.gen === 'euclid')) {
-        const barSec = (60 / _ambBpm()) * 4, maxBars = (type === 'run' || type === 'pedal') ? 16 : 8;
+        const barSec = (60 / _ambBpm()) * _ambBarQ(), maxBars = (type === 'run' || type === 'pedal') ? 16 : 8;
         const bars = Math.max(1, Math.min(maxBars, Math.floor(desiredSec / barSec + 1e-6)));
         const content = bars * barSec, pad = Math.max(0, desiredSec - content);
         return { set: { bars: bars, unitPadMs: Math.round(pad * 1000) }, contentSec: content, padSec: pad };
@@ -27315,18 +27455,18 @@
         const bars = Math.max(1, (L.bars | 0) || 1), dens = Math.max(1, Math.min(16, (L.density | 0) || 4)), total = bars * dens;
         const src = _ambNotesOf(L), N = Math.max(1, _ambScaleIntervals(src).length), reg = Math.max(1, Math.min(7, (L.register | 0) || 4));
         const d = Math.max(0, Math.min(N - 1, ((L.degree | 0) || 1) - 1)), lbl = _ambFreqName(_ambDegreeFreq(d, reg, src));
-        const cFrac = bars * (60 / _ambBpm()) * 4 / period;   // content portion (pad is silent)
+        const cFrac = bars * (60 / _ambBpm()) * _ambBarQ() / period;   // content portion (pad is silent)
         for (let i = 0; i < total; i++) evs.push({ at: (i / total) * cFrac, dur: durFrac, label: lbl });
       } else if (type === 'bass' || (type === 'beat' && L.gen === 'euclid')) {
         const steps = Math.max(2, Math.min(32, (L.steps | 0) || 8)), pulses = Math.max(1, Math.min(steps, (L.pulses | 0) || 1)), rotate = Math.max(0, L.rotate | 0), bars = Math.max(1, Math.min(8, (L.bars | 0) || 1));
         // Voice-0 pattern — honour a hand-edited grid override so the readout
         // matches what plays (falls back to the generated pattern otherwise).
         const pat = (typeof euclideanPattern === 'function') ? _ambEuclidPat(L, pulses, steps, rotate, 1, 0, L.euclidRegen | 0) : [], totalS = bars * steps;
-        const cFrac = bars * (60 / _ambBpm()) * 4 / period;
+        const cFrac = bars * (60 / _ambBpm()) * _ambBarQ() / period;
         for (let b = 0; b < bars; b++) for (let s = 0; s < steps; s++) if (pat[(b * steps + s) % pat.length] === 1) evs.push({ at: ((b * steps + s) / totalS) * cFrac, dur: durFrac, label: '' });
       } else if (type === 'run') {
         const bars = Math.max(1, (L.bars | 0) || 1), dens = Math.max(1, Math.min(16, (L.density | 0) || 8)), total = bars * dens;
-        const cFrac = bars * (60 / _ambBpm()) * 4 / period;
+        const cFrac = bars * (60 / _ambBpm()) * _ambBarQ() / period;
         for (let i = 0; i < total; i++) evs.push({ at: (i / total) * cFrac, dur: durFrac, label: '' });
       } else {
         const iv = Math.max(0.02, _ambEffIntervalSec(L)), n = Math.max(1, Math.round(period / iv));
@@ -27439,12 +27579,12 @@
         return Math.max(0.1, (ms || 0) / 1000);
       }
       if (type === 'samp') return _ambSnap(Math.max(0.1, (L.intervalMs | 0) / 1000), cfg);
-      if (type === 'beat' && L && L.gen === 'euclid') { const bars = Math.max(1, Math.min(8, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * 4 + Math.max(0, (L.unitPadMs | 0)) / 1000; }
-      if (type === 'bass') { const bars = Math.max(1, Math.min(8, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * 4 + Math.max(0, (L.unitPadMs | 0)) / 1000; }
-      if (type === 'run')  { const bars = Math.max(1, Math.min(16, (L.bars | 0) || 2)); return bars * (60 / _ambBpm()) * 4 + Math.max(0, (L.unitPadMs | 0)) / 1000; }
-      if (type === 'pedal') { const bars = Math.max(1, Math.min(16, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * 4 + Math.max(0, (L.unitPadMs | 0)) / 1000; }
+      if (type === 'beat' && L && L.gen === 'euclid') { const bars = Math.max(1, Math.min(8, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * _ambBarQ() + Math.max(0, (L.unitPadMs | 0)) / 1000; }
+      if (type === 'bass') { const bars = Math.max(1, Math.min(8, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * _ambBarQ() + Math.max(0, (L.unitPadMs | 0)) / 1000; }
+      if (type === 'run')  { const bars = Math.max(1, Math.min(16, (L.bars | 0) || 2)); return bars * (60 / _ambBpm()) * _ambBarQ() + Math.max(0, (L.unitPadMs | 0)) / 1000; }
+      if (type === 'pedal') { const bars = Math.max(1, Math.min(16, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * _ambBarQ() + Math.max(0, (L.unitPadMs | 0)) / 1000; }
       if (type === 'drone') return _ambStrikeSpan(_ambStrikeOf(L, 'drone'), Math.max(0.05, _ambEffIntervalSec(L)));
-      if (type === 'arp' && L && L.euclid) { const bars = Math.max(1, Math.min(8, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * 4 + Math.max(0, (L.unitPadMs | 0)) / 1000; }
+      if (type === 'arp' && L && L.euclid) { const bars = Math.max(1, Math.min(8, (L.bars | 0) || 1)); return bars * (60 / _ambBpm()) * _ambBarQ() + Math.max(0, (L.unitPadMs | 0)) / 1000; }
       if (type === 'arp') { const info = _ambArpSeriesInfo(L, cfg); return info.totalNotes * info.interval; }
       // A RANDOM beat's unit is its PATTERN, not one hit. Falling through to the
       // generic one-onset fallback made the unit equal a single note, so syncing
@@ -27616,9 +27756,9 @@
     // resolution stack (cycle guard).
     function _ambUnitRefSec(E, ref, cfg, seen) {
       const bpm = _ambBpm();
-      if (!ref || ref === 'bar')  return (60 / bpm) * 4;
+      if (!ref || ref === 'bar')  return (60 / bpm) * _ambBarQ();
       if (ref === 'beat')         return (60 / bpm);
-      if (ref === 'area') { const au = cfg && cfg.areaUnit; const r = au ? (Math.max(1, au.num | 0) / Math.max(1, au.den | 0)) : 1; return (60 / bpm) * 4 * r; }   // the global Area Unit length
+      if (ref === 'area') { const au = cfg && cfg.areaUnit; const r = au ? (Math.max(1, au.num | 0) / Math.max(1, au.den | 0)) : 1; return (60 / bpm) * _ambBarQ() * r; }   // the global Area Unit length
       const sub = ref.indexOf('#sub') >= 0;
       const refKey = sub ? ref.slice(0, ref.indexOf('#sub')) : ref;
       const whole = _ambResolvedUnitSec(E, refKey, cfg, seen);
@@ -27640,7 +27780,7 @@
     // Both paths scale by Rate (_ambRateMult), so a Lock-to target also shrinks.
     function _ambResolvedUnitSec(E, key, cfg, seen) {
       const L = _ambLayerByKey(E, key);
-      if (!L) return (60 / _ambBpm()) * 4;
+      if (!L) return (60 / _ambBpm()) * _ambBarQ();
       const m = _ambRateMult(L);
       const nat = _ambNaturalUnitSec(E, key, L, cfg);
       const u = L.unit;
@@ -27896,7 +28036,7 @@
         if (L.on) { _ambGateRamp(E, key, 1, now, 0.02); _ambRevSendRamp(E, key, _ambRevSendGain(key, L.revSend), now, 0.02); } // undo a pending STOP fade
       } else if (desired === false) {    // queued STOP → cut at the next AUDIBLE boundary
         let at;
-        try { at = _ambLayerAudibleBoundary(E, key, L, cfg, now); } catch (e) { at = now + (60 / _ambBpm()) * 4; }
+        try { at = _ambLayerAudibleBoundary(E, key, L, cfg, now); } catch (e) { at = now + (60 / _ambBpm()) * _ambBarQ(); }
         // Ramp the DRY gate to 0 exactly at the boundary so any voices the
         // look-ahead already committed past it are silenced (click-free fade).
         _ambGateRamp(E, key, 0, at, 0.03);
@@ -27915,7 +28055,7 @@
         // Track "Join" choice can widen the quant via E._freshJoin: key → bars).
         if (fresh) {
           const bpmQ = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-          const barSecQ = (60 / Math.max(20, bpmQ)) * 4;
+          const barSecQ = (60 / Math.max(20, bpmQ)) * _ambBarQ();
           const au = cfg && cfg.areaUnit;
           const auBars = au ? (Math.max(1, au.num | 0) / Math.max(1, au.den | 0)) : 1;
           let quantBars = (E._freshJoin && Number.isFinite(E._freshJoin[key]) && E._freshJoin[key] > 0) ? E._freshJoin[key] : auBars;
@@ -27925,7 +28065,7 @@
           at = anchorQ + Math.max(0, Math.ceil((now + 0.05 - anchorQ) / qSec)) * qSec;
           period = qSec;
         } else {
-        try { at = _ambLayerNextBoundary(E, key, L, cfg, now); } catch (e) { at = now + (60 / _ambBpm()) * 4; }
+        try { at = _ambLayerNextBoundary(E, key, L, cfg, now); } catch (e) { at = now + (60 / _ambBpm()) * _ambBarQ(); }
         try { period = _ambLayerPeriodSec(E, key, L, cfg); } catch (e) {}
         }
         // Stash the period so the arming tick can step the start forward onto
@@ -28092,7 +28232,7 @@
       const tg = L && L.tg;
       if (!tg || !tg.on || !Array.isArray(tg.pattern) || !tg.pattern.length) return null;
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : (typeof _ambBpm === 'function' ? _ambBpm() : 120);
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const steps = Math.max(2, Math.min(64, (tg.steps | 0) || 16));
       let period = barSec, len = steps;
       let anchor = Number.isFinite(E._barGridAnchor) ? E._barGridAnchor
@@ -28227,7 +28367,7 @@
       const G = E._barGridAnchor;
       if (!cfg || !Number.isFinite(G)) return;
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const unitBars = _ambUnitLaneBars(E, key, L, cfg, _ambSchedViewBars(cfg), barSec);
       const unitSec = Math.max(0.05, unitBars * barSec);
       const div = _ambUnitGateDiv(L);
@@ -28569,6 +28709,10 @@
         E._ffDone = 1;
         try {
           const off = _ambPartStartOffsetSec(E, cfg, E._curPart);
+          // WHEN THE FIRST NOTE SOUNDS — the clock's origin before the fast-forward. The
+          // pictures read the audible clock, which trails it; before this moment they
+          // would resolve the end of the PREVIOUS part (v2 `heldWindowAt` clamps to it)
+          E._firstHeardAt = Number.isFinite(E._progAnchor) ? E._progAnchor : null;
           if (off > 0.0005) { E._barGridAnchor -= off; E._progAnchor -= off; }
         } catch (e) {}
       }
@@ -29296,7 +29440,7 @@
           : ((typeof _laneEng !== 'undefined' && _laneEng && _laneEng.timer) ? _laneEng : null);
         const cfg = E && (E._cfg || (typeof _ambPlayCfg === 'function' ? _ambPlayCfg(E) : null));
         const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-        const barSec = (60 / Math.max(20, bpm)) * 4;
+        const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
         // FLUSH the in-progress segment so the buffer ends "now", then trim
         // back to the last completed bar boundary.
         const flushCtx = ac.currentTime;
@@ -30334,7 +30478,7 @@
         }
       } catch (e) {}
       const bpc = Math.max(0.01, cfg.barsPerChord || 1);
-      return p.chords.reduce((s, c) => s + ((c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc), 0);
+      return p.chords.reduce((s, c, i) => s + _ambChLen(cfg, p.chords, i, bpc), 0);
     }
     // Effective Write phrase length: under an active progression (and Y ≥ 2 — a
     // 1-play window is live, nothing replays) snap the requested bars UP to the
@@ -30357,7 +30501,7 @@
       const p = cfg && cfg.prog;
       if (!p || !p.on || !Array.isArray(p.chords) || !p.chords.length) return [];
       const bpc = Math.max(0.01, cfg.barsPerChord || 1);
-      const raw = p.chords.map((c, i) => ({ ci: i, chord: c, bars: (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc }));
+      const raw = p.chords.map((c, i) => ({ ci: i, chord: c, bars: _ambChLen(cfg, p.chords, i, bpc) }));
       if (!mergeIdentical) return raw;
       const out = [];
       raw.forEach(g => { const last = out[out.length - 1]; if (last && _ambProgChordsSame(last.chord, g.chord)) last.bars += g.bars; else out.push({ ci: g.ci, chord: g.chord, bars: g.bars }); });
@@ -30384,7 +30528,7 @@
     // (a multi-bar / repeated chord → one run), so slot 0..subdiv-1 covers it.
     function _ambProgSpanAt(E, lc, cfg, atSec) {
       const bpm = (cfg && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const anchor = Number.isFinite(E && E._barGridAnchor) ? E._barGridAnchor : (Number.isFinite(E && E._playStartAt) ? E._playStartAt : 0);
       const grp = _ambProgGroupAt(cfg, Math.max(0, (atSec - anchor) / barSec), true);
       if (!grp) return null;
@@ -30578,7 +30722,7 @@
       const cfg = E._cfg || (E.getCfg && E.getCfg()); if (!cfg) return;
       if (cfg.barLock && E === _masterEng) return;   // the area Bar Lock owns loops
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : (typeof _ambBpm === 'function' ? _ambBpm() : 120);
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const one = (L, key) => {
         if (!L || typeof L !== 'object') return;
         const w = _ambEffWrite(cfg, L);   // layer's own Write, or the cascading Area Write
@@ -30722,7 +30866,7 @@
       // layer mid-cycle (flagged with ⚠ in the UI) — the user's explicit choice.
       const loopBars = Math.max(1, (cfg.bars | 0) || 4);
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : (typeof _ambBpm === 'function' ? _ambBpm() : 120);
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const loopSec = loopBars * barSec;
       _ambCapWant(E, loopSec);
       if (loopSec > _ambCapLimitSec(E)) {
@@ -31382,7 +31526,7 @@
         if (typeof renderSavedList === 'function') renderSavedList();
       } catch (e) { return false; }
       const bpm0 = (typeof _ambBpm === 'function') ? _ambBpm() : 120;
-      const bars = Math.max(1, Math.round(r.loopLen / ((60 / Math.max(20, bpm0)) * 4)));
+      const bars = Math.max(1, Math.round(r.loopLen / ((60 / Math.max(20, bpm0)) * _ambBarQ())));
       try {
         showToast('🎲 Banked "' + nm + '" — ' + r.events.length + ' notes, ' + bars + ' bar' + (bars === 1 ? '' : 's')
           + '. Map it in Plays, or press 🎲 again for another take.', { ms: 5000 });
@@ -31570,7 +31714,7 @@
           // is the workspace tempo input, which can differ (measured: a 1-bar
           // window harvested where the prog cycle needed 4)
           const bpmH = (cfgH && Number.isFinite(cfgH.bpm) && cfgH.bpm > 0) ? cfgH.bpm : _ambBpm();
-          const barSec = (60 / Math.max(20, bpmH)) * 4;
+          const barSec = (60 / Math.max(20, bpmH)) * _ambBarQ();
           let bars = 2;
           try { const cyc = _ambProgCycleBars(cfgH); if (cyc > 0) bars = Math.max(bars, cyc); } catch (e) {}
           try {
@@ -31978,7 +32122,7 @@
         }
         const cfg = E._cfg || (E.getCfg && E.getCfg());
         const bpm = _ambBpm();
-        const barSec = (60 / Math.max(20, bpm)) * 4;
+        const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
         const cycBars = Math.max(1, (typeof _ambProgCycleBars === 'function' ? (_ambProgCycleBars(cfg) | 0) : 0) || 1);
         const unitSec = barSec * cycBars;
         const A0 = Number.isFinite(E._barGridAnchor) ? E._barGridAnchor : ((E._t0 != null) ? E._t0 : 0);
@@ -32130,7 +32274,7 @@
         if (!rec.notes.length) { resume(); try { _ambFreezeSyncAll(E); } catch (e) {} return; }
         const cfg = E._cfg || (E.getCfg && E.getCfg());
         const bpm = _ambBpm();
-        const barSec = (60 / Math.max(20, bpm)) * 4;
+        const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
         const cycBars = Math.max(1, (typeof _ambProgCycleBars === 'function' ? (_ambProgCycleBars(cfg) | 0) : 0) || 1);
         const unitSec = barSec * cycBars;
         const A0 = Number.isFinite(E._barGridAnchor) ? E._barGridAnchor : ((E._t0 != null) ? E._t0 : 0);
@@ -35687,7 +35831,7 @@
           if (key && _origin != null && now >= _origin) {
             const L = _ambLayerByKey(E, key);
             if (L) {
-              const barSec = (60 / bpm) * 4 * _ambLayerScale(E, key, L, _cfgP);
+              const barSec = (60 / bpm) * _ambBarQ() * _ambLayerScale(E, key, L, _cfgP);
               const bars = Math.max(1, Math.min(8, L.bars | 0) || 1), steps = Math.max(2, Math.min(32, L.steps | 0) || 8);
               const slotSec = barSec / steps, loopSec = bars * barSec + Math.max(0, (L.unitPadMs | 0)) / 1000;
               if (slotSec > 0 && loopSec > 0) {
@@ -37583,7 +37727,7 @@
       const tnow = ((typeof _shapeAudibleNow === 'function') ? _shapeAudibleNow()
         : ((typeof Tone !== 'undefined' && Tone.now) ? Tone.now() : 0)) + 0.016;
       const bpm = (typeof _ambBpm === 'function') ? _ambBpm() : 120;
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const seq = !!E._orchActive;
       // Hold the OUTGOING area (and its grid) until the boundary really lands —
       // otherwise this readout switches name and freezes ~0.6 s early.
@@ -37690,7 +37834,7 @@
       const playing = !!E.timer;
       const grids = host.querySelectorAll('.ambient-tg-grid'); if (!grids.length) return;
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : (typeof _ambBpm === 'function' ? _ambBpm() : 120);
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const now = playing ? (((typeof _shapeAudibleNow === 'function') ? _shapeAudibleNow()
         : ((typeof Tone !== 'undefined' && Tone.now) ? Tone.now() : 0)) + 0.016) : 0;
       // The gate's AUDIO is anchored on the bar grid, so its playhead must be too
@@ -40187,7 +40331,7 @@
       const L2 = _ambLayerByKey(E2, key); if (!L2) return null;
       let P = 0;
       try { P = _ambLayerPeriodSec(E2, key, L2, cfg); } catch (e) {}
-      if (!(P > 0.05)) P = (60 / (cfg.bpm > 0 ? cfg.bpm : 120)) * 4 * 2;   // fallback: 2 bars
+      if (!(P > 0.05)) P = (60 / (cfg.bpm > 0 ? cfg.bpm : 120)) * _ambBarQ() * 2;   // fallback: 2 bars
       P = Math.min(60, Math.max(0.5, P));
       const notes = [];
       let clock = 0;
@@ -41291,7 +41435,7 @@
     // bar instead of flooding the line. Chords join with '·' (cap 3 + '+').
     function _ambNpGridRow(E, key, nm, now, cfg) {
       const bpm = (cfg && Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const G = Number.isFinite(E._barGridAnchor) ? E._barGridAnchor : ((E._t0 != null) ? E._t0 : 0);
       const barStart = G + Math.floor((now - G) / barSec) * barSec;
       const slotSec = barSec / 16;
@@ -43433,7 +43577,7 @@
           // warm-up's volume-0 JIT notes as success. Sync is cheap on a press.
           try { _E = E; _ambSyncMods(); } catch (e) {}
           const bpm2 = (E.getCfg().bpm > 0) ? E.getCfg().bpm : _ambBpm();
-          const barSec2 = (60 / Math.max(20, bpm2)) * 4;
+          const barSec2 = (60 / Math.max(20, bpm2)) * _ambBarQ();
           const t0 = Tone.now() + 0.09;
           P._tryN = (P._tryN | 0) + 1;
           const tryN = P._tryN;
@@ -43977,7 +44121,7 @@
       const len = prog.chords.length;
       const bpc = Math.max(0.01, cfg.barsPerChord || 1);
       const seed = (cfg.seed | 0) || 1;
-      const wl = prog.chords.map(c => (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc);
+      const wl = prog.chords.map((c, i) => _ambChLen(cfg, prog.chords, i, bpc));
       const lens = _ambProgSaltAnyLen(cfg) ? _ambProgSaltLensParted(wl, cyc, seed, cfg) : wl;
       const perm = _ambProgOrderPerm(cfg, len, cyc);
       const saveHint = _ambProgPosHint, saveOv = _ambProgStepOverride, saveE = _E;
@@ -44150,10 +44294,19 @@
       // same at 0 and at full is a readout that does not read" rule, unapplied.
       const _rubOn = ((prog && prog.rubato && prog.rubato.amount | 0) || 0) > 0;
       const _ordOn = !!(prog && ((prog.order && prog.order.mode) || (prog.arrOrder && prog.arrOrder.mode)));
-      const _ordWhat = (prog && prog.order && prog.order.mode === 'reverse') ? 'reversed'
-        : (prog && prog.arrOrder && prog.arrOrder.mode === 'reverse') ? 'parts reversed'
-        : (prog && prog.order && prog.order.mode) ? 'random'
-        : (prog && prog.arrOrder && prog.arrOrder.mode) ? 'parts' : '';
+      // SAY WHAT IT DOES, AND WHEN (2026-10-09, user: "not clear what Variation setting is
+      // causing this layer to not play on first pass"). "parts" alone hid that the PART
+      // order was being shuffled — on round 1 of 2 here, so the round opened on Part 2.
+      const _whenTxt = (o, unit) => {
+        const w = o && typeof o.when === 'string' ? o.when.replace(/[^01]/g, '') : '';
+        if (!w || w.indexOf('0') < 0) return '';
+        const on = []; for (let i = 0; i < w.length; i++) if (w[i] === '1') on.push(i + 1);
+        return ' \u00b7 ' + unit + (on.length > 1 ? 's ' : ' ') + on.join(', ') + ' of ' + w.length;
+      };
+      const _ordWhat = (prog && prog.order && prog.order.mode === 'reverse') ? 'chords reversed' + _whenTxt(prog.order, 'pass')
+        : (prog && prog.arrOrder && prog.arrOrder.mode === 'reverse') ? 'parts reversed' + _whenTxt(prog.arrOrder, 'round')
+        : (prog && prog.order && prog.order.mode) ? 'chords shuffled' + _whenTxt(prog.order, 'pass')
+        : (prog && prog.arrOrder && prog.arrOrder.mode) ? 'parts shuffled' + _whenTxt(prog.arrOrder, 'round') : '';
       return '' +
         // \u273a NOVELTY LEADS THE BAR. Every other door here is one axis; this is the
         // one that sets them all, so it is what you reach for before you know which
@@ -44526,13 +44679,19 @@
       // OPEN part has no chords, so it carries one full-width ⏸ Length instead.
       // Everything else a part can do is in ⋯; non-default state (an own key,
       // plays ×N, a hang) still shows on the card so it is never hidden.
-      const _povKeyMeta = (r) => {
+      // a part's OWN time signature, shown only when it has one (a non-default, like an own key)
+      const _povMeterMeta = (r) => {
+        const m = (r.pi >= 0 && typeof _ambPartMeter === 'function') ? _ambPartMeter(cfg, r.pi) : null;
+        return m ? ' · <span class="pov2-meterown" title="This part has its own time signature — ⋯ ▸ 𝄴 Time changes or clears it">𝄴 ' + m.num + '/' + m.den + '</span>' : '';
+      };
+      const _povKeyMeta0 = (r) => {
         if (r.pi < 0) return esc(cfg.keyOn ? _ambKeyLabel(kRoot, kScale) : 'Chromatic');
         if (r.key) return '<span role="button" tabindex="0" class="pov2-keyown" data-pov="partkey:' + r.pi + '" title="This part plays in its own key — the area key is unchanged. Click to change or clear it.">' +
           esc(_ambKeyLabel(_ambPartKeyShifted(r.key, vShift).root, r.key.scale)) + '</span>';
         return '<span role="button" tabindex="0" class="pov2-keyarea" data-pov="partkey:' + r.pi + '" title="Follows the area key — click to give this part a key of its own">' +
           esc(cfg.keyOn ? _ambKeyLabel(kRoot, kScale) : 'Chromatic') + '</span>';
       };
+      const _povKeyMeta = (r) => _povKeyMeta0(r) + _povMeterMeta(r);
       const _povCadOf = (pi) => { try { return _ambCadence(cfg, pi < 0 ? 0 : pi) || []; } catch (e) { return []; } };
       const _povDots = (card) => _povMenuHtml(card);
       _povCards.forEach(card => {
@@ -45040,6 +45199,39 @@
       // ↻ LOOP FROM THE CARD. The strip's own ↻ Loop button is hidden while ▤ Parts is
       // open, and a control that vanishes cannot be found — so the part's ⋯ menu carries
       // it, against the same transient engine field the button writes.
+      // 𝄴 A PART'S TIME SIGNATURE. `0:0` clears it (the song's meter); `ask`
+      // takes any n/d. The part's chords keep their bar counts — a 1-bar chord
+      // is one bar of the PART's meter — so the clock re-times them, and the
+      // memos key on the meter (`_ambMeterSig`).
+      if (op === 'partmeter') {
+        const pi = a[1] | 0;
+        const apply = (m) => {
+          const cfgA = E.getCfg(), ps = cfgA.prog.parts;   // re-resolved: an async prompt outlives any earlier read
+          if (!ps || !ps[pi]) return;
+          const q0 = _ambPartBarQ(cfgA, pi);
+          if (m) ps[pi].meter = m; else delete ps[pi].meter;
+          // this part's drawn notes keep their beats (see `remeterLayers`)
+          try { if (window._v2 && window._v2.remeterLayers) window._v2.remeterLayers(cfgA, q0, _ambPartBarQ(cfgA, pi), pi); } catch (e) {}
+          persist(); refresh();
+          try { if (E === _masterEng && _masterEng.inited) _ambRebuildMaster(); } catch (e) {}
+          try { showToast('𝄴 ' + _ambPartLabel(E.getCfg(), pi) + ' — ' + (m ? m.num + '/' + m.den + ' · ' + meterInfo(m.num, m.den).hint : 'follows the song’s time signature'), { ms: 4500 }); } catch (e) {}
+        };
+        if (a[2] === 'ask') {
+          if (typeof uiPrompt !== 'function') return;
+          const cur = prog.parts && prog.parts[pi] && prog.parts[pi].meter;
+          uiPrompt('Time signature for this part — beats / beat note (e.g. 7/8, 5/4, 11/16)', cur ? cur.num + '/' + cur.den : '').then((v) => {
+            if (v == null) return;
+            const mm = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(String(v));
+            const m = mm ? _ambMeterCoerce({ num: +mm[1], den: +mm[2] }) : null;
+            if (!m) { try { showToast('Use n/d — n from 1 to 15, d one of 2, 4, 8, 16.', { ms: 4000 }); } catch (e) {} return; }
+            apply(m);
+          });
+          return;
+        }
+        const n2 = a[2] | 0, d2 = a[3] | 0;
+        apply(n2 > 0 ? _ambMeterCoerce({ num: n2, den: d2 }) : null);
+        return;
+      }
       if (op === 'partloop') {
         const pi = a[1] | 0;
         const on = Number.isFinite(E._partLoop) && (E._partLoop | 0) === pi;
@@ -45131,6 +45323,22 @@
           // second copy here is how two surfaces drift.
         }
         items.push({ label: '♪ Key…  ' + keyTxt, fn: () => go('partkey:' + pi) });
+        // 𝄴 TIME SIGNATURE — this part's own meter, or the song's. A submenu,
+        // like Plays, so the list says what the value IS before anything opens.
+        { const gm = (typeof getMeter === 'function') ? getMeter() : { num: 4, den: 4 };
+          const own = P.meter && P.meter.num > 0 ? P.meter : null;
+          const sig = (m) => m.num + '/' + m.den;
+          const feel = (m) => { try { return meterInfo(m.num, m.den).feel.toLowerCase(); } catch (e) { return ''; } };
+          items.push({ label: '𝄴 Time — ' + (own ? sig(own) : 'song (' + sig(gm) + ')') + ' ▸', fn: () => setTimeout(() => {
+            const sub = [{ label: 'Time signature for ' + nm, disabled: true }];
+            sub.push({ label: '  ' + (!own ? '✓ ' : '') + 'Same as the song (' + sig(gm) + ')', fn: () => go('partmeter:' + pi + ':0:0') });
+            [[2, 4], [3, 4], [4, 4], [5, 4], [6, 8], [7, 8], [9, 8], [12, 8]].forEach(([n2, d2]) => {
+              const on = own && own.num === n2 && own.den === d2;
+              sub.push({ label: '  ' + (on ? '✓ ' : '') + n2 + '/' + d2 + ' — ' + feel({ num: n2, den: d2 }), fn: () => go('partmeter:' + pi + ':' + n2 + ':' + d2) });
+            });
+            sub.push({ label: '  Other… (any n/2, n/4, n/8, n/16)', fn: () => go('partmeter:' + pi + ':ask:0') });
+            showCtxMenu(r0.left, r0.bottom, sub);
+          }, 0) }); }
         items.push({ label: '⌛ Hangs…  ' + hangTxt, fn: () => go('hang:' + pi) });
         items.push({ label: (Number.isFinite(E._partLoop) && (E._partLoop | 0) === pi)
           ? '↻ Stop looping' : '↻ Loop this part', fn: () => go('partloop:' + pi) });
@@ -46020,14 +46228,14 @@
       const p = cfg && cfg.prog;
       if (!p || !p.on || !Array.isArray(p.chords) || !p.chords.length) return null;
       const bpm = (cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       let step0; try { step0 = _ambProgStepAt(E, atSec) | 0; } catch (e) { return null; }
       // BISECT ON THE INSTANCE, NOT THE STEP. `step` says which written chord and
       // repeats within one pass whenever a chain revisits a part (V C V), so an
       // equality search on it joins two disjoint stretches of time into one span.
       // The instance ordinal only ever increases — see _ambProgInstanceAt.
       let inst0; try { inst0 = _ambProgInstanceAt(E, atSec) | 0; } catch (e) { return null; }
-      const sig = step0 + '#' + inst0 + '|' + (E._barGridAnchor || 0) + '|' + (E._progAnchor || 0) + '|' + bpm
+      const sig = step0 + '#' + inst0 + '|' + (E._barGridAnchor || 0) + '|' + (E._progAnchor || 0) + '|' + bpm + '|' + _ambMeterSig(cfg)
         + '|' + p.chords.map(c => (c && c.bars) || 0).join(',');
       if (_ambSpanMemo && _ambSpanMemo.sig === sig
           && atSec >= _ambSpanMemo.start && atSec < _ambSpanMemo.end) return _ambSpanMemo;
@@ -46069,13 +46277,13 @@
       const p = cfg && cfg.prog;
       if (!p || !p.on || !Array.isArray(p.chords) || !p.chords.length) return 0;
       const bpm = (cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       let step0;
       // …asked PAST the boundary (see `_AMB_CHG_EPS`): an onset exactly on a
       // change must resolve to the change it starts, not the one before it.
       try { step0 = _ambProgStepAt(E, atSec + _AMB_CHG_EPS) | 0; } catch (e) { return 0; }
       // One-entry memo: consecutive notes in a chord ask the same question.
-      const sig = step0 + '|' + (E._barGridAnchor || 0) + '|' + (E._progAnchor || 0) + '|' + bpm;
+      const sig = step0 + '|' + (E._barGridAnchor || 0) + '|' + (E._progAnchor || 0) + '|' + bpm + '|' + _ambMeterSig(cfg);
       if (_ambChokeMemo && _ambChokeMemo.sig === sig && _ambChokeMemo.end > atSec) return _ambChokeMemo.end;
       // Bracket: the longest a single chord can be here. Chord lengths are capped
       // at 4 bars (the cadence ceiling), and a part repeat cannot extend ONE
@@ -46181,7 +46389,7 @@
         // cutting those at every change made slivers (v2 marks them).
         if (params && params._chokeSkip) return durMs;
         const bpm = (cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-        const barSec = (60 / Math.max(20, bpm)) * 4;
+        const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
         // THE NOTE, NOT ITS RELEASE. The tail used to be `dur + release`, so a
         // line whose notes are shorter than the chord was choked anyway — the
         // release is a DECAY, and one that fades over the change is what legato
@@ -48074,7 +48282,11 @@
       // Stopped (`pi` − 1) hands the cards back to the edited part.
       try {
         if (window._v2 && window._v2.paintPart) {
-          window._v2.paintPart(E, (pi >= 0) ? pi : _ambCurPartEdit(E));
+          // stopped: the part the BAR shows (it keeps the last one heard in 👁 View), so the
+          // cards and the bar never disagree (user, 2026-10-09: "part status still out of sync")
+          let back = _ambCurPartEdit(E);
+          try { const sel0 = el.querySelector('select.ambient-curpart-sel'); if (sel0 && sel0.value !== '' && Number.isFinite(+sel0.value)) back = +sel0.value | 0; } catch (e) {}
+          window._v2.paintPart(E, (pi >= 0) ? pi : back);
         }
       } catch (e) {}
       // 👁 VIEW: THE DROPDOWN IS A READOUT and follows what plays, so the strip
@@ -50003,15 +50215,16 @@
     // and every readout, so they cannot disagree about the length of the piece.
     function _ambChainSlotBars(cfg, sl) {
       // A HANG carries its own length and holds the chord named by `idx`.
-      if (sl && sl.hang) return Math.max(_AMB_HANG_MIN, Math.min(_AMB_HANG_MAX, sl.hbars || 0.5));
-      if (sl && sl.hold) return Math.max(0.01, sl.bars || 1);
+      // Every length here is in the PART'S bars; × its meter scale = clock bars.
+      if (sl && sl.hang) return Math.max(_AMB_HANG_MIN, Math.min(_AMB_HANG_MAX, sl.hbars || 0.5)) * _ambChordScale(cfg, sl.idx);
+      if (sl && sl.hold) return Math.max(0.01, sl.bars || 1) * (Number.isFinite(sl.pi) ? _ambPartMeterScale(cfg, sl.pi) : 1);
       // A grid slot may carry its own length — per-iteration cadence, or the
       // written cadence used as a template. A DISTINCT field from `bars`, which
       // already means something else on a HOLD slot.
-      if (sl && Number.isFinite(sl.gbars) && sl.gbars > 0) return sl.gbars;
+      if (sl && Number.isFinite(sl.gbars) && sl.gbars > 0) return sl.gbars * _ambChordScale(cfg, sl.idx);
       const bpc = Math.max(0.01, (cfg && cfg.barsPerChord) || 1);
       const c = cfg && cfg.prog && cfg.prog.chords ? cfg.prog.chords[sl.idx] : null;
-      return (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc;
+      return ((c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc) * _ambChordScale(cfg, sl.idx);
     }
     // INSERT HANG SLOTS AT PART-VISIT BOUNDARIES. One post-pass over whatever
     // _ambArchChainSlots produced, so the grid branch and the chain branch both
@@ -50133,7 +50346,7 @@
         if (!parts || !parts.some(p => p && (p.head || p.tail))) return out;
         const slots = _ambArchChainSlots(cfg); if (!slots || !slots.length) return out;
         const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-        const barSec = (60 / Math.max(20, bpm)) * 4;
+        const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
         const anchor = Number.isFinite(E._progAnchor) ? E._progAnchor
           : (Number.isFinite(E._playStartAt) ? E._playStartAt : 0);
         const lens = slots.map(sl => _ambChainSlotBars(cfg, sl));
@@ -50168,7 +50381,7 @@
     function _ambHangNotes(E, cfg, win, key, L) {
       L = _ambV2FlatView(L);
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const dur = Math.max(0.05, (win.bars || 0.5) * barSec);
       // A STORED (edited) phrase outranks generation entirely — it is the same
       // data the editor writes, resolved here so view, audition and emit share
@@ -50333,7 +50546,7 @@
       // whenever it exists, which is every normal playback case.
       const dest = _ambLayerDest(key);
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const dur = Math.max(0.05, win.t1 - win.t0);
       const phrase = _ambHangNotes(E, cfg, win, key, L);
       let fired = 0;
@@ -50637,8 +50850,7 @@
       const bpc = Math.max(0.01, cfg.barsPerChord || 1);
       const runs = []; let at = 0;
       sl.forEach(x => {
-        const c = cfg.prog.chords[x.idx];
-        const len = (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc;
+        const len = _ambChLen(cfg, cfg.prog.chords, x.idx, bpc);   // clock bars (part meter included)
         let r = runs[runs.length - 1];
         if (!r || r.part !== x.part) {
           r = { part: x.part, name: x.pName, plays: x.plays || 1, from: at, bars: 0, passes: 0, chords: [] };
@@ -50700,7 +50912,7 @@
       const layers = _ambMixerLayers(cfg);
       if (!layers.length) { body.innerHTML = '<span class="ambient-hint">No layers yet.</span>'; return; }
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const esc = (s) => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
       // View width: whole progression cycles (see _ambSchedViewBars) so the
       // playhead's wrap point is also a harmony wrap point — no truncated chord
@@ -50721,8 +50933,7 @@
         const bpc = Math.max(0.01, cfg.barsPerChord || 1);
         const out = []; let at = 0;
         sl.forEach(x => {
-          const c = cfg.prog.chords[x.idx];
-          const len = (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc;
+          const len = _ambChLen(cfg, cfg.prog.chords, x.idx, bpc);   // clock bars (a part's own meter scales them)
           const last = out[out.length - 1];
           if (last && last.part === x.part && last.rep === x.rep) last.len += len;
           else out.push({ part: x.part, rep: x.rep, plays: x.plays, name: x.pName, from: at, len: len });
@@ -50852,7 +51063,7 @@
       html += '<div class="ambient-sched-advhead">';
       if (pg && pg.on && Array.isArray(pg.chords) && pg.chords.length) {
         const bpc = Math.max(0.01, cfg.barsPerChord || 1);
-        const lens = pg.chords.map(c => (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc);
+        const lens = pg.chords.map((c, i) => _ambChLen(cfg, pg.chords, i, bpc));   // clock bars
         // SECTION-BOUND PARTS: when any section names a part, the chord walk is no
         // longer one global cycle — each section plays its own part, looping from
         // that part's top. The lane has to draw the SAME walk the engine plays
@@ -51509,10 +51720,10 @@
       parts.forEach((pt, pi) => {
         const plays = Math.max(1, (pt.plays | 0) || 1);
         let bars;
-        if (pt.open) bars = Math.max(0.25, pt.bars || 4);
+        if (pt.open) bars = Math.max(0.25, pt.bars || 4) * _ambPartMeterScale(cfg, pi);
         else {
           const len = Math.max(1, pt.len | 0); bars = 0;
-          for (let k = 0; k < len; k++) { const c = chords[from + k]; bars += (c && Number.isFinite(c.bars) && c.bars > 0) ? c.bars : bpc; }
+          for (let k = 0; k < len; k++) bars += _ambChLen(cfg, chords, from + k, bpc);
           from += len;
         }
         for (let r = 0; r < plays; r++) {
@@ -51547,7 +51758,7 @@
         return;
       }
       const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-      const barSec = (60 / Math.max(20, bpm)) * 4;
+      const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const bars = (now - G) / barSec; if (bars < 0) return;
       const V = (Number.isFinite(box._schedView) && box._schedView > 0) ? box._schedView : _AMB_SCHED_BARS;   // one ROW = the view (whole prog cycles)
       // FOLLOW THE PLAYHEAD. The strip shows one part pass at a time, so without
@@ -51734,7 +51945,7 @@
       } else {   // rhythm
         if (!t.times.length) {
           t.t0 = now;
-          const cfg = E.getCfg(); const bpm = (cfg && cfg.bpm > 0) ? cfg.bpm : _ambBpm(); const barSec = (60 / Math.max(20, bpm)) * 4;
+          const cfg = E.getCfg(); const bpm = (cfg && cfg.bpm > 0) ? cfg.bpm : _ambBpm(); const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
           const bars = Math.max(1, Math.min(8, t.bars | 0) || 2);
           if (t.timer) clearTimeout(t.timer);
           t.timer = setTimeout(() => _ambTapFinalize(E), Math.round(bars * barSec * 1000) + 60);
@@ -51748,7 +51959,7 @@
       const cfg = E.getCfg(); if (!cfg) { t.times = []; return; }
       const taps = t.times.slice(); t.times = []; if (t.timer) { clearTimeout(t.timer); t.timer = null; }
       if (!taps.length) { try { _ambRenderGroove(E); } catch (e) {} return; }
-      const bpm = (cfg.bpm > 0) ? cfg.bpm : _ambBpm(); const barSec = (60 / Math.max(20, bpm)) * 4;
+      const bpm = (cfg.bpm > 0) ? cfg.bpm : _ambBpm(); const barSec = (60 / Math.max(20, bpm)) * _ambBarQ();
       const bars = Math.max(1, Math.min(8, t.bars | 0) || 2), steps = Math.max(2, Math.min(32, t.steps | 0) || 16);
       const total = bars * steps, slotSec = barSec / steps;
       const row = new Array(total).fill(0);
@@ -54817,7 +55028,7 @@
     function _ambLayerLoopSec(L, type) {
       type = _ambEffType(L, type || (L && L.type));   // gen → its role
       const bpm = (typeof Tone !== 'undefined' && Tone.Transport && Tone.Transport.bpm) ? (Tone.Transport.bpm.value || 120) : 120;
-      const barSec = (60 / bpm) * 4;
+      const barSec = (60 / bpm) * _ambBarQ();
       if (L && Number.isFinite(L.bars) && L.bars > 0) return Math.max(0.5, L.bars * barSec);
       if (type === 'seq') {
         const u = (L && Array.isArray(L.units) && L.units[0]) ? L.units[0] : null;
@@ -56148,7 +56359,7 @@
         let period, holdMs = 0;
         if (r.syncBars && Number.isFinite(r.periodBars) && r.periodBars > 0) {
           const _bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-          const barMs = (60 / Math.max(20, _bpm)) * 4 * 1000;
+          const barMs = (60 / Math.max(20, _bpm)) * _ambBarQ() * 1000;
           period = Math.max(50, r.periodBars * barMs);   // bars → ms
           holdMs = Math.max(0, (Number.isFinite(r.holdBars) ? r.holdBars : 0) * barMs);
         } else { period = Math.max(50, r.periodMs | 0); holdMs = Math.max(0, r.holdMs | 0); }
@@ -56622,7 +56833,7 @@
     // A unit's length in BARS at its own saved bpm (4/4 bar).
     function _ambUnitBars(u) {
       const bpm = Math.max(20, ((u && u.bpm) | 0) || 120);
-      return _unitTotalMs(u) / ((60 / bpm) * 4 * 1000);
+      return _unitTotalMs(u) / ((60 / bpm) * _ambBarQ() * 1000);
     }
     // "4 bars · 8.0s" — the loop size a unit produces.
     function _ambUnitSizeLabel(u) {
@@ -56726,7 +56937,7 @@
         const bars = _ambProgChainBars(cfg);
         if (bars > 0) {
           const bpm = (Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm();
-          const secs = bars * (60 / Math.max(20, bpm)) * 4;
+          const secs = bars * (60 / Math.max(20, bpm)) * _ambBarQ();
           const nCh = (_ambProgChainSlots(cfg) || []).length;
           const mm = Math.floor(secs / 60), ss = Math.round(secs - mm * 60);
           // A MIXED number, not _ambFmtBpc's improper fraction: a 4¼-bar pass read

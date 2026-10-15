@@ -1026,6 +1026,8 @@
           sequence: sequence.map(cloneStep),
           pendingChord: pendingChord.map(p => ({ ...p, params: p.params ? { ...p.params } : undefined })),
           bpm: parseInt(tempoInput?.value, 10) || 120,
+          // Time signature — ABSENT at 4/4 so older snapshots stay byte-identical.
+          ...((typeof getMeter === 'function' && !meterIsDefault(getMeter())) ? { meter: getMeter() } : {}),
           noteLength,
           stepSubdivision,
           // Groove (swing / humanize) — project-wide rhythmic feel.

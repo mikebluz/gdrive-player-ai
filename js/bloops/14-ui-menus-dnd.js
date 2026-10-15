@@ -542,6 +542,8 @@
       const bpm = Number.isFinite(w.bpm) ? w.bpm : 120;
       if (typeof tempoInput  !== 'undefined' && tempoInput)  tempoInput.value  = String(bpm);
       if (typeof tempoSlider !== 'undefined' && tempoSlider) tempoSlider.value = String(bpm);
+      // Meter: absent = 4/4 (never stored at the default). Quiet — this IS the restore.
+      try { if (typeof setMeter === 'function') { const m = (w.meter && typeof w.meter === 'object') ? w.meter : null; setMeter(m ? m.num : 4, m ? m.den : 4, { quiet: true }); } } catch (e) {}
       refreshWrapVisuals();
       clearWrapPendingHighlights();
       const loopBtn = document.getElementById('loop-btn');

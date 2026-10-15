@@ -2384,192 +2384,59 @@ const ok = (name, cond, detail) => {
   // written part in place — so a take's rules are LIVE, and greying now means
   // what it always claimed to: this part has no generated provenance, so these
   // rules would only apply to a future generate. Both halves are asserted here.
+  // RESTATED 2026-10-15 — ✦ GENERATE IS GENERATE V2 (2026-10-01), and its
+  // contract for a written-down part is the OPPOSITE of the classic panel's: a
+  // frozen take's controls are PUT AWAY (they would edit rules nothing plays)
+  // and the sheet says so, with ⚡ Back to the live rules as the one press out.
+  // What survives from the old claims: Generate OPENS on any part (the doors out
+  // are inside it), a live part's rules are all open, and no BUTTON on the card
+  // greys (greying is for parameter rows only).
   const greyRun = await page.evaluate(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms <= 350 ? Math.round(ms * (window.__WS || 1)) : ms));
     const E = _masterEng, L = () => window.__Lv2(E);
     const svPart = JSON.stringify(L().part);
-    L().part.kind = 'live'; L().part.rhythm = { kind: 'euclid', pulses: 5, steps: 16, rotate: 0 }; E.getCfg();
-    window._v2.capture(E, L()); E.getCfg();
-    // …AND THE GRID ROW IS THE `drawn` ONE NOW (2026-09-15). ✦ Method's cell
-    // grid used to render a euclid PREVIEW and is gone with the duplication;
-    // what survives is gated `rhythm:drawn`, where the cells are the only
-    // Roll-form editor of a grid the emitter plays. Captured FIRST (a drawn
-    // part with no cells emits nothing, so a capture from it would bank an
-    // empty take and `made` would never say 'take'), then handed the cells the
-    // rules just drew — same pattern, now owned by the grid.
-    L().part.rhythm.cells = window._v2.euclidCells(5, 16, 0);
-    L().part.rhythm.kind = 'drawn'; E.getCfg();
-    window._v2.render(E); await wait(250);
-    const card = document.querySelector('.v2-layer'); card.classList.remove('collapsed');
-    // THE RHYTHM ROWS LIVE BEHIND ✦ MAKE now (2026-09-13) — the Content group's
-    // families became section buttons, so the body holds the drawing and these
-    // rows are in a popover.
-    const openSec = async (nm) => { const cb = document.querySelector('.v2-secpop-close'); if (cb) cb.click(); await wait(120); const b0 = document.querySelector('.v2-gototab[data-goto="' + nm + '"]'); if (b0) b0.click(); await wait(250); };
-    await openSec('Generate');
-    const pop = document.querySelector('.v2-secpop');
-    const open = async (nm) => { const t = [...pop.querySelectorAll('.v2-pop-tabs [data-tab]')]
-      .find(x => x.getAttribute('data-tab') === nm); if (t) { t.click(); await wait(200); } return !!t; };
-    // RESTATED 2026-09-15 — ✦ METHOD ALWAYS OPENS. The rhythm tabs used to
-    // refuse on a part with no generated provenance, and that refusal died with
-    // the merge: Method now holds ⚙ Generate · ✨ Auto · ⌫ Clear, the doors that
-    // UNDO the state being refused, so a tab that would not open would be
-    // locking the way out behind the lock (this file's own "names a rule as the
-    // reason, and the rule is unreachable" trap). The grey moved down a rung,
-    // where it always belonged: the rhythm ROWS grey, and the `kind:recorded`
-    // explainer row above them says why. Both halves, both directions, below.
-    const o = { patternTab: !!pop.querySelector('.v2-pop-tabs [data-tab="Pattern"]'),
-                rhythmTab: !!pop.querySelector('.v2-pop-tabs [data-tab="Rhythm"]') };
-    // ── A WRITTEN TAKE: the rules that made it are EDITABLE (they decide the
-    // next roll), so nothing here is inert.
-    //
-    // RESTATED 2026-09-15 — WHERE THE RULES ARE. ✦ Method's knobs were a strict
-    // SUBSET of the ⚙ Generated panel's, writing the same fields under four
-    // different words, and they are gone: the panel is the one home. The claim
-    // is unchanged and the path is longer, so the probe walks it — Method, then
-    // the ⚙ door that tab holds, then the knob in the panel it opens.
-    const openTab = async (nm) => { const t = [...document.querySelectorAll('.v2-secpop .v2-pop-tabs [data-tab]')]
-      .find((x) => x.getAttribute('data-tab') === nm); if (t) { t.click(); await wait(200); } return !!t; };
-    const openGen = async () => {
-      await openTab('Method');
-      window._v2.openGen(_masterEng, (_masterEng.getCfg().layers || [])[0]);
-      await wait(300);
-      return !!document.querySelector('.v2-layer.v2-genopen');
+    const card = () => document.querySelector('.v2-layer');
+    const show = async () => { window._v2.render(E); await wait(250); card().classList.remove('collapsed'); };
+    const openG2 = async () => {
+      const cb = document.querySelector('.v2-secpop-close'); if (cb) cb.click(); await wait(120);
+      const b0 = document.querySelector('.v2-gototab[data-goto="Generate"]'); if (b0) b0.click(); await wait(300);
+      return !!document.querySelector('.g2');
     };
-    const closeGen = async () => { const gc = document.querySelector('.v2-layer .v2-genwrap .v2-gendone');
-      if (gc) gc.click(); await wait(220); };
-    const pulsesRow = () => { const el = document.querySelector('.v2-layer .v2-genrows [data-f="part.rhythm.pulses"]');
-      return el ? el.closest('.ambient-ctrl') : null; };
-    // THE GRID ROW IS "Drawn steps" — `.v2-cellrow:not(.v2-lanerow)`, the one
-    // the Drums lanes row shares a class with (the documented duplicate-class
-    // trap: a bare `.v2-cellrow` answers for whichever comes first). It is one
-    // of the two HAND-EDIT surfaces the Method tab still owns: the ⚙ panel
-    // generates, and a grid you edit by finger has nowhere else to live.
-    const gridRow = () => document.querySelector('.v2-secpop .v2-cellrow:not(.v2-lanerow)');
+    const tabsOff = () => [...document.querySelectorAll('.g2 .g2-tabs .g2-tab')]
+      .filter((t) => t.disabled).map((t) => t.getAttribute('data-k'));
+    const cancel = async () => { const c = document.querySelector('.g2 [data-a="cancel"]'); if (c) c.click(); await wait(250); };
+    const o = {};
+    // a LIVE part: every rule tab open
+    L().part.kind = 'live'; L().part.rhythm = { kind: 'euclid', pulses: 5, steps: 16, rotate: 0 }; E.getCfg();
+    await show();
+    o.liveOpens = await openG2();
+    o.liveTabsOff = tabsOff().join(',');
+    o.liveClear = o.liveOpens && tabsOff().length === 0;
+    await cancel();
+    // …WRITTEN DOWN as a take: Generate says it is frozen and offers the way back
+    window._v2.capture(E, L()); E.getCfg();
     o.madeIsTake = L().part.made === 'take';
-    // …measured ON SCREEN, in the panel the press opened — a class read off a
-    // row nobody can see would pass with the door nailed shut.
-    o.takeGenOpens = await openGen();
-    o.takeRulesLive = !!pulsesRow() && pulsesRow().style.display !== 'none' &&
-      !pulsesRow().classList.contains('v2-rowna') &&
-      pulsesRow().getBoundingClientRect().height > 10;
-    await closeGen();
-    o.takeGridLive = !!gridRow() && !gridRow().classList.contains('v2-rowna');
-    // …AND THE DOOR OPENS. The rows and the tab holding them are ONE claim:
-    // fixing only the rows left every parameter editable behind a tab that
-    // refused to open, which is worse than either state on its own.
-    const tabOff = (nm) => { const t = [...document.querySelectorAll('.v2-secpop .v2-pop-tabs [data-tab]')]
-        .find((x) => x.getAttribute('data-tab') === nm);
-      if (!t) return 'missing';
-      const cs = getComputedStyle(t);
-      return (t.classList.contains('v2-tabna') || cs.pointerEvents === 'none') ? 'off' : 'on'; };
-    // ✦ METHOD is the tab this claim is about now — Rhythm's rows merged into
-    // it (2026-09-15) and Feel left Make for Shape before that, so it is the
-    // one door to every rhythm rule. It must be OPEN on a written take…
-    o.takeTabs = ['Method'].map(tabOff).join(',');
-    o.takeTabsOpen = o.takeTabs === 'on';
-    // GREY IS FOR PARAMETER ROWS ONLY — a gated BUTTON still hides: 🎲 New
-    // take is the LIVE re-roll and "Replace with a new take" its recorded
-    // twin; greying leaked both dice onto one recorded take bar (reported).
-    o.noGreyButtons = ![...card.querySelectorAll('button')].some(x => x.classList.contains('v2-rowna'));
-    // ── …AND A PART WITH NO GENERATED PROVENANCE STILL GREYS. Same notes, same
-    // rules; only `made` differs, which is the whole claim.
-    delete L().part.made; E.getCfg();
-    window._v2.render(E); await wait(250);
-    document.querySelector('.v2-layer').classList.remove('collapsed');
-    await openSec('Generate');
-    o.handGridNa = !!gridRow() && gridRow().classList.contains('v2-rowna') &&
-      gridRow().style.display !== 'none';
-    o.handGenOpens = await openGen();
-    o.handPulsesNa = !!pulsesRow() && pulsesRow().style.display !== 'none' &&
-      pulsesRow().classList.contains('v2-rowna') &&
-      pulsesRow().getBoundingClientRect().height > 10;
-    // an ALTERNATIVE gate still HIDES rather than greying, in the same panel:
-    // `n` is `rhythm:pulse` and this part is drawn. Read while the panel is
-    // open, so "hidden" means hidden from a user rather than from the DOM.
-    const onsets = [...document.querySelectorAll('.v2-layer .v2-genrows [data-f="part.rhythm.n"]')]
-      .map((x) => x.closest('.ambient-ctrl'))[0];
-    o.altStillHidden = !!onsets && onsets.style.display === 'none';
-    await closeGen();
-    // …AND OPEN ON A PART WITH NO PROVENANCE TOO — the fork this restates.
-    // The old contract dimmed the tab and refused the press; Method holds
-    // ⚙ Generate · ✨ Auto · ⌫ Clear, so refusing it would put the way out of
-    // the refused state behind the refusal. The grey is stated one rung down
-    // instead: the ROWS are inert and the explainer row says why, which is a
-    // claim about the thing that is actually dead rather than about its door.
-    o.handTabs = ['Method'].map(tabOff).join(',');
-    o.handTabsOpen = o.handTabs === 'on';
-    // …and the door still WORKS: pressing it navigates rather than refusing.
-    const mt = [...document.querySelectorAll('.v2-secpop .v2-pop-tabs [data-tab]')]
-      .find((x) => x.getAttribute('data-tab') === 'Method');
-    if (mt) mt.click();
-    await wait(200);
-    o.handMethodOpens = !!mt && mt.classList.contains('on');
-    // …and the generator doors behind it are LIVE, not greyed — they are what
-    // hands this part back to the rules.
-    const genDoor = document.querySelector('.v2-secpop .v2-genbtn') ||
-      document.querySelector('.v2-layer .v2-genbtn');
-    o.genDoorLive = !!genDoor && !genDoor.classList.contains('v2-rowna') &&
-      getComputedStyle(genDoor).pointerEvents !== 'none';
-    // VISIBLE, INERT, and readable — on a tab that opens
-    await wait(150);
-    await openSec('Shape');
-    const sp = document.querySelector('.v2-secpop');
-    // the row of the ACTIVE tab — every other tab's rows are `v2-rowoff` and
-    // measure 0, so an unscoped find picks one that is merely not showing
-    const st2 = [...sp.querySelectorAll('.ambient-ctrl.v2-rowna')]
-      .find(r => !r.classList.contains('v2-rowoff') && r.getBoundingClientRect().height > 10);
-    o.greyVisible = !!st2 && getComputedStyle(st2).pointerEvents === 'none' &&
-      parseFloat(getComputedStyle(st2.querySelector('label') || st2).opacity) < 0.6;
-    await wait(150);
-    await openSec('Generate');
-    // back to Generated: the grey lifts
-    L().part.kind = 'live'; E.getCfg();
-    window._v2.render(E); await wait(250);
-    document.querySelector('.v2-layer').classList.remove('collapsed');
-    await openSec('Generate');
-    const p2 = [...document.querySelectorAll('[data-f="part.rhythm.pulses"]')].map(x => x.closest('.ambient-ctrl'))[0];
-    o.liveClear = p2 && !p2.classList.contains('v2-rowna');
-    // THE WRITTEN EXPLAINER IS GONE (2026-09-15) and is no longer asserted: it
-    // said "these are greyed because the part is written" about knobs that have
-    // left this tab, so with nothing left in it to grey it was answering a
-    // question the tab no longer raises. The greying it explained is still
-    // pinned — one rung down, in the ⚙ panel, above.
-    o.noStaleWhy = ![...document.querySelectorAll('.v2-layer .ambient-ctrl')]
-      .some((r) => /These shape a/.test(r.textContent || ''));
+    await show();
+    o.takeOpens = await openG2();
+    const hint = [...document.querySelectorAll('.g2 .g2-hint')].map((x) => x.textContent).join(' ');
+    o.takeSaysFrozen = /frozen take/i.test(hint);
+    const rel = document.querySelector('.g2 [data-a="release"]');
+    o.takeWayBack = !!rel && !rel.disabled && rel.getBoundingClientRect().height > 20;
+    o.takeTabsOff = tabsOff().join(',');
+    o.takeRulesAway = tabsOff().length > 0;
+    await cancel();
+    // …and the card greys NO button (the rule is for parameter rows only)
+    o.noGreyButtons = ![...card().querySelectorAll('button')].some((x) => x.classList.contains('v2-rowna'));
     try { L().part = JSON.parse(svPart); } catch (e) {}
     delete L().part.mat; delete L().part.mem; E.getCfg();
-    window._v2.render(E); await wait(200);
-    document.querySelector('.v2-layer').classList.remove('collapsed');
+    await show();
     return o;
   });
-  // RESTATED 2026-09-15 — the rules are one door FURTHER now. ✦ Method's knob
-  // rows were a subset of the ⚙ Generated panel's, and the duplicates went; the
-  // tab keeps the DOOR. So the claim is walked rather than read off the tab:
-  // Method opens, ⚙ Generate opens from inside it, and the rule is editable
-  // there. Same contract, and it now pins the PATH as well as the state.
-  ok('a WRITTEN TAKE keeps its rules EDITABLE, behind tabs that OPEN — they decide the next roll',
-    greyRun.madeIsTake && greyRun.takeGenOpens && greyRun.takeRulesLive &&
-    greyRun.takeGridLive && greyRun.takeTabsOpen,
+  ok('a WRITTEN TAKE says so in ✦ Generate — its controls are put away, and the way back to its rules is one press',
+    greyRun.madeIsTake && greyRun.takeOpens && greyRun.takeSaysFrozen && greyRun.takeWayBack && greyRun.takeRulesAway,
     JSON.stringify(greyRun));
-  // RESTATED 2026-09-15 (the old-CONTRACT fork): the refusal this used to pin
-  // was `handTabsOff`, and it cannot be true of ✦ Method — the tab holds the
-  // doors that undo the state it would be refusing. The claim it stood for is
-  // stronger stated where the inertness lives: the rule ROWS grey (in the
-  // ⚙ panel, the one place they exist now), an alternative gate still hides,
-  // and the two hand-edit surfaces the tab keeps grey with them.
-  ok('…and with no generated provenance they GREY instead of hiding — alternatives hide, no BUTTON greys',
-    greyRun.handGridNa && greyRun.handGenOpens && greyRun.handPulsesNa && greyRun.greyVisible &&
-    greyRun.altStillHidden && greyRun.liveClear && greyRun.noGreyButtons,
-    JSON.stringify(greyRun));
-  // RESTATED AGAIN 2026-09-15, NARROWER, with the knobs: the explainer row and
-  // the greyed rule rows it explained have both left this tab, so the clauses
-  // about them are gone rather than reworded — and the stale explainer is
-  // pinned by ABSENCE so it cannot drift back in beside nothing. What is left
-  // is the claim that made the tab openable in the first place: it opens, it is
-  // not dressed as refusable, and the ⚙ door inside it is live.
-  ok('…and ✦ Method still OPENS on an inert part — the doors out are inside it',
-    greyRun.handTabsOpen && greyRun.handMethodOpens && greyRun.genDoorLive &&
-    greyRun.noStaleWhy && !greyRun.rhythmTab && !greyRun.patternTab,
+  ok('…and a LIVE part opens ✦ Generate with every rule tab open, and no BUTTON on the card greys',
+    greyRun.liveOpens && greyRun.liveClear && greyRun.noGreyButtons,
     JSON.stringify(greyRun));
   // TAB FAMILIES — Content's thirteen tabs were an undifferentiated wall; the
   // strip is labelled, tinted family rows now (make · rhythm · time · pitch),

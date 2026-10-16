@@ -822,6 +822,7 @@
   .g2-row.dice input[type=range]{accent-color:#2dd4bf}
   .g2-step{height:22px;border-radius:5px;border:0;padding:0;background:#23233c}
   .g2-step.on{background:#a78bfa}
+  .g2-patthumb{margin:0 0 6px}.g2-barrow{display:grid;gap:4px;margin:0 0 6px}.g2-barrow button{min-height:30px;border-radius:8px;border:1px solid #2d2d4a;background:transparent;color:#a9a6c7;font:600 12px 'Segoe UI',sans-serif}.g2-barrow button.on{background:rgba(167,139,250,.18);color:#e9e3ff}.g2-patthumb .v2-patthumb{pointer-events:none;width:100%}
   .g2-orgen{display:flex;align-items:center;gap:10px;margin:2px 0 12px;color:#a9a6c7;font-size:13px;font-weight:600}
   .g2-orgen::before,.g2-orgen::after{content:'';flex:1 1 0;height:1px;background:#2d2d4a}
   .g2-orgen span{flex:none;white-space:nowrap}
@@ -993,7 +994,17 @@
     });
     if (!ns.length) h += '<div class="g2-hint" style="position:absolute;inset:0;left:' + KEYW + 'px;display:flex;align-items:center;justify-content:center">' + (live ? 'Silent — these rules make no notes.' : 'Empty — pick a style to generate.') + '</div>';
     h += '</div>';
-    if (isPat) h = h.slice(0, hRoll0) + patPrevHTML(L, ns, cyc, live, col);
+    // A PITCHED PATTERN IS DRAWN AS THE PATTERN EDITOR DRAWS IT (2026-10-16, user: "this
+    // pattern grid should be just like the normal layer editor") — its voice lanes with
+    // the notes on the chips, in the voices' colours: the card's own thumbnail, one
+    // picture of a pattern everywhere. A drum kit keeps its lane picture.
+    const kitP = ((L.instrument || {}).voice === 'kit');
+    if (isPat) h = h.slice(0, hRoll0) + ((!kitP && V2.patternThumbHtml)
+      // (the tap-a-bar re-roll the old picture carried rides above it, one tap per bar)
+      ? '<div class="g2-patthumb">' + (live ? '<div class="g2-barrow" style="grid-template-columns:repeat(' + Math.max(1, Math.ceil(bars - 1e-9)) + ',minmax(0,1fr))">'
+          + Array.from({ length: Math.max(1, Math.ceil(bars - 1e-9)) }, (_, b) => '<button type="button" data-a="bar" data-b="' + b + '" aria-label="Re-roll bar ' + (b + 1) + '"' + (G.flash === b ? ' class="on"' : '') + '>🎲 ' + (b + 1) + '</button>').join('')
+          + '</div>' : '') + V2.patternThumbHtml(L) + '</div>'
+      : patPrevHTML(L, ns, cyc, live, col));
     // the mode switch shares the line under the picture — its own row was mostly air
     h += '<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:#a9a6c7;flex-wrap:wrap">'
       + (live && !isPat ? '<span class="g2-seg" role="group" aria-label="Tapping the picture">'

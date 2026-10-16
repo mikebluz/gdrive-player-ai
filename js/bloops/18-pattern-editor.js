@@ -162,6 +162,9 @@
       + '<span class="pe-title"><b>' + esc(L.name || ('Layer ' + L.id)) + '</b><small>▦ Pattern' + (kit ? ' · drums' : (keyName ? ' · Key: ' + esc(keyName) : '')) + '</small></span>'
       // ⏱ TIME — the part's Cycle · Bars · Speed (♯ Tweaks' old Time rows), over this editor
       + '<button type="button" class="pe-ib" data-pe="time" aria-label="Length and speed" title="Length & speed — Cycle, Bars, Speed">⏱</button>'
+      // ♩ THE CLICK — armed here, it sounds in time while the music plays (03-audio-bus-fx)
+      + (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn();
+          return '<button type="button" class="pe-ib pe-click' + (on ? ' on' : '') + '" data-pe="click" aria-pressed="' + on + '" aria-label="Click track" title="Click track — plays in time while the music plays">♩</button>'; })()
       + '<button type="button" class="pe-ib' + (P.hist.u.length ? '' : ' pe-dim') + '" data-pe="undo" aria-label="Undo">↶</button>'
       + '<button type="button" class="pe-ib' + (P.hist.r.length ? '' : ' pe-dim') + '" data-pe="redo" aria-label="Redo">↷</button>'
       + '<button type="button" class="pe-ib pe-play" data-pe="play" aria-label="Preview">▶</button></div>';
@@ -685,6 +688,11 @@
     if (a === 'done') { close(); return; }
     if (a === 'time') { if (V2.openTime) V2.openTime(P.E, L, () => { if (P) paint(); }); return; }
     if (a === 'undo') { histStep(-1); return; }
+    if (a === 'click') {
+      if (typeof setClickArmed === 'function' && typeof isMetronomeOn === 'function') setClickArmed(!isMetronomeOn());
+      P.say = (typeof isMetronomeOn === 'function' && isMetronomeOn()) ? '♩ Click on — it plays in time while the music plays' : '♩ Click off';
+      paint(); return;
+    }
     if (a === 'redo') { histStep(1); return; }
     if (a === 'play') { try { V2.preview(P.E, L); } catch (e) {} return; }
     if (a === 'mode') { P.mode = b.getAttribute('data-k'); P.say = P.mode === 'compose' ? 'Keys write at the teal cursor — tap the grid to move it' : (P.mode === 'edit' ? 'Tap a step to edit it — its note, length and place' : ''); if (P.mode === 'compose') follow(L); paint(); return; }
@@ -840,6 +848,7 @@
   .pe-ib{width:40px;height:38px;border-radius:10px;border:1px solid #2d2d3f;background:#11111f;color:#c9c4ee;font-size:16px;padding:0;flex:none}
   .pe-ib:disabled,.pe-ib.pe-dim{opacity:.35}
   .pe-play{border-color:#2f8f80;background:#0f2a28;color:#cffaf3}
+  .pe-click{font-size:18px}.pe-click.on{border-color:#2f8f80;background:#0f2a28;color:#7ef0dc}
   .pe-tools{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px}
   .pe-seg{display:inline-flex;border:1px solid #2d2d3f;border-radius:18px;overflow:hidden;background:#11111f}
   .pe-seg button{height:36px;padding:0 12px;border:0;background:transparent;color:#a9a6c7;font-weight:700;font-size:13px}
@@ -1045,6 +1054,7 @@
   }
   if (!window.__pePatDoor) {
     window.__pePatDoor = true;
+    document.addEventListener('bloopsClickChanged', () => { if (P) paint(); });
     document.addEventListener('click', (ev) => {
       const b = ev.target && ev.target.closest && ev.target.closest('.v2-patedit'); if (!b) return;
       const card = b.closest('.v2-layer[data-v2id]'); if (!card) return;

@@ -9,6 +9,52 @@
     let _metronomeSynth   = null;
     let _metronomeNextAt  = 0;   // next click's absolute audio-context time
     let _metronomeBeatIx  = 0;   // which beat of the bar the next click is (0 = the downbeat)
+    let _metronomeFree    = false;   // a caller (Perform's count-in) set its own grid
+    let _metronomeLastAt  = -1;      // the last click scheduled on the Bloom grid
+    // THE CLICK RIDES THE MUSIC'S CLOCK (2026-10-16, user: "for the click track, it
+    // should only play when user clicks Play so that it keeps exact time"). Switching
+    // it on ARMS it; it sounds only while Bloom plays, on the clock's own beats — the
+    // chord clock's origin (`_progAnchor`, where bar 1 of what is playing is), or a held
+    // ↻ Loop pass's start, so each pass of a loop begins on an accented 1. Stopped =
+    // silent. Perform's count-in still passes its own time (`startMetronomeAt`) and keeps
+    // the free-running click it was built on; the v1 sequencer, which has its own ▶,
+    // gets the free-running click while it plays.
+    function _bloomClickGrid() {
+      const E = (typeof _masterEng !== 'undefined') ? _masterEng : null;
+      if (!E || !E.timer) return null;
+      const a0 = Number.isFinite(E._progAnchor) ? E._progAnchor : (Number.isFinite(E._barGridAnchor) ? E._barGridAnchor : null);
+      if (a0 == null) return null;
+      const pl = E._passLock;
+      const hold = (pl && pl.span > 0.05 && Number.isFinite(pl.from)) ? pl : null;
+      // the window a moment belongs to: the held pass containing it, else the whole play
+      return { at: (t) => (hold ? hold.from + Math.floor((t - hold.from) / hold.span) * hold.span : a0),
+               end: (a) => (hold ? a + hold.span : Infinity) };
+    }
+    function _scheduleBloomClicks(now, horizon, synth, btn) {
+      const g = _bloomClickGrid(); if (!g) { _metronomeLastAt = -1; return; }
+      const bpm = (typeof _masterEng !== 'undefined' && _masterEng && _masterEng._cfg && _masterEng._cfg.bpm > 0)
+        ? _masterEng._cfg.bpm : (parseInt(tempoInput.value, 10) || 120);
+      const beatSec = 60 / Math.max(20, bpm);
+      let beats = [1, 1, 1, 1];
+      try { if (typeof meterInfo === 'function') { const m = getMeter(); beats = meterInfo(m.num, m.den).beats; } } catch (e) {}
+      const barSec = beats.reduce((x, y) => x + y, 0) * beatSec;
+      let t = now, guard = 0;
+      while (t < horizon && guard++ < 64) {
+        const a = g.at(t), wEnd = g.end(a);
+        const b = Math.floor((t - a) / barSec + 1e-9);
+        let bt = a + b * barSec, k = 0, hit = -1;
+        for (; k < beats.length; k++) { if (bt >= t - 1e-4) { hit = k; break; } bt += beats[k] * beatSec; }
+        if (hit < 0) { t = a + (b + 1) * barSec; continue; }
+        if (bt >= wEnd - 1e-4) { t = wEnd; continue; }       // a loop pass ends before this beat
+        if (bt >= horizon) break;
+        if (bt > _metronomeLastAt + 0.02 && bt >= now - 0.005) {
+          if (synth) { try { synth.triggerAttackRelease(hit === 0 ? 'G5' : 'C5', '32n', bt); } catch (e) {} }
+          if (btn) scheduleVisual(() => { if (!_metronomeOn) return; btn.classList.add('tick'); setTimeout(() => btn.classList.remove('tick'), 60); }, bt);
+          _metronomeLastAt = bt;
+        }
+        t = bt + 0.001;
+      }
+    }
     function _getMetronomeSynth() {
       if (_metronomeSynth) return _metronomeSynth;
       try {
@@ -44,6 +90,13 @@
       const raw = (Tone.context && Tone.context.rawContext) ? Tone.context.rawContext : null;
       if (!raw) return;
       const now = raw.currentTime;
+      // ARMED, NOT FREE: sound only on the playing music's grid (see above)
+      const seqOn = (typeof sequenceTimer !== 'undefined' && sequenceTimer !== null);
+      if (!_metronomeFree && !seqOn) {
+        _metronomeNextAt = 0;
+        _scheduleBloomClicks(now, now + 0.5, _getMetronomeSynth(), document.getElementById('metronome-btn'));
+        return;
+      }
       // Fresh cadence on start or after a long stall. 60 ms lead-in
       // gives the audio thread time to spin up the first click cleanly
       // (matches the cold-start cushion used elsewhere).
@@ -88,13 +141,20 @@
     function _restartMetronomeIfActive() {
       if (_metronomeOn) _startMetronomeTimer();
     }
+    // ARM / DISARM the click — the transport menu's ● and the editors' ♩ both come here
+    function setClickArmed(on) {
+      _metronomeOn = !!on; _metronomeFree = false; _metronomeLastAt = -1;
+      refreshMetronomeBtn();
+      if (_metronomeOn) _startMetronomeTimer(); else _stopMetronomeTimer();
+      try { document.dispatchEvent(new CustomEvent('bloopsClickChanged', { detail: { on: _metronomeOn } })); } catch (e) {}
+    }
     function refreshMetronomeBtn() {
       const btn = document.getElementById('metronome-btn');
       if (!btn) return;
       btn.classList.toggle('active', _metronomeOn);
       btn.title = _metronomeOn
-        ? 'Metronome on — click to silence.'
-        : 'Metronome — toggle a click at the current BPM so you can hear the rhythm.';
+        ? 'Click on — it sounds in time while the music plays. Click to turn it off.'
+        : 'Click — arm a click that plays in time with the music while it plays.';
     }
     // Perform mode drives its count-in / sustained click through these
     // helpers so there is ONE click source (no double-clicks) and the same
@@ -106,13 +166,14 @@
     function startMetronomeAt(anchorSec) {
       _metronomeOn = true;
       _stopMetronomeTimer();                  // clear any running timer (resets next)
+      _metronomeFree = true;                   // the caller owns this grid (Perform's count-in)
       if (anchorSec && anchorSec > 0) { _metronomeNextAt = anchorSec; _metronomeBeatIx = 0; }   // an anchor is a bar's first beat
       refreshMetronomeBtn();
       _scheduleMetronomeAhead();               // fill the first lookahead window now
       _metronomeTimer = setInterval(_scheduleMetronomeAhead, 100);
     }
     function stopMetronomeClick() {
-      _metronomeOn = false;
+      _metronomeOn = false; _metronomeFree = false;
       refreshMetronomeBtn();
       _stopMetronomeTimer();
     }
@@ -123,10 +184,7 @@
     document.getElementById('metronome-btn')?.addEventListener('click', async () => {
       if (_bpmLpFired) { _bpmLpFired = false; return; }
       try { await Tone.start(); } catch (e) {}
-      _metronomeOn = !_metronomeOn;
-      refreshMetronomeBtn();
-      if (_metronomeOn) _startMetronomeTimer();
-      else _stopMetronomeTimer();
+      setClickArmed(!_metronomeOn);
     });
 
     // ---- 3-digit BPM picker ---------------------------------------------

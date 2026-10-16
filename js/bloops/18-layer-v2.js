@@ -17165,7 +17165,16 @@
   // first, exactly as the button did. Toggles read their state when opened.
   if (!window.__v2FullMenus) {
     window.__v2FullMenus = true;
+    document.addEventListener('bloopsClickChanged', () => { if (FULL) { try { refreshFull(FULL.E); } catch (e) {} } });
     document.addEventListener('click', (ev) => {
+      const ck = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fullclick');
+      if (ck && FULL) {
+        ev.preventDefault(); ev.stopPropagation();
+        if (typeof setClickArmed === 'function' && typeof isMetronomeOn === 'function') setClickArmed(!isMetronomeOn());
+        fullSay((typeof isMetronomeOn === 'function' && isMetronomeOn()) ? '\u2669 Click on \u2014 it plays in time while the music plays' : '\u2669 Click off');
+        try { refreshFull(FULL.E); } catch (e) {}
+        return;
+      }
       const tx = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fcxport, .v2-full .v2-fcloop');
       if (tx && FULL) {
         ev.preventDefault(); ev.stopPropagation();
@@ -18010,6 +18019,9 @@
         // ▶ PREVIEW — the card's own Preview (same handler, same ■ face), icon-only now
         '<button type="button" class="v2-fullib v2-fullpv v2-fullplay" aria-label="' + (pvOn ? 'Stop' : 'Preview') + '" title="Hear one cycle of this layer — press again to stop">' +
           (pvOn ? '■' : '▶') + '</button>' +
+        // ♩ THE CLICK — armed here, it sounds in time while the music plays
+        (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn();
+          return '<button type="button" class="v2-fullib v2-fullclick' + (on ? ' on' : '') + '" aria-pressed="' + on + '" aria-label="Click track" title="Click track \u2014 plays in time while the music plays">\u2669</button>'; })() +
         '<button type="button" class="v2-fullib v2-fulldel v2-fulldelib" aria-haspopup="dialog" aria-label="Delete" title="Delete the selected notes (Delete / Backspace) — or clear the whole part">🗑</button>' +
         '<button type="button" class="v2-fullib v2-fullmenu" data-fm="more" aria-haspopup="menu" aria-label="More" title="Length & speed, Sing">⋯</button>' +
       '</div>' +

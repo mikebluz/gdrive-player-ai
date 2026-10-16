@@ -17133,8 +17133,18 @@
         ev.preventDefault(); ev.stopPropagation();
         const E = FULL.E, L = _fullLayer(E); if (!L) return;
         if (tx.classList.contains('v2-fcxport')) {
+          // STATEFUL: the face flips at once, then follows the transport's real state
+          // (it can take a moment to start) — polled until it lands, 4 s at most
+          const want = !E.timer; FULL.xportWant = want;
+          try { refreshFull(E); } catch (e) {}
           const pb = document.getElementById('mix-bloom-play-btn'); if (pb) pb.click();
-          setTimeout(() => { try { refreshFull(E); } catch (e) {} }, 250);
+          const t0 = Date.now();
+          const poll = () => {
+            if (!FULL) return;
+            if (!!E.timer === want || Date.now() - t0 > 4000) { FULL.xportWant = null; try { refreshFull(E); } catch (e) {} return; }
+            setTimeout(poll, 100);
+          };
+          setTimeout(poll, 100);
           return;
         }
         const pi = compLoopPart(L); if (pi < 0) { fullSay('\u21bb Loop needs parts \u2014 this area has no changes split into parts.'); return; }
@@ -17705,7 +17715,8 @@
         // heard it, sounding from the next pass. Its two tools replace the cursor's —
         // the transport, and the arrangement's own part loop (`E._partLoop`).
         (F.perf
-          ? '<button type="button" class="v2-fcb v2-fcxport' + (F.E && F.E.timer ? ' on' : '') + '">' + (F.E && F.E.timer ? '\u25a0 Stop' : '\u25b6 Play') + '</button>' +
+          ? (() => { const on = F.xportWant != null ? F.xportWant : !!(F.E && F.E.timer);
+              return '<button type="button" class="v2-fcb v2-fcxport' + (on ? ' on' : '') + '" aria-pressed="' + on + '">' + (on ? '\u25a0 Stop' : '\u25b6 Play') + '</button>'; })() +
             '<button type="button" class="v2-fcb v2-fcloop' + (compLoopOn(L) ? ' on' : '') + '" aria-pressed="' + compLoopOn(L) + '" title="Loop this part \u2014 it repeats instead of moving on">\u21bb Loop</button>'
           : '<button type="button" class="v2-fcb v2-fcrest" title="Move the cursor one grid step without writing (a held key keeps sounding through it)">Rest</button>' +
             '<button type="button" class="v2-fcb v2-fcbar" title="Move the cursor to the next bar line">\u2938 Bar</button>') +

@@ -284,6 +284,11 @@
   // plays from the next pass — it was played behind the scheduler, so the next
   // window is the first that can hold it. Each pass is one ↶ Undo.
   const playingNow = () => !!(P && P.E && P.E.timer);
+  // THE BUTTON'S STATE (2026-10-16, user: "play needs to be stateful, react when
+  // clicked, turn into a stop button"): it flips the moment it is pressed — the
+  // transport can take a moment to start — and then follows the REAL state, which
+  // the playhead loop watches (a start or stop from anywhere else repaints it too).
+  const xportShows = () => (P && P.xportWant != null ? P.xportWant : playingNow());
   function loopPartOf(L) {
     const cfg = P.E.getCfg(), ps = (cfg.prog && Array.isArray(cfg.prog.parts)) ? cfg.prog.parts : [];
     if (!ps.length) return null;
@@ -308,7 +313,7 @@
     const pl = loopPartOf(L), looping = !!(pl && Number.isFinite(P.E._partLoop) && (P.E._partLoop | 0) === pl.pi);
     return '<div class="pe-live">'
       + '<button type="button" class="pe-cb pe-livebtn' + (P.live ? ' on' : '') + '" data-pe="live" aria-pressed="' + !!P.live + '" title="Record what you play while it plays — each pass is kept and plays back on the next">● Live</button>'
-      + '<button type="button" class="pe-cb pe-xport' + (playingNow() ? ' on' : '') + '" data-pe="xport">' + (playingNow() ? '■ Stop' : '▶ Play') + '</button>'
+      + '<button type="button" class="pe-cb pe-xport' + (xportShows() ? ' on' : '') + '" data-pe="xport" aria-pressed="' + xportShows() + '">' + (xportShows() ? '■ Stop' : '▶ Play') + '</button>'
       + (pl ? '<label class="pe-loopchk"><input type="checkbox" data-pe="ploop"' + (looping ? ' checked' : '') + '><span>↻ Loop ' + esc(pl.nm) + '</span></label>' : '')
       + (P.live ? '<span class="pe-livest' + (playingNow() ? ' rec' : '') + '">' + (playingNow() ? '● REC → Voice ' + ((P.voice | 0) + 1) : 'press ▶ Play to record') + '</span>' : '')
       + '</div>';
@@ -778,9 +783,10 @@
       paint(); return;
     }
     if (a === 'xport') {
+      P.xportWant = !playingNow(); P.xportAt = Date.now();
+      paint();                                          // the face flips NOW
       const pb = document.getElementById('mix-bloom-play-btn');
       if (pb) pb.click();
-      setTimeout(() => { if (P) paint(); }, 250);
       return;
     }
     if (a === 'ploop') {
@@ -1013,6 +1019,10 @@
         if (L && V2.stepNow) i = V2.stepNow(P.E, L, cellsOf(L));
 
       } catch (e) { i = null; }
+      // the transport changed (here or anywhere): the ▶/■ follows it
+      const pn = playingNow();
+      if (P.xportWant != null && (pn === P.xportWant || Date.now() - (P.xportAt || 0) > 4000)) { P.xportWant = null; P._lastPlay = pn; paint(); }
+      else if (P.xportWant == null && pn !== P._lastPlay) { P._lastPlay = pn; paint(); }
       if (i !== P._ph) {
         P._ph = i;
         P.root.querySelectorAll('.pe-st.pe-now').forEach((c) => c.classList.remove('pe-now'));

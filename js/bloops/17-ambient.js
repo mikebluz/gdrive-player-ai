@@ -25047,6 +25047,14 @@
       // either. `E._partLoop` names the PART, and this arms the hold the moment
       // the arrangement reaches it — so Loop can be set while STOPPED, which is
       // when you actually want it.
+      // NOT BEFORE THE CLOCK HAS AN ORIGIN. The first tick of a play runs this ABOVE
+      // the block that anchors the clock (`_barGridAnchor`/`_progAnchor` = the lead)
+      // and fast-forwards it — so arming here then measured the pass from the PRESS
+      // (`_playStartAt` is the fallback origin), 0.06–0.35 s before the music starts.
+      // Every per-part window then opened early, and the head of the first pass fell
+      // in the past: heard as a pause, then playback "jumping forward" (2026-10-16).
+      // The tick calls this again once the clock is anchored.
+      if (E && E === _masterEng && E._progAnchor == null && E._barGridAnchor == null) return;
       if (E && Number.isFinite(E._partLoop)) {
         const want = E._partLoop | 0;
         // the current part moved under a running loop — let go of the old one
@@ -28708,13 +28716,22 @@
       if (E === _masterEng && !E._ffDone) {
         E._ffDone = 1;
         try {
-          const off = _ambPartStartOffsetSec(E, cfg, E._curPart);
+          // ↻ A LOOPED PART WINS: play goes straight to the part being looped, not
+          // to the current one and then wait for the arrangement to reach the loop
+          const ffPart = Number.isFinite(E._partLoop) ? (E._partLoop | 0) : E._curPart;
+          const off = _ambPartStartOffsetSec(E, cfg, ffPart);
           // WHEN THE FIRST NOTE SOUNDS — the clock's origin before the fast-forward. The
           // pictures read the audible clock, which trails it; before this moment they
           // would resolve the end of the PREVIOUS part (v2 `heldWindowAt` clamps to it)
           E._firstHeardAt = Number.isFinite(E._progAnchor) ? E._progAnchor : null;
           if (off > 0.0005) { E._barGridAnchor -= off; E._progAnchor -= off; }
         } catch (e) {}
+      }
+      // ↻ LOOP, ARMED ONCE THE CLOCK HAS ITS ORIGIN — the call above the anchor block
+      // stands down on a play's first tick (see `_ambPassLockSync`); this one engages
+      // the hold on the anchored, fast-forwarded clock before anything is scheduled.
+      if (Number.isFinite(E._partLoop) && !E._passLock) {
+        try { _ambPassLockSync(E, cfg, now, _AMB_PASSLOCK_HORIZON); } catch (e) { _ambLogTickErr(e); }
       }
       const space = cfg.space | 0;
       const C = E.clocks, I = E.iters;

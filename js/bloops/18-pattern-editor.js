@@ -213,7 +213,9 @@
             : '<button type="button" class="pe-lane pe-vlane' + (li === (P.voice | 0) ? ' pe-target' : '') + '" data-pe="voice" data-v="' + li + '" style="height:' + LANEH + 'px;--vc:' + vCol(li) + '" aria-label="Voice ' + (li + 1) + (li === (P.voice | 0) ? ', being written to' : ' — tap to write to it') + '" title="Voice ' + (li + 1) + ' — tap to write to it"><i></i>' + (li + 1) + '</button>';
         }
         h += '</div><div class="pe-grid" data-c0="' + a0 + '" data-cols="' + cols + '" data-rows="' + nLanes + '" data-rowh="' + LANEH + '" style="height:' + (nLanes * LANEH) + 'px">' + gridBg(nLanes, LANEH, page, a0, spb, null, null, cols)
-          + (kit ? '' : '<span class="pe-tgtrow" style="top:' + ((P.voice | 0) * LANEH) + 'px;height:' + LANEH + 'px;--vc:' + vCol(P.voice | 0) + '"></span>');
+          // (as wide as the steps this row holds — a short block on a wide screen leaves
+          // the rest of the row empty, and the tint must stop where the steps do)
+          + (kit ? '' : '<span class="pe-tgtrow" style="top:' + ((P.voice | 0) * LANEH) + 'px;height:' + LANEH + 'px;width:' + (cols / page * 100) + '%;--vc:' + vCol(P.voice | 0) + '"></span>');
         for (let li = 0; li < nLanes; li++) {
           const col = kit ? LANE_COL[li % LANE_COL.length] : vCol(li);
           for (let k = 0; k < cols; k++) {
@@ -891,7 +893,7 @@
   .pe-st1.ook{box-shadow:none;outline:2px dashed rgba(255,255,255,.9);outline-offset:-4px}
   .pe-gutcol.v .pe-vlane{width:100%;border:0;border-bottom:1px solid #1d1d33;border-left:4px solid var(--vc);background:transparent;color:var(--vc);font:800 12px 'Segoe UI',sans-serif;padding:0;cursor:pointer}
   .pe-gutcol.v .pe-vlane.pe-target{background:color-mix(in srgb,var(--vc) 22%,#14142a);color:#fff}
-  .pe-tgtrow{position:absolute;left:0;right:0;pointer-events:none;background:color-mix(in srgb,var(--vc) 9%,transparent);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--vc) 55%,transparent)}
+  .pe-tgtrow{position:absolute;left:0;pointer-events:none;background:color-mix(in srgb,var(--vc) 9%,transparent);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--vc) 55%,transparent)}
   .pe-vrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;min-width:0}
   .pe-vlab{font:700 12px 'Segoe UI',sans-serif;color:#8d8ab0}
   .pe-vchip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid #2d2d4a;background:#11111f;color:#c9c4ee;font:700 12.5px 'Segoe UI',sans-serif}

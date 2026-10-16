@@ -822,6 +822,9 @@
   .g2-row.dice input[type=range]{accent-color:#2dd4bf}
   .g2-step{height:22px;border-radius:5px;border:0;padding:0;background:#23233c}
   .g2-step.on{background:#a78bfa}
+  .g2-orgen{display:flex;align-items:center;gap:10px;margin:2px 0 12px;color:#a9a6c7;font-size:13px;font-weight:600}
+  .g2-orgen::before,.g2-orgen::after{content:'';flex:1 1 0;height:1px;background:#2d2d4a}
+  .g2-orgen span{flex:none;white-space:nowrap}
   .g2-keepempty{display:block;width:100%;min-height:46px;margin:0 0 10px;border:1.5px solid #2dd4bf;background:#0f2a28;color:#9ff5e6;font-weight:700;text-align:center}
   .g2-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .g2-stg{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:8px 10px;border-radius:12px;border:1px solid #3a3a5c;background:#1b1b30;color:#ece8f8;min-width:0}
@@ -890,7 +893,7 @@
     // the top, above the roll"): the first thing a fresh empty layer offers is the way
     // out of generating. Same conditions as the empty panel (a pitched, unstyled, new layer).
     { const ins0 = L.instrument || {};
-      if (G.fresh && !scoped() && !styleOf(L) && ins0.voice !== 'kit' && ins0.voice !== 'loop' && ins0.voice !== 'speech') h += KEEP_EMPTY; }
+      if (G.fresh && !scoped() && !styleOf(L) && ins0.voice !== 'kit' && ins0.voice !== 'loop' && ins0.voice !== 'speech') h += KEEP_EMPTY + '<div class="g2-orgen" role="separator"><span>… or generate some content</span></div>'; }
     // ◫ WHAT THIS EDITS — the whole part, or the stretch it was opened on
     if (G.scopeFrom) {
       const own = scoped() && V2.barHasOwn(L, G.scope.bars);

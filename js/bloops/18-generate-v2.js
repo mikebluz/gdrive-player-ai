@@ -1002,6 +1002,11 @@
       + '<span>' + ns.length + (isPat ? ' hits · ' : ' notes · ') + (Math.round(bars * 100) / 100) + ' bar' + (bars === 1 ? '' : 's') + (offN ? ' · <span style="color:#f5b04a">' + offN + ' off the grid</span>' : '') + '</span>'
       + (G.hist.length ? '<button type="button" class="g2-btn" data-a="undo" style="margin-left:auto;min-height:34px;font-size:13px">↶ Undo' + (G.hist.length > 1 ? ' (' + G.hist.length + ')' : '') + '</button>' : '') + '</div>';
     if (info && ns[G.pick]) h += noteInfoHTML(L, ns[G.pick], cyc, spb, nameOf, homes[G.pick]);
+    // NO PICTURE OF NOTHING (2026-10-16, user: "the visualizers in both roll and pattern
+    // shouldn't show until the user has done some action to generate content"): with no
+    // notes and no style the preview, and its "0 notes" line, are left out — they appear
+    // with the first choice that makes something.
+    if (!ns.length && !sty && !G.hist.length) h = h.slice(0, hRoll0);
 
     // 1. ONE SET OF TABS, then ONE PANEL (user, 2026-10-09: stages and tabs side by
     // side were "unclear how these interact"). Hits → Style → Lengths stay in their

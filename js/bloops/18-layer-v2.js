@@ -16187,19 +16187,29 @@
   // Pattern editor so the two playheads cannot disagree (one rule for every
   // playhead): null while stopped, with no phase anchor yet, or before the
   // layer's first cycle has begun. `steps` is the grid the caller draws.
-  V2.stepNow = (E, L, steps) => {
+  // …and WHERE IN THE PASS the ear is, for a recorder: `f` the fraction of the
+  // pass, `pass` a key that changes exactly when a new pass begins (its start
+  // time, which survives part passes of different lengths), `cyc` its seconds.
+  // `lead` asks a frame ahead (the playhead's paint nudge); a key press asks
+  // with 0 — it is placed where it was HEARD.
+  V2.cyclePosNow = (E, L, lead) => {
     try {
       if (!E || !E.timer || !L) return null;
       const cfg = E._cfg || E.getCfg();
-      const now = audibleNow() + 0.016;                  // + one screen frame, as the card's frame does
+      const now = audibleNow() + (Number.isFinite(lead) ? lead : 0);
       const ps = heardPhase(E, 'v2:' + (L.id | 0));
       if (!ps || !Number.isFinite(ps.startAt) || now < ps.startAt) return null;
       const w = V2.cycleWindowAt(L, E, cfg, now, ps);
       if (!w || !Number.isFinite(w.cs) || !(w.cyc > 0)) return null;
       let f = ((now - w.cs) / w.cyc) % 1; if (f < 0) f += 1;
-      const st = Math.max(1, (steps | 0) || ((L.part && L.part.rhythm && L.part.rhythm.steps) | 0) || 1);
-      return Math.min(st - 1, Math.floor(f * st));
+      return { f, pass: Math.round(w.cs * 1000), cyc: w.cyc, pi: Number.isFinite(w.pi) ? w.pi : -1 };
     } catch (e) { return null; }
+  };
+  V2.stepNow = (E, L, steps) => {
+    const at = V2.cyclePosNow(E, L, 0.016);              // + one screen frame, as the card's frame does
+    if (!at) return null;
+    const st = Math.max(1, (steps | 0) || ((L.part && L.part.rhythm && L.part.rhythm.steps) | 0) || 1);
+    return Math.min(st - 1, Math.floor(at.f * st));
   };
   // ── THE SWEEP, PAINTED ON AN OVERLAY — ONE PAINTER (2026-09-19) ──────
   // Extracted from `vizFrame` so ▶ Preview can paint the same sweep: the

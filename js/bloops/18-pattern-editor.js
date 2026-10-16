@@ -161,7 +161,7 @@
       + (V2.GRIDS || []).map(([v, lab]) => '<option value="' + v + '"' + (v === gvOf(L) ? ' selected' : '') + '>' + esc(lab) + '</option>').join('') + '</select></label></div>';
     // compose panel
     if (P.mode === 'compose') {
-      h += '<div class="pe-comp">';
+      h += '<div class="pe-comp">' + liveRowHTML(L);
       if (kit) {
         h += '<div class="pe-pads">' + (V2.LANE_NAMES || []).map((nm, li) => '<button type="button" class="pe-pad" data-pe="pad" data-li="' + li + '" style="background:' + LANE_COL[li % LANE_COL.length] + '">' + esc(nm) + '</button>').join('') + '</div>';
       } else {
@@ -252,6 +252,106 @@
       P.followCur = false;
       const cu = P.root.querySelector('.pe-cursor');
       if (cu && sc2) { const r1 = cu.getBoundingClientRect(), r0 = sc2.getBoundingClientRect(); if (r1.top < r0.top || r1.bottom > r0.bottom) sc2.scrollTop += (r1.top - r0.top) - sc2.clientHeight / 3; }
+    }
+  }
+  // ── ● LIVE — A LOOPER IN COMPOSE (2026-10-16) ─────────────────────────────
+  // user: "add a live compose switch … start playback while in the editor, then
+  // play notes and they get recorded to the content as it plays, playing back on
+  // subsequent passes what has been recorded as of the end of the previous pass
+  // (like a basic looper pedal), also allow user to just loop part from this
+  // editor with a checkbox".
+  // THE REAL TRANSPORT, not ▶ Preview (one pass of this layer, alone): you play
+  // over the chords and the other layers, and ↻ Loop is the arrangement's own
+  // part loop (`E._partLoop`, the ⋯ ▸ Loop this part store). A press is placed
+  // where it was HEARD (`V2.cyclePosNow`, the playhead's own clock), snapped to
+  // the grid; how long the key is held is the note's length. Overdub: what you
+  // play is ADDED, a note at the same pitch and step replacing the old one.
+  // WHEN A PASS IS KEPT: just before it ends, ahead of the scheduler's runway, so
+  // the next pass plays it — a write at the boundary itself would land after the
+  // next pass was already scheduled. Notes in that last stretch go in with the
+  // following write (one pass later). Each write is one ↶ Undo.
+  const playingNow = () => !!(P && P.E && P.E.timer);
+  function loopPartOf(L) {
+    const cfg = P.E.getCfg(), ps = (cfg.prog && Array.isArray(cfg.prog.parts)) ? cfg.prog.parts : [];
+    if (!ps.length) return null;
+    const pi = (Number.isFinite(L.partFor) && (L.parts || L.partAll)) ? (L.partFor | 0)
+      : (Number.isFinite(P.E._curPart) ? (P.E._curPart | 0) : 0);
+    if (pi < 0 || pi >= ps.length) return null;
+    let nm = ps[pi].name || ('Part ' + (pi + 1));
+    try { if (typeof _ambPartLabel === 'function') nm = _ambPartLabel(cfg, pi); } catch (e) {}
+    return { pi, nm };
+  }
+  function liveRowHTML(L) {
+    const pl = loopPartOf(L), looping = !!(pl && Number.isFinite(P.E._partLoop) && (P.E._partLoop | 0) === pl.pi);
+    const n = P.rec ? P.rec.buf.length : 0;
+    return '<div class="pe-live">'
+      + '<button type="button" class="pe-cb pe-livebtn' + (P.live ? ' on' : '') + '" data-pe="live" aria-pressed="' + !!P.live + '" title="Record what you play while it plays — each pass is kept and plays back on the next">● Live</button>'
+      + '<button type="button" class="pe-cb pe-xport' + (playingNow() ? ' on' : '') + '" data-pe="xport">' + (playingNow() ? '■ Stop' : '▶ Play') + '</button>'
+      + (pl ? '<label class="pe-loopchk"><input type="checkbox" data-pe="ploop"' + (looping ? ' checked' : '') + '><span>↻ Loop ' + esc(pl.nm) + '</span></label>' : '')
+      + (P.live ? '<span class="pe-livest' + (playingNow() ? ' rec' : '') + '">' + (playingNow() ? '● REC' + (n ? ' · ' + n + ' this pass' : '') : 'press ▶ Play to record') + '</span>' : '')
+      + '</div>';
+  }
+  function liveDown(ev, kb) {
+    const L = layer(); if (!L) return false;
+    const at = V2.cyclePosNow ? V2.cyclePosNow(P.E, L, 0) : null;
+    if (!at) return false;                              // not sounding yet: the plain write-at-cursor
+    const kit = isKit(L);
+    const hold = { kit, f0: at.f, pass: at.pass, cyc: at.cyc };
+    if (kit) { hold.li = +kb.getAttribute('data-li'); try { if (V2.hitLane) V2.hitLane(P.E, L, hold.li); } catch (e) {} }   // you hear the drum as you play it
+    else { hold.m = clamp((P.oct + 1) * 12 + (+kb.getAttribute('data-pc')), 0, 127); hear(L, hold.m); }
+    P.liveTook = true;                                  // the click that follows must not write too
+    const up = () => {
+      document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      if (!P) return;
+      const L2 = layer(); if (!L2) return;
+      const cells = cellsOf(L2), a2 = V2.cyclePosNow(P.E, L2, 0);
+      const durF = !a2 ? 1 / cells : (a2.pass === hold.pass ? a2.f - hold.f0 : (1 - hold.f0) + a2.f);
+      const start = Math.round(hold.f0 * cells) % cells;
+      const len = hold.kit ? 1 : clamp(Math.round(durF * cells), 1, cells - start);
+      P.rec.buf.push({ kit: hold.kit, m: hold.m, li: hold.li, start, len, pass: hold.pass });
+      P.say = (hold.kit ? ((V2.LANE_NAMES || [])[hold.li] || 'Hit') : nameOf(hold.m)) + ' at step ' + (start + 1) + ' — kept at the end of this pass';
+      paint();
+    };
+    document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    return true;
+  }
+  // write the buffered notes into the pattern — ONE undo step, and a LIGHT commit:
+  // no voice cancel and no phase re-anchor (the layer must not stumble mid-play)
+  function liveFlush(L, notes) {
+    if (!notes.length) return;
+    beginEdit(L);
+    if (isKit(L)) notes.forEach((n) => { const row = lanesOf(L)[n.li] || (lanesOf(L)[n.li] = []); row[n.start] = 1; });
+    else {
+      ensureRows(L);
+      const rows = L.part.pitch.rows;
+      notes.forEach((n) => {
+        const row = rows[String(n.m)] || (rows[String(n.m)] = { c: [] });
+        row.c = row.c.filter((r) => !(n.start < r[0] + r[1] && r[0] < n.start + n.len));
+        row.c.push([n.start, n.len]);
+      });
+    }
+    try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {}
+    try { P.E.getCfg(); } catch (e) {}
+    P.say = '● Pass kept — ' + notes.length + ' note' + (notes.length === 1 ? '' : 's') + ' added; it plays them from the next pass';
+    paint();
+  }
+  // called every frame from the playhead loop
+  function liveTick(L) {
+    if (!P.live || !P.rec) return;
+    const at = V2.cyclePosNow ? V2.cyclePosNow(P.E, L, 0) : null;
+    if (!at) {                                          // stopped: keep whatever was played
+      if (P.rec.buf.length && !playingNow()) { const b = P.rec.buf; P.rec.buf = []; liveFlush(L, b); }
+      return;
+    }
+    // the runway: the scheduler is ~1.4 s ahead of the clock, and the speaker trails
+    // the clock by the output lag (the phone's broadcast) — write before both
+    let lag = 0; try { lag = (typeof window._bloopsMseOutLag === 'function') ? (+window._bloopsMseOutLag() || 0) : 0; } catch (e) {}
+    const H = 1.6 + lag, flushAt = Math.max(0.5, 1 - H / at.cyc);
+    if (at.f >= flushAt && P.rec.kept !== at.pass) {
+      P.rec.kept = at.pass;
+      const take = P.rec.buf;                           // everything played since the last write
+      P.rec.buf = [];
+      liveFlush(L, take);
     }
   }
   // ✎ ONE STEP (2026-10-06, user: "user needs to be able to edit individual steps (notes,
@@ -424,6 +524,10 @@
   // ── ✎ DRAW: tap = on/off · drag ↕ = pitch · drag → = hold (kit: paint) ───────
   let DR = null, DRG = null;
   function onDown(ev) {
+    if (P && P.live && P.mode === 'compose') {
+      const kb = ev.target.closest && ev.target.closest('.pe-key, .pe-pad');
+      if (kb && liveDown(ev, kb)) return;
+    }
     if (!P || !ev.target.closest('.pe-grid')) return;
     const L = layer(); if (!L) return;
     const at = cellAt(ev); if (!at) return;
@@ -626,6 +730,27 @@
       else if (rowsOf(L)) Object.keys(L.part.pitch.rows).forEach((k) => { const rw = L.part.pitch.rows[k]; rw.c = rw.c.filter((r) => r[0] !== P.cur); if (!rw.c.length) delete L.part.pitch.rows[k]; });
       P.say = 'step ' + (P.cur + 1) + ' cleared'; commit(L); return;
     }
+    if (a === 'live') {
+      P.live = !P.live; if (!P.rec) P.rec = { buf: [], kept: null };
+      if (!P.live && P.rec.buf.length) { const b0 = P.rec.buf; P.rec.buf = []; liveFlush(L, b0); }
+      P.say = P.live ? (playingNow() ? '● Live — play along; each pass keeps what you played' : '● Live — press ▶ Play, then play along') : 'Live off';
+      paint(); return;
+    }
+    if (a === 'xport') {
+      const pb = document.getElementById('mix-bloom-play-btn');
+      if (pb) pb.click();
+      setTimeout(() => { if (P) paint(); }, 250);
+      return;
+    }
+    if (a === 'ploop') {
+      const pl = loopPartOf(L); if (!pl) return;
+      const on = Number.isFinite(P.E._partLoop) && (P.E._partLoop | 0) === pl.pi;
+      P.E._partLoop = on ? null : pl.pi; P.E._passLock = null;
+      try { if (typeof window._ambCurPartRefresh === 'function') window._ambCurPartRefresh(P.E); } catch (e) {}
+      P.say = on ? '↻ Loop off — the arrangement runs on' : '↻ Looping ' + pl.nm;
+      paint(); return;
+    }
+    if ((a === 'key' || a === 'pad') && P.liveTook) { P.liveTook = false; return; }
     if (a === 'key') {
       const m = clamp((P.oct + 1) * 12 + (+b.getAttribute('data-pc')), 0, 127);
       hear(L, m);
@@ -714,6 +839,15 @@
   .pe-st1.cm{border-radius:0}.pe-st1.ce{border-top-left-radius:0;border-bottom-left-radius:0}
   .pe-st1.ook{box-shadow:inset 0 0 0 2px #f5b04a}
   .pe-st.pe-now.pe-st0{background:rgba(94,234,212,.16)}
+  .pe-live{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+  .pe-live .pe-cb{flex:0 0 auto;min-width:88px}
+  .pe-livebtn.on{background:#3a1220;border-color:#f43f5e;color:#fecdd3}
+  .pe-xport.on{background:#0f2a28;border-color:#2f8f80;color:#cffaf3}
+  .pe-loopchk{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 10px;border:1px solid #2d2d4a;border-radius:10px;font-size:13px;color:#d6d2ee;min-width:0}
+  .pe-loopchk span{overflow-wrap:anywhere;min-width:0}
+  .pe-loopchk input{width:18px;height:18px;accent-color:#2dd4bf;margin:0}
+  .pe-livest{font:800 12px 'Segoe UI',sans-serif;color:#8d8ab0;min-width:0;overflow-wrap:anywhere}
+  .pe-livest.rec{color:#fb7185}
   .pe-st1.pe-now{box-shadow:inset 0 0 0 2px #5eead4;filter:brightness(1.22)}
   .pe-st1.pe-sel{outline:3px solid #fff;outline-offset:-1px;z-index:2}
   .pe-st1.pe-chance{opacity:.5;background-image:repeating-linear-gradient(135deg,rgba(0,0,0,.25) 0 4px,transparent 4px 8px)}
@@ -821,6 +955,7 @@
         const cfg = P.E._cfg || P.E.getCfg();
         const L = ((cfg && cfg.layers) || []).find((x) => x && x.id === P.id);
         if (L && V2.stepNow) i = V2.stepNow(P.E, L, cellsOf(L));
+        if (L) liveTick(L);
       } catch (e) { i = null; }
       if (i !== P._ph) {
         P._ph = i;
@@ -836,6 +971,8 @@
     const E = P.E;
     try { V2.previewKill && V2.previewKill(E, { id: P.id }); } catch (e) {}
     try { if (P._raf) cancelAnimationFrame(P._raf); } catch (e) {}
+    // closing mid-take keeps what was played (the Live switch's own off does the same)
+    try { if (P.rec && P.rec.buf.length) { const L0 = layer(); if (L0) { const b0 = P.rec.buf; P.rec.buf = []; liveFlush(L0, b0); } } } catch (e) {}
     try { P.root.remove(); } catch (e) {}
     P = null;
     try { V2.render(E); } catch (e) {}

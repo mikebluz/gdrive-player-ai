@@ -13519,7 +13519,22 @@
     // notes are, and with in-key rows only the key's notes get one (top → bottom).
     let _rowList = null;
     if (FV) {
-      h = Math.max(base, Math.round(window.innerHeight - (FV.chrome || 170)));
+      // THE SPACE THAT IS ACTUALLY LEFT, measured now: the host's height minus its
+      // header and footer as laid out at this moment. `FV.chrome` was recorded when
+      // the chrome was BUILT and went stale (a wrapped name, the Compose dock) —
+      // measured 2026-10-16 as a 170 px roll over 150 px of empty screen, its rows
+      // squeezed to ~18 px. The recorded number stays as the fallback.
+      let availH = 0;
+      try {
+        const hostEl = document.querySelector('.v2-partviz.v2-full');
+        if (hostEl) {
+          const hs = getComputedStyle(hostEl);
+          const hd2 = hostEl.querySelector(':scope > .v2-fullhead'), ft2 = hostEl.querySelector(':scope > .v2-fullfoot');
+          availH = hostEl.clientHeight - (parseFloat(hs.paddingTop) || 0) - (parseFloat(hs.paddingBottom) || 0) -
+            (hd2 ? hd2.offsetHeight : 0) - (ft2 ? ft2.offsetHeight : 0) - 2;
+        }
+      } catch (e) { availH = 0; }
+      h = Math.max(base, Math.round(availH > 120 ? availH : window.innerHeight - (FV.chrome || 170)));
       // A SCROLLABLE WINDOW onto the whole keyboard (A0–C8). `FV.rowPx` is the
       // row height (↕ zoom), `FV.topM` the top row (↕ scroll); it opens centred
       // on the notes. With in-key rows only the key's pitches are rows — plus
@@ -17900,8 +17915,6 @@
         // ▶ PREVIEW — the card's own Preview (same handler, same ■ face), icon-only now
         '<button type="button" class="v2-fullib v2-fullpv v2-fullplay" aria-label="' + (pvOn ? 'Stop' : 'Preview') + '" title="Hear one cycle of this layer — press again to stop">' +
           (pvOn ? '■' : '▶') + '</button>' +
-        '<button type="button" class="v2-fullib v2-fullundo" aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)">↶</button>' +
-        '<button type="button" class="v2-fullib v2-fullredo" aria-label="Redo" title="Redo (⇧⌘Z / Ctrl+Y)">↷</button>' +
         '<button type="button" class="v2-fullib v2-fulldel v2-fulldelib" aria-haspopup="dialog" aria-label="Delete" title="Delete the selected notes (Delete / Backspace) — or clear the whole part">🗑</button>' +
         '<button type="button" class="v2-fullib v2-fullmenu" data-fm="more" aria-haspopup="menu" aria-label="More" title="Length & speed, Sing">⋯</button>' +
       '</div>' +
@@ -17922,6 +17935,9 @@
         '<label class="v2-fullgridw" title="The grid notes snap to">⊞ <select class="ambient-select v2-fullgridsel" aria-label="Grid">' +
           (V2.GRIDS || []).map((gv) => '<option value="' + gv[0] + '"' + (gv[0] === gp ? ' selected' : '') + '>' + gv[1] + '</option>').join('') +
         '</select></label>' +
+        // ↶ ↷ live on the options row, so the name in the header has room to read
+        '<button type="button" class="v2-fullib v2-fullundo" aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)">↶</button>' +
+        '<button type="button" class="v2-fullib v2-fullredo" aria-label="Redo" title="Redo (⇧⌘Z / Ctrl+Y)">↷</button>' +
         // THE STASH — pressed by the menus above; hidden, never removed (see top)
         '<span class="v2-fullstash" hidden>' +
           '<button type="button" class="v2-fullib v2-fulltime">⏱</button>' +

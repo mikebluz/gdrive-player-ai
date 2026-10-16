@@ -163,8 +163,9 @@
       // ⏱ TIME — the part's Cycle · Bars · Speed (♯ Tweaks' old Time rows), over this editor
       + '<button type="button" class="pe-ib" data-pe="time" aria-label="Length and speed" title="Length & speed — Cycle, Bars, Speed">⏱</button>'
       // ♩ THE CLICK — armed here, it sounds in time while the music plays (03-audio-bus-fx)
-      + (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn();
-          return '<button type="button" class="pe-ib pe-click' + (on ? ' on' : '') + '" data-pe="click" aria-pressed="' + on + '" aria-label="Click track" title="Click track — plays in time while the music plays">♩</button>'; })()
+      // ♩ A MENU: ✓ Click track · ✓ Count-in — lit while the click is on, ⁴ while count-in is
+      + (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn(), ci = (typeof getCountIn === 'function') && getCountIn();
+          return '<button type="button" class="pe-ib pe-click' + (on ? ' on' : '') + '" data-pe="click" aria-haspopup="menu" aria-label="Click track and count-in" title="Click track and count-in">♩' + (ci ? '<sup>4</sup>' : '') + '</button>'; })()
       + '<button type="button" class="pe-ib' + (P.hist.u.length ? '' : ' pe-dim') + '" data-pe="undo" aria-label="Undo">↶</button>'
       + '<button type="button" class="pe-ib' + (P.hist.r.length ? '' : ' pe-dim') + '" data-pe="redo" aria-label="Redo">↷</button>'
       + '<button type="button" class="pe-ib pe-play" data-pe="play" aria-label="Preview">▶</button></div>';
@@ -691,9 +692,13 @@
     if (a === 'time') { if (V2.openTime) V2.openTime(P.E, L, () => { if (P) paint(); }); return; }
     if (a === 'undo') { histStep(-1); return; }
     if (a === 'click') {
-      if (typeof setClickArmed === 'function' && typeof isMetronomeOn === 'function') setClickArmed(!isMetronomeOn());
-      P.say = (typeof isMetronomeOn === 'function' && isMetronomeOn()) ? '♩ Click on — it plays in time while the music plays' : '♩ Click off';
-      paint(); return;
+      const on = (typeof isMetronomeOn === 'function') && isMetronomeOn(), ci = (typeof getCountIn === 'function') && getCountIn();
+      const r = b.getBoundingClientRect();
+      setTimeout(() => { try { showCtxMenu(r.left, r.bottom + 4, [
+        { label: (on ? '✓ ' : '\u2003 ') + '♩ Click track — in time while it plays', fn: () => { if (typeof setClickArmed === 'function') setClickArmed(!on); if (P) { P.say = !on ? '♩ Click on' : '♩ Click off'; paint(); } } },
+        { label: (ci ? '✓ ' : '\u2003 ') + '1·2·3·4 Count-in — a bar of clicks before ▶ Play', fn: () => { if (typeof setCountIn === 'function') setCountIn(!ci); if (P) { P.say = !ci ? 'Count-in on — ▶ Play counts a bar first' : 'Count-in off'; paint(); } } },
+      ]); } catch (e) {} }, 0);
+      return;
     }
     if (a === 'redo') { histStep(1); return; }
     if (a === 'play') { try { V2.preview(P.E, L); } catch (e) {} return; }
@@ -866,7 +871,7 @@
   .pe-ib:disabled,.pe-ib.pe-dim{opacity:.35}
   .pe-play{border-color:#2f8f80;background:#0f2a28;color:#cffaf3}
   .pe-clrall{margin-left:auto;min-height:38px;padding:0 14px;border-radius:10px;border:1px solid #6b2a2a;background:transparent;color:#ff9c9c;font:700 13px 'Segoe UI',sans-serif;white-space:nowrap}
-  .pe-click{font-size:18px}.pe-click.on{border-color:#2f8f80;background:#0f2a28;color:#7ef0dc}
+  .pe-click{font-size:18px}.pe-click sup{font-size:10px;margin-left:1px;color:#7ef0dc}.pe-click.on{border-color:#2f8f80;background:#0f2a28;color:#7ef0dc}
   .pe-tools{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px}
   .pe-seg{display:inline-flex;border:1px solid #2d2d3f;border-radius:18px;overflow:hidden;background:#11111f}
   .pe-seg button{height:36px;padding:0 12px;border:0;background:transparent;color:#a9a6c7;font-weight:700;font-size:13px}

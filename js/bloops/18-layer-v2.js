@@ -17170,9 +17170,12 @@
       const ck = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fullclick');
       if (ck && FULL) {
         ev.preventDefault(); ev.stopPropagation();
-        if (typeof setClickArmed === 'function' && typeof isMetronomeOn === 'function') setClickArmed(!isMetronomeOn());
-        fullSay((typeof isMetronomeOn === 'function' && isMetronomeOn()) ? '\u2669 Click on \u2014 it plays in time while the music plays' : '\u2669 Click off');
-        try { refreshFull(FULL.E); } catch (e) {}
+        const on = (typeof isMetronomeOn === 'function') && isMetronomeOn(), ci = (typeof getCountIn === 'function') && getCountIn();
+        const r = ck.getBoundingClientRect();
+        setTimeout(() => { try { showCtxMenu(r.left, r.bottom + 4, [
+          { label: (on ? '\u2713 ' : '\u2003 ') + '\u2669 Click track \u2014 in time while it plays', fn: () => { if (typeof setClickArmed === 'function') setClickArmed(!on); fullSay(!on ? '\u2669 Click on' : '\u2669 Click off'); } },
+          { label: (ci ? '\u2713 ' : '\u2003 ') + '1\u00b72\u00b73\u00b74 Count-in \u2014 a bar of clicks before \u25b6 Play', fn: () => { if (typeof setCountIn === 'function') setCountIn(!ci); fullSay(!ci ? 'Count-in on \u2014 \u25b6 Play counts a bar first' : 'Count-in off'); } },
+        ]); } catch (e) {} }, 0);
         return;
       }
       const tx = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fcxport, .v2-full .v2-fcloop');
@@ -18020,8 +18023,9 @@
         '<button type="button" class="v2-fullib v2-fullpv v2-fullplay" aria-label="' + (pvOn ? 'Stop' : 'Preview') + '" title="Hear one cycle of this layer — press again to stop">' +
           (pvOn ? '■' : '▶') + '</button>' +
         // ♩ THE CLICK — armed here, it sounds in time while the music plays
-        (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn();
-          return '<button type="button" class="v2-fullib v2-fullclick' + (on ? ' on' : '') + '" aria-pressed="' + on + '" aria-label="Click track" title="Click track \u2014 plays in time while the music plays">\u2669</button>'; })() +
+        // ♩ A MENU: ✓ Click track · ✓ Count-in — lit while the click is on, ⁴ while count-in is
+        (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn(), ci = (typeof getCountIn === 'function') && getCountIn();
+          return '<button type="button" class="v2-fullib v2-fullclick' + (on ? ' on' : '') + '" aria-haspopup="menu" aria-label="Click track and count-in" title="Click track and count-in">\u2669' + (ci ? '<sup>4</sup>' : '') + '</button>'; })() +
         '<button type="button" class="v2-fullib v2-fulldel v2-fulldelib" aria-haspopup="dialog" aria-label="Delete" title="Delete the selected notes (Delete / Backspace) — or clear the whole part">🗑</button>' +
         '<button type="button" class="v2-fullib v2-fullmenu" data-fm="more" aria-haspopup="menu" aria-label="More" title="Length & speed, Sing">⋯</button>' +
       '</div>' +

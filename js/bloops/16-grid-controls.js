@@ -1912,6 +1912,19 @@
         });
         tempoRow.appendChild(fb);
       })();
+      // COUNT-IN — one bar of clicks before ▶ Play starts the music (03-audio-bus-fx).
+      // Beside the click's ●, built like ✦ Flash; kept in step with the editors' ♩ menus.
+      (function addCountInToggle() {
+        if (typeof getCountIn !== 'function') return;
+        const cb = document.createElement('button');
+        cb.type = 'button'; cb.id = 'bpm-countin-btn'; cb.className = 'xport-flash-btn';
+        cb.textContent = '1·2·3·4 Count-in'; cb.title = 'Play a bar of clicks before the music starts';
+        const sync = () => { cb.classList.toggle('active', !!getCountIn()); cb.setAttribute('aria-pressed', String(!!getCountIn())); };
+        cb.addEventListener('click', () => { setCountIn(!getCountIn()); sync(); });
+        document.addEventListener('bloopsClickChanged', sync);
+        sync();
+        tempoRow.appendChild(cb);
+      })();
       const mvLabel = document.querySelector('#master-vol-panel .master-vol');
       if (mvLabel) panel.querySelector('#xport-vol-row').appendChild(mvLabel);
       _buildGrooveControls(panel.querySelector('#xport-groove-row'));

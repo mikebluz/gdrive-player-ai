@@ -28684,7 +28684,9 @@
         // press-anchored 0.06 so a normal press still sounds immediate.
         const _floor = E._coldStart ? _AMB_LEAD_COLD : _AMB_LEAD_WARM;
         lead = Math.max(now + _floor, (Number.isFinite(E._pressAt) ? E._pressAt : 0) + 0.15,
-          (Number.isFinite(E._emitFloor) && E._emitFloor > now) ? E._emitFloor : 0);
+          (Number.isFinite(E._emitFloor) && E._emitFloor > now) ? E._emitFloor : 0,
+          (Number.isFinite(E._countInUntil) && E._countInUntil > now) ? E._countInUntil : 0);   // after the count-in bar
+        E._countInUntil = 0;
       }
       const horizon = now + 1.4 * _ambHiddenMult();   // hidden tab → 5.6 s runway (throttled ticks can't starve the schedule)
       // Bar Lock: pin the loop grid to the layers' first-onset lead, once per play,
@@ -32809,6 +32811,11 @@
         if (fi > 0 && typeof masterFadeIn === 'function') masterFadeIn(fi / 1000, cfg.fadeShape);
         else if (typeof masterFadeReset === 'function') masterFadeReset();
       } catch (e) {}
+      // COUNT-IN: one bar of clicks first; the first tick anchors the music after it
+      E._countInUntil = 0;
+      if (E === _masterEng && typeof countInStart === 'function') {
+        try { E._countInUntil = countInStart((Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm()) || 0; } catch (e) { E._countInUntil = 0; }
+      }
       E._playStartMs = performance.now();   // footer elapsed-time anchor
       E._playStartAt = (typeof Tone !== 'undefined' && Tone.now) ? Tone.now() : 0;   // bar-counter anchor (Tone clock)
       try { _ambSnapshotTempWhen(cfg); } catch (e) {}   // baseline for "Temp" When edits

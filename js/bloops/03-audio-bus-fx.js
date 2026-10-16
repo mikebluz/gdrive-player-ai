@@ -19,6 +19,38 @@
     // silent. Perform's count-in still passes its own time (`startMetronomeAt`) and keeps
     // the free-running click it was built on; the v1 sequencer, which has its own ▶,
     // gets the free-running click while it plays.
+    // ── COUNT-IN (2026-10-16, user: "add a count-in option wherever click track can be
+    // turned on/off") ─────────────────────────────────────────────────────────────
+    // ▶ Play with it on: one bar of clicks (the meter's beats, beat 1 accented) and the
+    // music starts on the NEXT downbeat. It moves the clock's first anchor one bar out
+    // (`_countInUntil`, read where the first tick anchors) — nothing is skipped, the
+    // music simply begins after the bar. Independent of the click track; a per-viewer
+    // preference (browser storage, like ✦ Flash).
+    let _countIn = false;
+    try { _countIn = localStorage.getItem('bloopsCountIn') === '1'; } catch (e) {}
+    function getCountIn() { return _countIn; }
+    function setCountIn(on) {
+      _countIn = !!on;
+      try { localStorage.setItem('bloopsCountIn', _countIn ? '1' : '0'); } catch (e) {}
+      try { document.dispatchEvent(new CustomEvent('bloopsClickChanged', { detail: { countIn: _countIn } })); } catch (e) {}
+    }
+    // called by Bloom's play start: schedules the bar and returns when the music begins (0 = no count-in)
+    function countInStart(bpm) {
+      if (!_countIn) return 0;
+      const raw = (Tone.context && Tone.context.rawContext) ? Tone.context.rawContext : null; if (!raw) return 0;
+      const beatSec = 60 / Math.max(20, bpm || parseInt(tempoInput.value, 10) || 120);
+      let beats = [1, 1, 1, 1];
+      try { if (typeof meterInfo === 'function') { const m = getMeter(); beats = meterInfo(m.num, m.den).beats; } } catch (e) {}
+      const synth = _getMetronomeSynth(), btn = document.getElementById('metronome-btn');
+      let t = raw.currentTime + 0.15;
+      beats.forEach((q, k) => {
+        if (synth) { try { synth.triggerAttackRelease(k === 0 ? 'G5' : 'C5', '32n', t); } catch (e) {} }
+        if (btn) scheduleVisual(() => { btn.classList.add('tick'); setTimeout(() => btn.classList.remove('tick'), 60); }, t);
+        t += q * beatSec;
+      });
+      _metronomeLastAt = t - 0.001;           // the click track picks up on the music's own beat 1
+      return t;
+    }
     function _bloomClickGrid() {
       const E = (typeof _masterEng !== 'undefined') ? _masterEng : null;
       if (!E || !E.timer) return null;
@@ -27,7 +59,7 @@
       const pl = E._passLock;
       const hold = (pl && pl.span > 0.05 && Number.isFinite(pl.from)) ? pl : null;
       // the window a moment belongs to: the held pass containing it, else the whole play
-      return { at: (t) => (hold ? hold.from + Math.floor((t - hold.from) / hold.span) * hold.span : a0),
+      return { a0, at: (t) => (hold ? hold.from + Math.floor((t - hold.from) / hold.span) * hold.span : a0),
                end: (a) => (hold ? a + hold.span : Infinity) };
     }
     function _scheduleBloomClicks(now, horizon, synth, btn) {
@@ -38,7 +70,7 @@
       let beats = [1, 1, 1, 1];
       try { if (typeof meterInfo === 'function') { const m = getMeter(); beats = meterInfo(m.num, m.den).beats; } } catch (e) {}
       const barSec = beats.reduce((x, y) => x + y, 0) * beatSec;
-      let t = now, guard = 0;
+      let t = Math.max(now, g.a0 - 1e-4), guard = 0;   // nothing before the music's first beat
       while (t < horizon && guard++ < 64) {
         const a = g.at(t), wEnd = g.end(a);
         const b = Math.floor((t - a) / barSec + 1e-9);

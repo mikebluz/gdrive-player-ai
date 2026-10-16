@@ -174,7 +174,9 @@
       + '<button type="button" data-pe="mode" data-k="edit" class="' + (P.mode === 'edit' ? 'on' : '') + '" aria-pressed="' + (P.mode === 'edit') + '">◎ Edit</button>'
       + '<button type="button" data-pe="mode" data-k="compose" class="' + (P.mode === 'compose' ? 'on' : '') + '" aria-pressed="' + (P.mode === 'compose') + '">⌨ Compose</button></span>'
       + '<label class="pe-gridsel">⊞ <select data-pe="grid" aria-label="Steps a bar">'
-      + (V2.GRIDS || []).map(([v, lab]) => '<option value="' + v + '"' + (v === gvOf(L) ? ' selected' : '') + '>' + esc(lab) + '</option>').join('') + '</select></label></div>';
+      + (V2.GRIDS || []).map(([v, lab]) => '<option value="' + v + '"' + (v === gvOf(L) ? ' selected' : '') + '>' + esc(lab) + '</option>').join('') + '</select></label>'
+      // 🗑 CLEAR ALL — every step of this pattern (this part's, on a per-part layer); one ↶ Undo
+      + '<button type="button" class="pe-clrall" data-pe="clrall" title="Clear every step of this pattern — ↶ Undo brings it back">🗑 Clear all</button></div>';
     // compose panel
     if (P.mode === 'compose') {
       h += '<div class="pe-comp">' + liveRowHTML(L) + (kit ? '' : voiceRowHTML(L));
@@ -775,6 +777,21 @@
     if (a === 'rest') { advance(L, 1); P.say = 'rest'; paint(); return; }
     if (a === 'back') { advance(L, -1); paint(); return; }
     if (a === 'nbar') { const spb = spbOf(L); P.cur = (Math.floor(P.cur / spb) + 1) * spb % cellsOf(L); follow(L); paint(); return; }
+    if (a === 'clrall') {
+      beginEdit(L);
+      if (isKit(L)) { const r = L.part.rhythm || (L.part.rhythm = {}); r.lanes = []; delete r.cellFx; }
+      else {
+        // an EMPTY grid, not a rule: the pattern is drawn by hand from here
+        L.part.pitch = Object.assign({}, L.part.pitch || {}, { kind: 'grid', rows: {} });
+        L.part.rhythm = Object.assign({}, L.part.rhythm || {}, { kind: 'drawn', cells: [] });
+        if (L.part.pitch.stepFx) delete L.part.pitch.stepFx;
+      }
+      // the per-step plays / level / ratchet went with the steps they belonged to
+      if (L.part.timing) { delete L.part.timing.odds; delete L.part.timing.svel; delete L.part.timing.srat; }
+      P.sel = null; P.pins = {};
+      P.say = 'Cleared — ↶ Undo brings it back';
+      commit(L); return;
+    }
     if (a === 'clrstep') {
       beginEdit(L);
       if (isKit(L)) lanesOf(L).forEach((row) => { if (row) row[P.cur] = 0; });
@@ -848,6 +865,7 @@
   .pe-ib{width:40px;height:38px;border-radius:10px;border:1px solid #2d2d3f;background:#11111f;color:#c9c4ee;font-size:16px;padding:0;flex:none}
   .pe-ib:disabled,.pe-ib.pe-dim{opacity:.35}
   .pe-play{border-color:#2f8f80;background:#0f2a28;color:#cffaf3}
+  .pe-clrall{margin-left:auto;min-height:38px;padding:0 14px;border-radius:10px;border:1px solid #6b2a2a;background:transparent;color:#ff9c9c;font:700 13px 'Segoe UI',sans-serif;white-space:nowrap}
   .pe-click{font-size:18px}.pe-click.on{border-color:#2f8f80;background:#0f2a28;color:#7ef0dc}
   .pe-tools{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px}
   .pe-seg{display:inline-flex;border:1px solid #2d2d3f;border-radius:18px;overflow:hidden;background:#11111f}

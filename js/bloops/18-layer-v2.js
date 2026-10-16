@@ -2208,19 +2208,26 @@
           // so the earlier one is SHORTENED to meet the later rather than the
           // later being dropped: the onset you drew is the thing to keep.
           const cleaned = [];
+          // A RUN MAY NAME ITS VOICE (2026-10-16): `[start, len, voice]`, voice 1–7 —
+          // which lane of the Pattern editor it is drawn and written in (user: "it
+          // needs to be clear which voice the note presses are writing to"). The
+          // engine plays by pitch and never reads it. ADDITIVE: absent (or 0) is
+          // voice 1 / placed automatically, so every saved row reads byte for byte.
+          const vOf = (rn) => { const v = rn[2] | 0; return (v >= 1 && v <= 7) ? v : 0; };
           runs.map((rn) => (Array.isArray(rn) ? rn : []))
-              .map((rn) => [rn[0] | 0, rn[1] | 0])
+              .map((rn) => [rn[0] | 0, rn[1] | 0, vOf(rn)])
               .filter((rn) => rn[0] >= 0 && rn[0] < keepN && rn[1] >= 1)
               .sort((a, b) => a[0] - b[0])
               .forEach((rn) => {
                 // A SECOND RUN ON THE SAME CELL IS ONE RUN — keep the longer.
                 const last = cleaned[cleaned.length - 1];
-                if (last && last[0] === rn[0]) { last[1] = Math.max(last[1], rn[1]); return; }
-                cleaned.push([rn[0], rn[1]]);
+                if (last && last[0] === rn[0]) { if (rn[1] > last[1]) { last[1] = rn[1]; last[2] = rn[2]; } return; }
+                cleaned.push([rn[0], rn[1], rn[2]]);
               });
           for (let i = 0; i < cleaned.length; i++) {
             const nxt = (i + 1 < cleaned.length) ? cleaned[i + 1][0] : keepN;
             cleaned[i][1] = clamp(cleaned[i][1], 1, Math.max(1, nxt - cleaned[i][0]));
+            if (!cleaned[i][2]) cleaned[i].length = 2;     // no voice: the old two-number run
           }
           if (!cleaned.length) return;              // one representation for a silent row
           const row = { c: cleaned };
@@ -17121,6 +17128,24 @@
   if (!window.__v2FullMenus) {
     window.__v2FullMenus = true;
     document.addEventListener('click', (ev) => {
+      const tx = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fcxport, .v2-full .v2-fcloop');
+      if (tx && FULL) {
+        ev.preventDefault(); ev.stopPropagation();
+        const E = FULL.E, L = _fullLayer(E); if (!L) return;
+        if (tx.classList.contains('v2-fcxport')) {
+          const pb = document.getElementById('mix-bloom-play-btn'); if (pb) pb.click();
+          setTimeout(() => { try { refreshFull(E); } catch (e) {} }, 250);
+          return;
+        }
+        const pi = compLoopPart(L); if (pi < 0) { fullSay('\u21bb Loop needs parts \u2014 this area has no changes split into parts.'); return; }
+        const on = compLoopOn(L);
+        E._partLoop = on ? null : pi; E._passLock = null;
+        try { if (typeof window._ambCurPartRefresh === 'function') window._ambCurPartRefresh(E); } catch (e) {}
+        let nm = 'this part'; try { if (typeof _ambPartLabel === 'function') nm = _ambPartLabel(E.getCfg(), pi); } catch (e) {}
+        fullSay(on ? '\u21bb Loop off \u2014 the arrangement runs on' : '\u21bb Looping ' + nm + ' \u2014 play along with \u25cf Perf');
+        refreshFull(E);
+        return;
+      }
       const b = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fullmenu');
       if (!b || !FULL) return;
       ev.preventDefault(); ev.stopPropagation();
@@ -17642,6 +17667,18 @@
   const keysRemember = (on) => { KEYS_ON = !!on; try { localStorage.setItem('v2KeysOn', on ? '1' : '0'); } catch (e) {} };
   const COMP_PCS = [['C', 'C\u266f', 'D', 'D\u266f', 'E', 'F'], ['F\u266f', 'G', 'G\u266f', 'A', 'A\u266f', 'B']];
   const COMP_COL = ['#e5484d', '#f0a35e', '#e3c46d', '#2a9d8f', '#4a7aa0', '#9d5fd9', '#e9559f', '#16b6e8', '#14d39b', '#f5b301', '#f05a14', '#8b3fe0'];
+  // the part ↻ Loop holds for this layer: its own part when per-part, else the one playing
+  function compLoopPart(L) {
+    const E = FULL && FULL.E; if (!E) return -1;
+    const cfg = E.getCfg(), ps = (cfg.prog && Array.isArray(cfg.prog.parts)) ? cfg.prog.parts : [];
+    if (!ps.length) return -1;
+    const pi = (Number.isFinite(L.partFor) && (L.parts || L.partAll)) ? (L.partFor | 0) : (Number.isFinite(E._curPart) ? (E._curPart | 0) : 0);
+    return (pi >= 0 && pi < ps.length) ? pi : -1;
+  }
+  function compLoopOn(L) {
+    const E = FULL && FULL.E, pi = compLoopPart(L);
+    return !!(E && pi >= 0 && Number.isFinite(E._partLoop) && (E._partLoop | 0) === pi);
+  }
   function fullCompPanel(L) {
     const F = FULL;
     let keys = '';
@@ -17664,8 +17701,14 @@
       '<div class="v2-fcrow">' +
         '<button type="button" class="v2-fcb v2-fcperf' + (F.perf ? ' on' : '') + '" title="Record what you play in real time while the music plays \u2014 added to what is there">\u25cf Perf</button>' +
         '<button type="button" class="v2-fcb v2-fcstep' + (F.step ? ' on' : '') + '" title="Each key writes a note at the teal cursor, one grid step long, and the cursor moves on. Off = keys only audition.">\u270e Step</button>' +
-        '<button type="button" class="v2-fcb v2-fcrest" title="Move the cursor one grid step without writing (a held key keeps sounding through it)">Rest</button>' +
-        '<button type="button" class="v2-fcb v2-fcbar" title="Move the cursor to the next bar line">\u2938 Bar</button>' +
+        // ● PERF IS THE LOOPER (2026-10-16): play along and each note lands where you
+        // heard it, sounding from the next pass. Its two tools replace the cursor's —
+        // the transport, and the arrangement's own part loop (`E._partLoop`).
+        (F.perf
+          ? '<button type="button" class="v2-fcb v2-fcxport' + (F.E && F.E.timer ? ' on' : '') + '">' + (F.E && F.E.timer ? '\u25a0 Stop' : '\u25b6 Play') + '</button>' +
+            '<button type="button" class="v2-fcb v2-fcloop' + (compLoopOn(L) ? ' on' : '') + '" aria-pressed="' + compLoopOn(L) + '" title="Loop this part \u2014 it repeats instead of moving on">\u21bb Loop</button>'
+          : '<button type="button" class="v2-fcb v2-fcrest" title="Move the cursor one grid step without writing (a held key keeps sounding through it)">Rest</button>' +
+            '<button type="button" class="v2-fcb v2-fcbar" title="Move the cursor to the next bar line">\u2938 Bar</button>') +
         // ⊛ Gen · Wrap · Wraps behind More ▾ — but a Wrap that is COLLECTING shows on
         // the row, because pressing it again is how its chord gets written
         (F.wrap && F.wrap.on
@@ -17692,10 +17735,13 @@
       L.part.notes[i].dur = Math.max(1e-4, Math.min(1 - h.t, FULL.cur - h.t)); L.part.notes[i].hl = 1;
     });
   }
-  function compCommit(E, L, soundMidi) {
+  // `lite` (● Perf, the looper): NO phase re-anchor. A note played along was placed
+  // behind the scheduler, so the next pass is the first that can hold it anyway — and
+  // re-anchoring on every press made a looping part stumble at each one.
+  function compCommit(E, L, soundMidi, lite) {
     try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {}
     try { E.getCfg(); } catch (e) {}
-    try { if (E._v2Phase && _ambLiveApplyOK(E)) delete E._v2Phase['v2:' + (L.id | 0)]; } catch (e) {}
+    if (!lite) { try { if (E._v2Phase && _ambLiveApplyOK(E)) delete E._v2Phase['v2:' + (L.id | 0)]; } catch (e) {} }
     // THE VIEW FOLLOWS THE WRITING: a note written off the visible rows, or a
     // cursor run past the right edge, would be work you cannot see
     try {
@@ -17775,7 +17821,7 @@
     try { if (harmFollows(L)) nn.hx = 1; } catch (e) {}
     L.part.notes.push(nn);
     FULL.perfHeld.set(id, { t: at.t, midi: stored, t0: at.now, cyc: at.cyc });
-    compCommit(E, L, midi);
+    compCommit(E, L, midi, true);
     fullSay('\u25cf ' + noteName(midi) + ' at ' + compPos(L, at.t));
   }
   function compPerfUp(E, id) {
@@ -17783,7 +17829,7 @@
     if (!L || !h) return;
     const i = compFind(L, h); if (i < 0) return;
     L.part.notes[i].dur = Math.max(0.004, Math.min(1 - h.t, (audibleNow() - h.t0) / h.cyc));
-    compCommit(E, L);
+    compCommit(E, L, undefined, true);
   }
   // write MIDI pitches (SOUNDING) at the cursor as one unit: 'stack' = a chord
   // (all at the cursor), 'run' = one after another inside ONE step (a ⧉ group)

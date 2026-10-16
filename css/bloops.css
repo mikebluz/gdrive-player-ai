@@ -18398,6 +18398,7 @@ button.sch-passlab:hover, button.sch-passlab.on { border-color: #4b3b78; backgro
     .v2-fcperf { color: #ff8a8a; border-color: #6b2a2a; }
     .v2-fcperf.on { background: #4a1414; color: #fff; border-color: #ff6b6b; box-shadow: 0 0 10px rgba(255,107,107,.45); }
     .v2-fcstep.on { background: #0f2a28; color: #cffaf3; border-color: #2f8f80; }
+    .v2-fcxport.on, .v2-fcloop.on { background: #0f2a28; color: #cffaf3; border-color: #2f8f80; }
     /* ── THE ROLL EDITOR, ONE JOB PER ROW (2026-10-16, "overloaded and chaotic") ──
        header (Done · name · ▶ ↶ ↷ 🗑 ⋯) · the MODE tabs, full width · one options row
        (View ▾ · Notes ▾ · ⊞) · the drawing · the map · ⌨ Compose's dock · the readout

@@ -32,6 +32,19 @@
   const partAttrOf = (L) => ((L && Number.isFinite(L.partFor) && (L.parts || L.partAll) && typeof _ambPartAttr === 'function')
     ? _ambPartAttr(L.partFor | 0) : '');
   const LANEH = 46;                                     // a lane's height
+  // ── VOICES (2026-10-16, user: "it needs to be clear which voice the note presses
+  // are writing to, also there needs to be better color coding") ─────────────────
+  // A lane IS a voice — one note at a time — and each voice has its own colour, the
+  // same on its lane number, its chips and the "Writing to" chip. A run stores its
+  // voice (`[start, len, voice]`, 1-based, the normalizer keeps it; the engine plays
+  // by pitch and never reads it). Keys, ✎ Step and ● Live write to ONE target voice
+  // (`P.voice`) and replace only what that voice already holds; keys pressed
+  // together spread up the voices as a chord. The part's own hue moves to the
+  // block's edge, so a chip's colour has exactly one meaning.
+  const VOICE_COL = ['#5eead4', '#f5b04a', '#a78bfa', '#f472b6', '#60a5fa', '#a3e635', '#fb923c', '#e879f9'];
+  const vCol = (i) => VOICE_COL[((i | 0) % VOICE_COL.length + VOICE_COL.length) % VOICE_COL.length];
+  const vRun = (start, len, li) => (li >= 0 && li < 7 ? [start, len, li + 1] : [start, len]);
+  const runVoice = (r) => { const v = r && (r[2] | 0); return v >= 1 ? v - 1 : -1; };   // 0-based, -1 = none
 
   let P = null;   // { E, id, root, mode, cur, oct, hist:{u,r}, say, lanes, pins, sel, want, followCur }
   const layer = () => (P && P.E && (P.E.getCfg().layers || []).find((x) => x && x.id === P.id)) || null;
@@ -67,7 +80,7 @@
   // what it actually plays, snapped to the steps (shown, not stored, until you edit)
   function pitchedRuns(L, E0) {
     const rw = rowsOf(L), out = {};
-    if (rw) { Object.keys(rw).forEach((k) => { out[k | 0] = ((rw[k] && rw[k].c) || []).map((r) => [r[0] | 0, Math.max(1, r[1] | 0)]); }); return out; }
+    if (rw) { Object.keys(rw).forEach((k) => { out[k | 0] = ((rw[k] && rw[k].c) || []).map((r) => (r[2] ? [r[0] | 0, Math.max(1, r[1] | 0), r[2] | 0] : [r[0] | 0, Math.max(1, r[1] | 0)])); }); return out; }
     const E = E0 || (P && P.E), cfg = E.getCfg(), cells = cellsOf(L);
     let cyc = 4; try { cyc = V2.cycleSec(L, cfg); } catch (e) {}
     let ns = [];
@@ -161,7 +174,7 @@
       + (V2.GRIDS || []).map(([v, lab]) => '<option value="' + v + '"' + (v === gvOf(L) ? ' selected' : '') + '>' + esc(lab) + '</option>').join('') + '</select></label></div>';
     // compose panel
     if (P.mode === 'compose') {
-      h += '<div class="pe-comp">' + liveRowHTML(L);
+      h += '<div class="pe-comp">' + liveRowHTML(L) + (kit ? '' : voiceRowHTML(L));
       if (kit) {
         h += '<div class="pe-pads">' + (V2.LANE_NAMES || []).map((nm, li) => '<button type="button" class="pe-pad" data-pe="pad" data-li="' + li + '" style="background:' + LANE_COL[li % LANE_COL.length] + '">' + esc(nm) + '</button>').join('') + '</div>';
       } else {
@@ -181,7 +194,7 @@
     // step lines up down the page. Each row is its own `.pe-grid` (`data-c0`), and a hold
     // that crosses a row edge carries on in the next.
     const lanes = kit ? null : laneSplit(pitchedRuns(L));
-    const nLanes = kit ? (V2.LANE_NAMES || []).length : Math.max(1, lanes.length, P.want | 0);
+    const nLanes = kit ? (V2.LANE_NAMES || []).length : Math.max(1, lanes.length, P.want | 0, (P.voice | 0) + 1);
     P.lanes = lanes;
     const lanesK = kit ? lanesOf(L) : null;
     const cw = 100 / page;
@@ -197,11 +210,12 @@
         h += '<div class="pe-segrow"><div class="pe-gutcol' + (kit ? ' kit' : ' v') + '">';
         for (let li = 0; li < nLanes; li++) {
           h += kit ? '<span class="pe-lane" style="height:' + LANEH + 'px"><i style="background:' + LANE_COL[li % LANE_COL.length] + '"></i>' + esc((V2.LANE_NAMES || [])[li] || '') + '</span>'
-            : '<span class="pe-lane" style="height:' + LANEH + 'px" title="Voice ' + (li + 1) + '"><i style="background:' + NOTE_C + '"></i>' + (li + 1) + '</span>';
+            : '<button type="button" class="pe-lane pe-vlane' + (li === (P.voice | 0) ? ' pe-target' : '') + '" data-pe="voice" data-v="' + li + '" style="height:' + LANEH + 'px;--vc:' + vCol(li) + '" aria-label="Voice ' + (li + 1) + (li === (P.voice | 0) ? ', being written to' : ' — tap to write to it') + '" title="Voice ' + (li + 1) + ' — tap to write to it"><i></i>' + (li + 1) + '</button>';
         }
-        h += '</div><div class="pe-grid" data-c0="' + a0 + '" data-cols="' + cols + '" data-rows="' + nLanes + '" data-rowh="' + LANEH + '" style="height:' + (nLanes * LANEH) + 'px">' + gridBg(nLanes, LANEH, page, a0, spb, null, null, cols);
+        h += '</div><div class="pe-grid" data-c0="' + a0 + '" data-cols="' + cols + '" data-rows="' + nLanes + '" data-rowh="' + LANEH + '" style="height:' + (nLanes * LANEH) + 'px">' + gridBg(nLanes, LANEH, page, a0, spb, null, null, cols)
+          + (kit ? '' : '<span class="pe-tgtrow" style="top:' + ((P.voice | 0) * LANEH) + 'px;height:' + LANEH + 'px;--vc:' + vCol(P.voice | 0) + '"></span>');
         for (let li = 0; li < nLanes; li++) {
-          const col = kit ? LANE_COL[li % LANE_COL.length] : NOTE_C;
+          const col = kit ? LANE_COL[li % LANE_COL.length] : vCol(li);
           for (let k = 0; k < cols; k++) {
             const st = a0 + k; let x = 'left:calc(' + (k * cw) + '% + 2px);width:calc(' + cw + '% - 4px);top:' + (li * LANEH + 5) + 'px;height:' + (LANEH - 10) + 'px';
             let cls = 'pe-st0', lab = '', bg = '';
@@ -266,10 +280,9 @@
   // where it was HEARD (`V2.cyclePosNow`, the playhead's own clock), snapped to
   // the grid; how long the key is held is the note's length. Overdub: what you
   // play is ADDED, a note at the same pitch and step replacing the old one.
-  // WHEN A PASS IS KEPT: just before it ends, ahead of the scheduler's runway, so
-  // the next pass plays it — a write at the boundary itself would land after the
-  // next pass was already scheduled. Notes in that last stretch go in with the
-  // following write (one pass later). Each write is one ↶ Undo.
+  // WHEN IT SOUNDS: each note is written the moment you press (see `liveDown`) and
+  // plays from the next pass — it was played behind the scheduler, so the next
+  // window is the first that can hold it. Each pass is one ↶ Undo.
   const playingNow = () => !!(P && P.E && P.E.timer);
   function loopPartOf(L) {
     const cfg = P.E.getCfg(), ps = (cfg.prog && Array.isArray(cfg.prog.parts)) ? cfg.prog.parts : [];
@@ -281,78 +294,78 @@
     try { if (typeof _ambPartLabel === 'function') nm = _ambPartLabel(cfg, pi); } catch (e) {}
     return { pi, nm };
   }
+  // WRITING TO — the target voice, in its colour, beside the others and a new one
+  function voiceRowHTML(L) {
+    const n = Math.max(1, (P.lanes || []).length, P.want | 0, (P.voice | 0) + 1), cur = P.voice | 0;
+    let h = '<div class="pe-vrow"><span class="pe-vlab">Writing to</span>';
+    for (let i = 0; i < Math.min(7, n); i++) {
+      h += '<button type="button" class="pe-vchip' + (i === cur ? ' on' : '') + '" data-pe="voice" data-v="' + i + '" style="--vc:' + vCol(i) + '" aria-pressed="' + (i === cur) + '"><i></i>Voice ' + (i + 1) + '</button>';
+    }
+    if (n < 7) h += '<button type="button" class="pe-vchip pe-vnew" data-pe="voice" data-v="' + n + '" style="--vc:' + vCol(n) + '">＋ Voice</button>';
+    return h + '</div>';
+  }
   function liveRowHTML(L) {
     const pl = loopPartOf(L), looping = !!(pl && Number.isFinite(P.E._partLoop) && (P.E._partLoop | 0) === pl.pi);
-    const n = P.rec ? P.rec.buf.length : 0;
     return '<div class="pe-live">'
       + '<button type="button" class="pe-cb pe-livebtn' + (P.live ? ' on' : '') + '" data-pe="live" aria-pressed="' + !!P.live + '" title="Record what you play while it plays — each pass is kept and plays back on the next">● Live</button>'
       + '<button type="button" class="pe-cb pe-xport' + (playingNow() ? ' on' : '') + '" data-pe="xport">' + (playingNow() ? '■ Stop' : '▶ Play') + '</button>'
       + (pl ? '<label class="pe-loopchk"><input type="checkbox" data-pe="ploop"' + (looping ? ' checked' : '') + '><span>↻ Loop ' + esc(pl.nm) + '</span></label>' : '')
-      + (P.live ? '<span class="pe-livest' + (playingNow() ? ' rec' : '') + '">' + (playingNow() ? '● REC' + (n ? ' · ' + n + ' this pass' : '') : 'press ▶ Play to record') + '</span>' : '')
+      + (P.live ? '<span class="pe-livest' + (playingNow() ? ' rec' : '') + '">' + (playingNow() ? '● REC → Voice ' + ((P.voice | 0) + 1) : 'press ▶ Play to record') + '</span>' : '')
       + '</div>';
   }
+  // A LIVE PRESS IS WRITTEN THE MOMENT IT HAPPENS (2026-10-16, user: "i can't tell
+  // where notes go or when they go … there's a lag between pressing … and the note
+  // showing up"). It used to wait for the end of the pass. It no longer needs to: a
+  // note placed where it was HEARD is behind the scheduler, so a LIGHT commit (no
+  // re-anchor) is picked up on the next pass by itself — the looper's own rule.
+  // The chip appears on the press, in the target voice's colour; the release sets
+  // its length. One ↶ Undo per pass.
   function liveDown(ev, kb) {
     const L = layer(); if (!L) return false;
     const at = V2.cyclePosNow ? V2.cyclePosNow(P.E, L, 0) : null;
     if (!at) return false;                              // not sounding yet: the plain write-at-cursor
-    const kit = isKit(L);
-    const hold = { kit, f0: at.f, pass: at.pass, cyc: at.cyc };
-    if (kit) { hold.li = +kb.getAttribute('data-li'); try { if (V2.hitLane) V2.hitLane(P.E, L, hold.li); } catch (e) {} }   // you hear the drum as you play it
-    else { hold.m = clamp((P.oct + 1) * 12 + (+kb.getAttribute('data-pc')), 0, 127); hear(L, hold.m); }
+    const kit = isKit(L), cells = cellsOf(L);
+    const start = Math.round(at.f * cells) % cells;
+    if (P.rec.undoPass !== at.pass) { beginEdit(L); P.rec.undoPass = at.pass; }
+    const hold = { kit, f0: at.f, pass: at.pass, start };
+    if (kit) {
+      hold.li = +kb.getAttribute('data-li');
+      try { if (V2.hitLane) V2.hitLane(P.E, L, hold.li); } catch (e) {}
+      const row = lanesOf(L)[hold.li] || (lanesOf(L)[hold.li] = []); row[start] = 1;
+      P.say = '● ' + ((V2.LANE_NAMES || [])[hold.li] || 'Hit') + ' at step ' + (start + 1);
+    } else {
+      hold.m = clamp((P.oct + 1) * 12 + (+kb.getAttribute('data-pc')), 0, 127);
+      hear(L, hold.m);
+      // keys pressed TOGETHER spread up the voices as a chord
+      const lr = P.rec.lastDown, chord = lr && Date.now() - lr.t < 90 && lr.start === start;
+      hold.li = chord ? clamp(lr.li + 1, 0, 6) : (P.voice | 0);
+      P.rec.lastDown = { t: Date.now(), start, li: hold.li };
+      ensureRows(L);
+      clearVoice(L, hold.li, start, start + 1);
+      const rows = L.part.pitch.rows, row = rows[String(hold.m)] || (rows[String(hold.m)] = { c: [] });
+      row.c = row.c.filter((r) => !(start >= r[0] && start < r[0] + r[1]));
+      row.c.push(vRun(start, 1, hold.li));
+      P.pins[hold.m + ':' + start] = hold.li;
+      P.say = '● ' + nameOf(hold.m) + ' → Voice ' + (hold.li + 1) + ' at step ' + (start + 1);
+    }
     P.liveTook = true;                                  // the click that follows must not write too
+    liteCommit();
     const up = () => {
       document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
-      if (!P) return;
+      if (!P || hold.kit) return;
       const L2 = layer(); if (!L2) return;
-      const cells = cellsOf(L2), a2 = V2.cyclePosNow(P.E, L2, 0);
-      const durF = !a2 ? 1 / cells : (a2.pass === hold.pass ? a2.f - hold.f0 : (1 - hold.f0) + a2.f);
-      const start = Math.round(hold.f0 * cells) % cells;
-      const len = hold.kit ? 1 : clamp(Math.round(durF * cells), 1, cells - start);
-      P.rec.buf.push({ kit: hold.kit, m: hold.m, li: hold.li, start, len, pass: hold.pass });
-      P.say = (hold.kit ? ((V2.LANE_NAMES || [])[hold.li] || 'Hit') : nameOf(hold.m)) + ' at step ' + (start + 1) + ' — kept at the end of this pass';
-      paint();
+      const cells2 = cellsOf(L2), a2 = V2.cyclePosNow(P.E, L2, 0);
+      const durF = !a2 ? 0 : (a2.pass === hold.pass ? a2.f - hold.f0 : (1 - hold.f0) + a2.f);
+      const len = clamp(Math.round(durF * cells2), 1, cells2 - hold.start);
+      if (len <= 1) return;                             // a tap stays one step
+      const rows = (L2.part.pitch || {}).rows || {}, row = rows[String(hold.m)];
+      const run = row && (row.c || []).find((r) => (r[0] | 0) === hold.start); if (!run) return;
+      clearVoice(L2, hold.li, hold.start + 1, hold.start + len);   // the hold takes its own voice's steps
+      run[1] = len;
+      liteCommit();
     };
     document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
     return true;
-  }
-  // write the buffered notes into the pattern — ONE undo step, and a LIGHT commit:
-  // no voice cancel and no phase re-anchor (the layer must not stumble mid-play)
-  function liveFlush(L, notes) {
-    if (!notes.length) return;
-    beginEdit(L);
-    if (isKit(L)) notes.forEach((n) => { const row = lanesOf(L)[n.li] || (lanesOf(L)[n.li] = []); row[n.start] = 1; });
-    else {
-      ensureRows(L);
-      const rows = L.part.pitch.rows;
-      notes.forEach((n) => {
-        const row = rows[String(n.m)] || (rows[String(n.m)] = { c: [] });
-        row.c = row.c.filter((r) => !(n.start < r[0] + r[1] && r[0] < n.start + n.len));
-        row.c.push([n.start, n.len]);
-      });
-    }
-    try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {}
-    try { P.E.getCfg(); } catch (e) {}
-    P.say = '● Pass kept — ' + notes.length + ' note' + (notes.length === 1 ? '' : 's') + ' added; it plays them from the next pass';
-    paint();
-  }
-  // called every frame from the playhead loop
-  function liveTick(L) {
-    if (!P.live || !P.rec) return;
-    const at = V2.cyclePosNow ? V2.cyclePosNow(P.E, L, 0) : null;
-    if (!at) {                                          // stopped: keep whatever was played
-      if (P.rec.buf.length && !playingNow()) { const b = P.rec.buf; P.rec.buf = []; liveFlush(L, b); }
-      return;
-    }
-    // the runway: the scheduler is ~1.4 s ahead of the clock, and the speaker trails
-    // the clock by the output lag (the phone's broadcast) — write before both
-    let lag = 0; try { lag = (typeof window._bloopsMseOutLag === 'function') ? (+window._bloopsMseOutLag() || 0) : 0; } catch (e) {}
-    const H = 1.6 + lag, flushAt = Math.max(0.5, 1 - H / at.cyc);
-    if (at.f >= flushAt && P.rec.kept !== at.pass) {
-      P.rec.kept = at.pass;
-      const take = P.rec.buf;                           // everything played since the last write
-      P.rec.buf = [];
-      liveFlush(L, take);
-    }
   }
   // ✎ ONE STEP (2026-10-06, user: "user needs to be able to edit individual steps (notes,
   // length, etc)"). A tap on a sounding chip SELECTS it; this panel edits it. Pitched: its
@@ -425,7 +438,7 @@
     if (!nx.remove) {
       const b = rows[String(nx.m)] || (rows[String(nx.m)] = { c: [] });
       b.c = b.c.filter((r) => !(nx.start < r[0] + r[1] && r[0] < nx.start + nx.len));
-      b.c.push([nx.start, nx.len]);
+      b.c.push(run[2] ? [nx.start, nx.len, run[2]] : [nx.start, nx.len]);
       if (Number.isFinite(pin)) { delete P.pins[s0.m + ':' + s0.start]; P.pins[nx.m + ':' + nx.start] = pin; }
       P.sel = { m: nx.m, start: nx.start };
       if (nx.m !== s0.m) hear(L, nx.m);
@@ -474,12 +487,12 @@
   // session): placed or re-pitched notes are seated first, the rest fill in around them.
   function laneSplit(runs) {
     const all = [], pins = (P && P.pins) || {};
-    Object.keys(runs).forEach((m) => (runs[m] || []).forEach((r) => all.push({ m: m | 0, s: r[0] | 0, l: Math.max(1, r[1] | 0) })));
+    Object.keys(runs).forEach((m) => (runs[m] || []).forEach((r) => all.push({ m: m | 0, s: r[0] | 0, l: Math.max(1, r[1] | 0), v: runVoice(r) })));
     all.sort((a, b) => a.s - b.s || b.m - a.m);
     const lanes = [], free = (li, n) => !(lanes[li] || []).some((q) => n.s < q.s + q.l && q.s < n.s + n.l);
     const rest = [];
     all.forEach((n) => {
-      const pl = pins[n.m + ':' + n.s];
+      const pp = pins[n.m + ':' + n.s], pl = Number.isFinite(pp) ? pp : (n.v >= 0 ? n.v : null);
       if (Number.isFinite(pl) && free(pl, n)) { while (lanes.length <= pl) lanes.push([]); lanes[pl].push(n); } else rest.push(n);
     });
     rest.forEach((n) => {
@@ -518,7 +531,28 @@
     a.c = a.c.filter((r) => r !== run); if (!a.c.length) delete rows[String(from)];
     const b = rows[String(to)] || (rows[String(to)] = { c: [] });
     b.c = b.c.filter((r) => !(start < r[0] + r[1] && r[0] < start + run[1]));      // the chip lands on its own step
-    b.c.push([start, run[1]]);
+    b.c.push(run[2] ? [start, run[1], run[2]] : [start, run[1]]);
+  }
+  // CLEAR ONE VOICE over a span — what a write to the target voice replaces. Read off
+  // the lanes as DRAWN (`P.lanes`), so a run that never stored a voice is cleared from
+  // the lane it shows in; by pitch and start, never by reference (the orphan trap).
+  function clearVoice(L, li, a, z) {
+    const rows = L.part.pitch.rows; if (!rows) return;
+    ((P.lanes || [])[li] || []).forEach((q) => {
+      if (!(q.s < z && a < q.s + q.l)) return;
+      const row = rows[String(q.m)]; if (!row) return;
+      row.c = (row.c || []).filter((r) => (r[0] | 0) !== q.s);
+      if (!row.c.length) delete rows[String(q.m)];
+      delete P.pins[q.m + ':' + q.s];
+    });
+  }
+  // a LIGHT commit: saved and live, and NO phase re-anchor or voice cancel — a
+  // playing loop must not stumble (the scheduler reads the rows on its next window,
+  // which is where a note played a moment ago belongs: the next pass)
+  function liteCommit() {
+    try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {}
+    try { P.E.getCfg(); } catch (e) {}
+    paint();
   }
 
   // ── ✎ DRAW: tap = on/off · drag ↕ = pitch · drag → = hold (kit: paint) ───────
@@ -571,7 +605,8 @@
       else {
         const m = pitchFor(L, at.ri, at.col), rows = L.part.pitch.rows, row = rows[String(m)] || (rows[String(m)] = { c: [] });
         row.c = row.c.filter((r) => !(at.col >= r[0] && at.col < r[0] + r[1]));
-        row.c.push([at.col, 1]);
+        row.c.push(vRun(at.col, 1, at.ri));
+        P.voice = at.ri;
         DR = { kit: false, m, m0: m, start: at.col, existed: false, moved: false, axis: null, x0: ev.clientX, y0: ev.clientY };
         P.pins[m + ':' + at.col] = at.ri;
         hear(L, m);
@@ -655,7 +690,7 @@
       const at2 = s0.start + run[1]; if (at2 + run[1] > cellsOf(L)) { P.say = 'no room after it'; paint(); return; }
       beginEdit(L);
       const row = L.part.pitch.rows[String(s0.m)];
-      row.c = row.c.filter((r) => !(at2 < r[0] + r[1] && r[0] < at2 + run[1])); row.c.push([at2, run[1]]);
+      row.c = row.c.filter((r) => !(at2 < r[0] + r[1] && r[0] < at2 + run[1])); row.c.push(run[2] ? [at2, run[1], run[2]] : [at2, run[1]]);
       const pl = P.pins[s0.m + ':' + s0.start]; if (Number.isFinite(pl)) P.pins[s0.m + ':' + at2] = pl;
       P.sel = { m: s0.m, start: at2 }; P.say = nameOf(s0.m) + ' copied to step ' + (at2 + 1); commit(L); return;
     }
@@ -676,10 +711,11 @@
         rows[k].c = (rows[k].c || []).filter((r) => (r[0] | 0) !== s0.start);
         if (!rows[k].c.length) delete rows[k];
       });
-      tones.slice(1).forEach((m) => {
+      const v0 = (() => { const ln = (P.lanes || []).findIndex((l2) => (l2 || []).some((q) => q.m === s0.m && q.s === s0.start)); return ln >= 0 ? ln : 0; })();
+      tones.slice(1).forEach((m, i) => {
         const row = rows[String(m)] || (rows[String(m)] = { c: [] });
         row.c = row.c.filter((r) => !(s0.start < r[0] + r[1] && r[0] < s0.start + run[1]));
-        row.c.push([s0.start, run[1]]);
+        row.c.push(vRun(s0.start, run[1], v0 + 1 + i));
       });
       P.say = want === 1 ? nameOf(s0.m) + ' alone' : tones.map(nameOf).join(' · ');
       hear(L, s0.m); commit(L); return;
@@ -730,10 +766,15 @@
       else if (rowsOf(L)) Object.keys(L.part.pitch.rows).forEach((k) => { const rw = L.part.pitch.rows[k]; rw.c = rw.c.filter((r) => r[0] !== P.cur); if (!rw.c.length) delete L.part.pitch.rows[k]; });
       P.say = 'step ' + (P.cur + 1) + ' cleared'; commit(L); return;
     }
+    if (a === 'voice') {
+      P.voice = clamp(+b.getAttribute('data-v') | 0, 0, 6);
+      if (P.voice >= (P.lanes || []).length) P.want = Math.max(P.want | 0, P.voice + 1);   // a new voice gets its lane
+      P.say = 'Writing to Voice ' + (P.voice + 1);
+      paint(); return;
+    }
     if (a === 'live') {
-      P.live = !P.live; if (!P.rec) P.rec = { buf: [], kept: null };
-      if (!P.live && P.rec.buf.length) { const b0 = P.rec.buf; P.rec.buf = []; liveFlush(L, b0); }
-      P.say = P.live ? (playingNow() ? '● Live — play along; each pass keeps what you played' : '● Live — press ▶ Play, then play along') : 'Live off';
+      P.live = !P.live; if (!P.rec) P.rec = { undoPass: null, lastDown: null };
+      P.say = P.live ? (playingNow() ? '● Live — play along; a note sounds from the next pass' : '● Live — press ▶ Play, then play along') : 'Live off';
       paint(); return;
     }
     if (a === 'xport') {
@@ -754,12 +795,16 @@
     if (a === 'key') {
       const m = clamp((P.oct + 1) * 12 + (+b.getAttribute('data-pc')), 0, 127);
       hear(L, m);
+      const together = Date.now() - chordAt < 90 && chordCol >= 0;
+      const li = together ? clamp((P.chordV | 0) + 1, 0, 6) : (P.voice | 0);
+      P.chordV = li;
       writeAtCursor(L, (col) => {
         ensureRows(L);
+        clearVoice(L, li, col, col + 1);
         const rows = L.part.pitch.rows, row = rows[String(m)] || (rows[String(m)] = { c: [] });
         row.c = row.c.filter((r) => !(col >= r[0] && col < r[0] + r[1]));
-        row.c.push([col, 1]);
-        P.say = nameOf(m) + ' at step ' + (col + 1);
+        row.c.push(vRun(col, 1, li));
+        P.say = nameOf(m) + ' → Voice ' + (li + 1) + ' at step ' + (col + 1);
       });
       return;
     }
@@ -837,7 +882,18 @@
   .pe-st1{box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
   .pe-st1.cs{border-top-right-radius:0;border-bottom-right-radius:0}
   .pe-st1.cm{border-radius:0}.pe-st1.ce{border-top-left-radius:0;border-bottom-left-radius:0}
-  .pe-st1.ook{box-shadow:inset 0 0 0 2px #f5b04a}
+  .pe-st1.ook{box-shadow:none;outline:2px dashed rgba(255,255,255,.9);outline-offset:-4px}
+  .pe-gutcol.v .pe-vlane{width:100%;border:0;border-bottom:1px solid #1d1d33;border-left:4px solid var(--vc);background:transparent;color:var(--vc);font:800 12px 'Segoe UI',sans-serif;padding:0;cursor:pointer}
+  .pe-gutcol.v .pe-vlane.pe-target{background:color-mix(in srgb,var(--vc) 22%,#14142a);color:#fff}
+  .pe-tgtrow{position:absolute;left:0;right:0;pointer-events:none;background:color-mix(in srgb,var(--vc) 9%,transparent);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--vc) 55%,transparent)}
+  .pe-vrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;min-width:0}
+  .pe-vlab{font:700 12px 'Segoe UI',sans-serif;color:#8d8ab0}
+  .pe-vchip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid #2d2d4a;background:#11111f;color:#c9c4ee;font:700 12.5px 'Segoe UI',sans-serif}
+  .pe-vchip i{width:10px;height:10px;border-radius:5px;background:var(--vc)}
+  .pe-vchip.on{border-color:var(--vc);background:color-mix(in srgb,var(--vc) 22%,#11111f);color:#fff;box-shadow:0 0 0 1px var(--vc)}
+  .pe-vchip.pe-vnew{border-style:dashed;color:#a9a6c7}
+  .pe[data-part] .pe-seghd b{color:var(--pt)}
+  .pe[data-part] .pe-segrow{box-shadow:inset 3px 0 0 var(--pt)}
   .pe-st.pe-now.pe-st0{background:rgba(94,234,212,.16)}
   .pe-live{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
   .pe-live .pe-cb{flex:0 0 auto;min-width:88px}
@@ -865,7 +921,7 @@
   .v2-patthumb .pt-c{min-width:0;border-radius:3px;background:#1a1a30;border:1px solid #26264a;box-sizing:border-box;overflow:visible;white-space:nowrap;position:relative;font:800 9.5px 'Segoe UI',sans-serif;color:#0b0b18;line-height:18px;padding-left:2px}
   .v2-patthumb .pt-c.bar{box-shadow:-2px 0 0 #4a4a6e}
   .v2-patthumb .pt-c.on{background:#5b93e0;border-color:#5b93e0;z-index:1}
-  [data-part] .v2-patthumb .pt-c.on{background:var(--pt);border-color:var(--pt)}
+  .v2-patthumb .pt-c.on{background:var(--vc,#5b93e0);border-color:var(--vc,#5b93e0)}
   .v2-patthumb .pt-c.cs{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:-2px}
   .v2-patthumb .pt-c.cm{border-radius:0;margin-left:-2px;margin-right:-2px}.v2-patthumb .pt-c.ce{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:-2px}
   .v2-patthumb em{position:absolute;right:6px;bottom:5px;padding:2px 8px;border-radius:8px;border:1px solid #2f8f80;background:rgba(15,42,40,.92);color:#cffaf3;font:700 11px 'Segoe UI',sans-serif;font-style:normal}
@@ -915,7 +971,7 @@
           }
           if (k > g.a && k % spb === 0) cls += ' bar';
           const lab = (n && (k === n.s || k === g.a) && cellW * Math.min(n.s + n.l, g.z) - cellW * k >= 22) ? nameOf(n.m) : '';
-          h += '<span class="' + cls + '">' + lab + '</span>';
+          h += '<span class="' + cls + '"' + (n ? ' style="--vc:' + vCol(li) + '"' : '') + '>' + lab + '</span>';
         }
         h += '</span>';
       }
@@ -955,7 +1011,7 @@
         const cfg = P.E._cfg || P.E.getCfg();
         const L = ((cfg && cfg.layers) || []).find((x) => x && x.id === P.id);
         if (L && V2.stepNow) i = V2.stepNow(P.E, L, cellsOf(L));
-        if (L) liveTick(L);
+
       } catch (e) { i = null; }
       if (i !== P._ph) {
         P._ph = i;
@@ -971,8 +1027,6 @@
     const E = P.E;
     try { V2.previewKill && V2.previewKill(E, { id: P.id }); } catch (e) {}
     try { if (P._raf) cancelAnimationFrame(P._raf); } catch (e) {}
-    // closing mid-take keeps what was played (the Live switch's own off does the same)
-    try { if (P.rec && P.rec.buf.length) { const L0 = layer(); if (L0) { const b0 = P.rec.buf; P.rec.buf = []; liveFlush(L0, b0); } } } catch (e) {}
     try { P.root.remove(); } catch (e) {}
     P = null;
     try { V2.render(E); } catch (e) {}

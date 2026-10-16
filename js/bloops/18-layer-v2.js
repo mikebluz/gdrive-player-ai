@@ -13076,7 +13076,30 @@
     if (V2.formOf(L) === 'steps') { try { stepsSync(host, L); } catch (e) {} return; }
     const cv = host.querySelector('.v2-vizcv'), lab = host.querySelector('.v2-vizlab');
     if (!cv || !cv.getContext) return;
-    const w = Math.max(80, Math.round(cv.clientWidth || host.clientWidth || 300));
+    // NEVER DRAW AT A GUESSED WIDTH (2026-10-16, "why does roll graphic look distorted").
+    // A card hidden behind a full-screen sheet (the Pattern editor, Generate, ⤢ — each
+    // hides the page) measures 0 wide; the old `|| 300` drew the bitmap 300 px wide, and
+    // when the page came back it was shown at the card's real width — stretched ~3× —
+    // until something happened to redraw it. Now a hidden canvas waits, and a
+    // ResizeObserver redraws whenever its real size stops matching the bitmap.
+    {
+      const L_id = L.id;
+      cv._v2redraw = () => {
+        try {
+          const L2 = ((E.getCfg() || {}).layers || []).find((x) => x && x.id === L_id);
+          if (L2 && card.isConnected) drawPartViz(card, L2, E);
+        } catch (e) {}
+      };
+      if (!cv._v2ro && typeof ResizeObserver === 'function') {
+        cv._v2ro = new ResizeObserver(() => {
+          const d0 = Math.min(3, (window.devicePixelRatio || 1));
+          if (cv.clientWidth > 0 && Math.abs(Math.round(cv.clientWidth * d0) - cv.width) > 2 && cv._v2redraw) cv._v2redraw();
+        });
+        try { cv._v2ro.observe(cv); } catch (e) {}
+      }
+    }
+    if (!(cv.clientWidth > 0) && !(host.clientWidth > 0)) return;   // hidden: drawn when it is seen
+    const w = Math.max(80, Math.round(cv.clientWidth || host.clientWidth));
     const dpr = Math.min(3, (window.devicePixelRatio || 1));
     const phone = window.innerWidth <= 540;
     const FV = (FULL && FULL.id === (L.id | 0)) ? FULL : null;

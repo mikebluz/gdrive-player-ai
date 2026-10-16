@@ -319,11 +319,17 @@
   }
   function liveRowHTML(L) {
     const pl = loopPartOf(L), looping = !!(pl && Number.isFinite(P.E._partLoop) && (P.E._partLoop | 0) === pl.pi);
+    // ● RECORD IS PLAY + RECORD IN ONE PRESS (2026-10-16, user: "the Live button should
+    // just be a record/play in one button") — it starts the transport (count-in first,
+    // if on) and records; recording, it is ■ Stop and ends both. ▶ Play listens without
+    // recording; pressed while recording it PUNCHES OUT (the music plays on), and
+    // ● Record pressed while just playing punches IN.
+    const rec = !!P.live && xportShows(), play = xportShows() && !P.live;
     return '<div class="pe-live">'
-      + '<button type="button" class="pe-cb pe-livebtn' + (P.live ? ' on' : '') + '" data-pe="live" aria-pressed="' + !!P.live + '" title="Record what you play while it plays — each pass is kept and plays back on the next">● Live</button>'
-      + '<button type="button" class="pe-cb pe-xport' + (xportShows() ? ' on' : '') + '" data-pe="xport" aria-pressed="' + xportShows() + '">' + (xportShows() ? '■ Stop' : '▶ Play') + '</button>'
+      + '<button type="button" class="pe-cb pe-livebtn' + (rec ? ' on' : '') + '" data-pe="live" aria-pressed="' + rec + '" title="Play and record — what you play is written as it plays and sounds from the next pass">' + (rec ? '■ Stop' : '● Record') + '</button>'
+      + '<button type="button" class="pe-cb pe-xport' + (play ? ' on' : '') + '" data-pe="xport" aria-pressed="' + play + '" title="' + (rec ? 'Stop recording — the music plays on' : 'Play without recording') + '">' + (play ? '■ Stop' : '▶ Play') + '</button>'
       + (pl ? '<label class="pe-loopchk"><input type="checkbox" data-pe="ploop"' + (looping ? ' checked' : '') + '><span>↻ Loop ' + esc(pl.nm) + '</span></label>' : '')
-      + (P.live ? '<span class="pe-livest' + (playingNow() ? ' rec' : '') + '">' + (playingNow() ? '● REC → Voice ' + ((P.voice | 0) + 1) : 'press ▶ Play to record') + '</span>' : '')
+      + (rec ? '<span class="pe-livest rec">● REC → ' + (isKit(L) ? 'drums' : 'Voice ' + ((P.voice | 0) + 1)) + '</span>' : '')
       + '</div>';
   }
   // A LIVE PRESS IS WRITTEN THE MOMENT IT HAPPENS (2026-10-16, user: "i can't tell
@@ -809,17 +815,26 @@
       P.say = 'Writing to Voice ' + (P.voice + 1);
       paint(); return;
     }
+    const xport = (want) => {                           // start / stop the transport; the face flips NOW
+      if (want === playingNow()) return;
+      P.xportWant = want; P.xportAt = Date.now();
+      const pb = document.getElementById('mix-bloom-play-btn');
+      if (pb) pb.click();
+    };
     if (a === 'live') {
-      P.live = !P.live; if (!P.rec) P.rec = { undoPass: null, lastDown: null };
-      P.say = P.live ? (playingNow() ? '● Live — play along; a note sounds from the next pass' : '● Live — press ▶ Play, then play along') : 'Live off';
+      if (!P.rec) P.rec = { undoPass: null, lastDown: null };
+      if (P.live && xportShows()) { P.live = false; xport(false); P.say = 'Stopped'; }        // ■ Stop: both
+      else {
+        P.live = true;
+        if (!playingNow()) xport(true);
+        P.say = '● Recording — play along; each note sounds from the next pass';
+      }
       paint(); return;
     }
     if (a === 'xport') {
-      P.xportWant = !playingNow(); P.xportAt = Date.now();
-      paint();                                          // the face flips NOW
-      const pb = document.getElementById('mix-bloom-play-btn');
-      if (pb) pb.click();
-      return;
+      if (P.live && xportShows()) { P.live = false; P.say = 'Recording stopped — the music plays on'; paint(); return; }   // punch out
+      xport(!playingNow());
+      paint(); return;
     }
     if (a === 'ploop') {
       const pl = loopPartOf(L); if (!pl) return;
@@ -1056,7 +1071,7 @@
       // the transport changed (here or anywhere): the ▶/■ follows it
       const pn = playingNow();
       if (P.xportWant != null && (pn === P.xportWant || Date.now() - (P.xportAt || 0) > 4000)) { P.xportWant = null; P._lastPlay = pn; paint(); }
-      else if (P.xportWant == null && pn !== P._lastPlay) { P._lastPlay = pn; paint(); }
+      else if (P.xportWant == null && pn !== P._lastPlay) { P._lastPlay = pn; if (!pn) P.live = false; paint(); }
       if (i !== P._ph) {
         P._ph = i;
         P.root.querySelectorAll('.pe-st.pe-now').forEach((c) => c.classList.remove('pe-now'));

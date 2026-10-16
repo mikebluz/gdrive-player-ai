@@ -893,7 +893,7 @@
   .pe-st1.ook{box-shadow:none;outline:2px dashed rgba(255,255,255,.9);outline-offset:-4px}
   .pe-gutcol.v .pe-vlane{width:100%;border:0;border-bottom:1px solid #1d1d33;border-left:4px solid var(--vc);background:transparent;color:var(--vc);font:800 12px 'Segoe UI',sans-serif;padding:0;cursor:pointer}
   .pe-gutcol.v .pe-vlane.pe-target{background:color-mix(in srgb,var(--vc) 22%,#14142a);color:#fff}
-  .pe-tgtrow{position:absolute;left:0;pointer-events:none;background:color-mix(in srgb,var(--vc) 9%,transparent);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--vc) 55%,transparent)}
+  .pe-tgtrow{position:absolute;left:0;pointer-events:none;background:color-mix(in srgb,var(--vc) 9%,transparent);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset -2px 0 0 color-mix(in srgb,var(--vc) 55%,transparent);border-radius:0 6px 6px 0}
   .pe-vrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;min-width:0}
   .pe-vlab{font:700 12px 'Segoe UI',sans-serif;color:#8d8ab0}
   .pe-vchip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid #2d2d4a;background:#11111f;color:#c9c4ee;font:700 12.5px 'Segoe UI',sans-serif}

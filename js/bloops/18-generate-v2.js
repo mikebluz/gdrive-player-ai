@@ -16,6 +16,8 @@
 (function () {
   'use strict';
   const V2 = window._v2;
+  // the way OUT of generating, first in the panel and in teal (see the empty-layer panel)
+  const KEEP_EMPTY = '<button type="button" class="g2-btn g2-keepempty" data-a="keepempty">✎ Keep it empty — write it yourself</button>';
   if (!V2) return;
 
   const esc = (x) => String(x == null ? '' : x).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
@@ -820,6 +822,7 @@
   .g2-row.dice input[type=range]{accent-color:#2dd4bf}
   .g2-step{height:22px;border-radius:5px;border:0;padding:0;background:#23233c}
   .g2-step.on{background:#a78bfa}
+  .g2-keepempty{display:block;width:100%;min-height:46px;margin:0 0 10px;border:1.5px solid #2dd4bf;background:#0f2a28;color:#9ff5e6;font-weight:700;text-align:center}
   .g2-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .g2-stg{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:8px 10px;border-radius:12px;border:1px solid #3a3a5c;background:#1b1b30;color:#ece8f8;min-width:0}
   .g2-stg.on{border:2px solid #8b5cf6;background:#1d1838;padding:7px 9px}
@@ -1065,12 +1068,15 @@
     }
     // THE PANEL
     if (empty) {
-      const keep = '<button type="button" class="g2-btn" data-a="keepempty" style="align-self:flex-start;min-height:40px;color:#c9c5e3">Keep it empty — write it yourself</button>';
-      if (G.stage === 'hits') h += '<div class="g2-sec"><div class="g2-optcard"><label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="g2-lab">Hits from</span>'
+      // KEEP IT EMPTY LEADS (2026-10-16, user: "move the Keep it empty option to the top
+      // and make it a different color so it's obvious") — the way OUT of generating, in
+      // teal, before any of the choices that generate
+      const keep = KEEP_EMPTY;
+      if (G.stage === 'hits') h += '<div class="g2-sec">' + keep + '<div class="g2-optcard"><label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="g2-lab">Hits from</span>'
         + '<select class="g2-sel" data-a="hits" aria-label="Hits from"><option value="" selected disabled>Pick hits…</option>'
         + hitChoices().map(([k, nm, , tag]) => '<option value="' + k + '">' + esc(nm) + (tag ? ' (' + esc(tag) + ')' : '') + '</option>').join('') + '</select></label>'
-        + '<span class="g2-hint" style="font-size:12px">Start with when the notes land. Then Style decides which notes play, and Lengths how long they hold.</span></div>' + keep + '</div>';
-      else if (G.stage === 'style') h += '<div class="g2-sec">' + notesMoveHTML(V) + styleStageHTML(sk) + '<div class="g2-hint">A starting point sets how the notes move, their register and the sound together — and brings its own hits until you pick some.</div>' + keep + '</div>';
+        + '<span class="g2-hint" style="font-size:12px">Start with when the notes land. Then Style decides which notes play, and Lengths how long they hold.</span></div></div>';
+      else if (G.stage === 'style') h += '<div class="g2-sec">' + keep + notesMoveHTML(V) + styleStageHTML(sk) + '<div class="g2-hint">A starting point sets how the notes move, their register and the sound together — and brings its own hits until you pick some.</div></div>';
       else h += '<div class="g2-hint">Pick the hits first — lengths are measured from them.</div>';
     } else if (!live) {   // WRITTEN NOTES keep the two controls the classic panel gave them
       h += '<div class="g2-sec">' + styleStageHTML(sk) + '</div>' + tabHTML(L, { id: 'written', secs: WRITTEN }) + harmHTML(L);
@@ -1085,9 +1091,9 @@
       if (samp && plays === 'slices') h += '<div class="g2-sec">' + sliceHTML(L) + '</div>';
       h += '<div class="g2-sec">' + (kit ? (scoped() ? '' : beatHTML(L)) : (scoped() ? scopedRhythmHTML(V) : hitsHTML(L))) + '</div>' + tabHTML(V, tabOf('rhythm'));
     } else if (G.stage === 'style') {
-      h += '<div class="g2-sec">' + notesMoveHTML(V) + styleStageHTML(sk)
+      h += '<div class="g2-sec">' + (G.fresh && !sty ? KEEP_EMPTY : '') + notesMoveHTML(V) + styleStageHTML(sk)
         + '<div class="g2-hint">' + (!sty ? 'Pick a style — it builds this layer’s rules with generated content.' : (L.part && L.part.ownHits ? 'Your hits stay as they are; only the notes change.' : 'A style brings its own hits until you pick some in Hits.')) + '</div>'
-        + (G.fresh && !sty ? '<button type="button" class="g2-btn" data-a="keepempty" style="align-self:flex-start;min-height:40px;color:#c9c5e3">Keep it empty — write it yourself</button>' : '') + '</div>'
+        + '</div>'
         + (sty ? tabHTML(V, tabOf('pitch')) : '');
     } else if (G.stage === 'len') h += '<div class="g2-sec">' + lensHTML(V) + '</div>';
     else h += tabHTML(V, tabOf(G.stage));

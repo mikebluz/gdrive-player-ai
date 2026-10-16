@@ -886,6 +886,11 @@
       + '<button type="button" class="g2-btn" data-a="time" title="Length & speed — Cycle, Bars, Speed" aria-label="Length and speed" style="padding:0 10px;white-space:nowrap">⏱ Length</button>'
       + '<button type="button" class="g2-btn" data-a="cancel" aria-label="' + (G.fresh ? 'Remove this new layer and close' : 'Cancel and close') + '" style="width:44px;padding:0">✕</button></div>';
     h += '<div class="g2-body">';
+    // ✎ KEEP IT EMPTY, AT THE TOP — above the preview roll (2026-10-16, user: "no I meant
+    // the top, above the roll"): the first thing a fresh empty layer offers is the way
+    // out of generating. Same conditions as the empty panel (a pitched, unstyled, new layer).
+    { const ins0 = L.instrument || {};
+      if (G.fresh && !scoped() && !styleOf(L) && ins0.voice !== 'kit' && ins0.voice !== 'loop' && ins0.voice !== 'speech') h += KEEP_EMPTY; }
     // ◫ WHAT THIS EDITS — the whole part, or the stretch it was opened on
     if (G.scopeFrom) {
       const own = scoped() && V2.barHasOwn(L, G.scope.bars);
@@ -1071,12 +1076,11 @@
       // KEEP IT EMPTY LEADS (2026-10-16, user: "move the Keep it empty option to the top
       // and make it a different color so it's obvious") — the way OUT of generating, in
       // teal, before any of the choices that generate
-      const keep = KEEP_EMPTY;
-      if (G.stage === 'hits') h += '<div class="g2-sec">' + keep + '<div class="g2-optcard"><label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="g2-lab">Hits from</span>'
+      if (G.stage === 'hits') h += '<div class="g2-sec"><div class="g2-optcard"><label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="g2-lab">Hits from</span>'
         + '<select class="g2-sel" data-a="hits" aria-label="Hits from"><option value="" selected disabled>Pick hits…</option>'
         + hitChoices().map(([k, nm, , tag]) => '<option value="' + k + '">' + esc(nm) + (tag ? ' (' + esc(tag) + ')' : '') + '</option>').join('') + '</select></label>'
         + '<span class="g2-hint" style="font-size:12px">Start with when the notes land. Then Style decides which notes play, and Lengths how long they hold.</span></div></div>';
-      else if (G.stage === 'style') h += '<div class="g2-sec">' + keep + notesMoveHTML(V) + styleStageHTML(sk) + '<div class="g2-hint">A starting point sets how the notes move, their register and the sound together — and brings its own hits until you pick some.</div></div>';
+      else if (G.stage === 'style') h += '<div class="g2-sec">' + notesMoveHTML(V) + styleStageHTML(sk) + '<div class="g2-hint">A starting point sets how the notes move, their register and the sound together — and brings its own hits until you pick some.</div></div>';
       else h += '<div class="g2-hint">Pick the hits first — lengths are measured from them.</div>';
     } else if (!live) {   // WRITTEN NOTES keep the two controls the classic panel gave them
       h += '<div class="g2-sec">' + styleStageHTML(sk) + '</div>' + tabHTML(L, { id: 'written', secs: WRITTEN }) + harmHTML(L);
@@ -1091,7 +1095,7 @@
       if (samp && plays === 'slices') h += '<div class="g2-sec">' + sliceHTML(L) + '</div>';
       h += '<div class="g2-sec">' + (kit ? (scoped() ? '' : beatHTML(L)) : (scoped() ? scopedRhythmHTML(V) : hitsHTML(L))) + '</div>' + tabHTML(V, tabOf('rhythm'));
     } else if (G.stage === 'style') {
-      h += '<div class="g2-sec">' + (G.fresh && !sty ? KEEP_EMPTY : '') + notesMoveHTML(V) + styleStageHTML(sk)
+      h += '<div class="g2-sec">' + notesMoveHTML(V) + styleStageHTML(sk)
         + '<div class="g2-hint">' + (!sty ? 'Pick a style — it builds this layer’s rules with generated content.' : (L.part && L.part.ownHits ? 'Your hits stay as they are; only the notes change.' : 'A style brings its own hits until you pick some in Hits.')) + '</div>'
         + '</div>'
         + (sty ? tabHTML(V, tabOf('pitch')) : '');

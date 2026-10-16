@@ -17098,6 +17098,45 @@
       '</ul>';
     host.appendChild(p2);
   }
+  // ── THE EDITOR'S MENUS (2026-10-16) — ⋯ · View ▾ · Notes ▾ · Compose's More ▾.
+  // Each item PRESSES the stashed original button (`.v2-fullstash`), so the
+  // handler, the toggle state and the dim-don't-disable answers are the old
+  // buttons' own. A dimmed item still presses: it says in the readout what to do
+  // first, exactly as the button did. Toggles read their state when opened.
+  if (!window.__v2FullMenus) {
+    window.__v2FullMenus = true;
+    document.addEventListener('click', (ev) => {
+      const b = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fullmenu');
+      if (!b || !FULL) return;
+      ev.preventDefault(); ev.stopPropagation();
+      const el = (sel) => document.querySelector('.v2-full .v2-fullstash ' + sel);
+      const press = (sel) => () => { const x = el(sel); if (x) x.click(); };
+      const on = (sel) => { const x = el(sel); return !!x && (x.classList.contains('on') || x.checked === true); };
+      const dim = (sel) => { const x = el(sel); return !!x && x.classList.contains('v2-dim'); };
+      const tick = (b2) => (b2 ? '\u2713 ' : '\u2003 ');
+      const k = b.getAttribute('data-fm');
+      let items = [];
+      if (k === 'more') items = [
+        { label: '\u23f1 Length & speed\u2026', fn: press('.v2-fulltime') },
+        { label: '\ud83c\udfa4 Sing it in\u2026', fn: press('.v2-singbtn') }];
+      else if (k === 'view') {
+        if (el('.v2-fullkey')) items.push({ label: tick(on('.v2-fullkey')) + '\u25c8 Shade key', fn: press('.v2-fullkey') });
+        items.push({ label: tick(on('.v2-fullslipcb')) + '\u21e2 Slip \u2014 off the grid', fn: press('.v2-fullslipcb') });
+        items.push({ label: '\u2003 \u25d0 Chord legend\u2026', fn: press('.v2-fulllegbtn') });
+      } else if (k === 'notes') items = [
+        { label: '\u266a All notes\u2026', fn: press('.v2-fullnall') },
+        { label: '\u29c9 Group notes' + (dim('.v2-fullgroup') ? ' \u2014 gather 2+ with \u2b1a Select first' : ''), fn: press('.v2-fullgroup') },
+        { label: '\u2702 Break from chord' + (dim('.v2-fullbreak') ? ' \u2014 tap a chord\u2019s note first' : ''), fn: press('.v2-fullbreak') }];
+      else if (k === 'comp') {
+        items = [{ label: '\u229b Gen \u2014 euclidean rhythm\u2026', fn: press('.v2-fcgen') }];
+        if (el('.v2-fcwrap')) items.push({ label: 'Wrap \u2014 collect keys into one chord or run', fn: press('.v2-fcwrap') });
+        items.push({ label: 'Wraps \u2014 your saved wraps\u2026', fn: press('.v2-fcwraps') });
+      }
+      if (!items.length) return;
+      const r = b.getBoundingClientRect();
+      setTimeout(() => { try { showCtxMenu(r.left, r.bottom + 4, items); } catch (e) {} }, 0);
+    }, true);
+  }
   // ✂ is live only while a chord is selected (re-lit on every draw — the second writer)
   // ⧉ live while 2+ notes are gathered that are not ALREADY exactly one unit
   function groupable(L) {
@@ -17595,7 +17634,10 @@
       keys += '<div class="v2-fckrow">';
       row.forEach((nm, i) => {
         const pc = r * 6 + i;
-        keys += '<button type="button" class="v2-fck" data-pc="' + pc + '" style="--kc:' + COMP_COL[pc] + '" aria-label="' + nm + (F.oct | 0) + '">' + nm + '</button>';
+        // NEUTRAL KEYS (2026-10-16): white and black like a keyboard — the rainbow
+        // competed with the roll's own colours (COMP_COL stays for anything else)
+        const blk = [1, 3, 6, 8, 10].indexOf(pc) >= 0;
+        keys += '<button type="button" class="v2-fck' + (blk ? ' v2-fckb' : ' v2-fckw') + '" data-pc="' + pc + '" aria-label="' + nm + (F.oct | 0) + '">' + nm + '</button>';
       });
       keys += '</div>';
     });
@@ -17609,13 +17651,18 @@
         '<button type="button" class="v2-fcb v2-fcstep' + (F.step ? ' on' : '') + '" title="Each key writes a note at the teal cursor, one grid step long, and the cursor moves on. Off = keys only audition.">\u270e Step</button>' +
         '<button type="button" class="v2-fcb v2-fcrest" title="Move the cursor one grid step without writing (a held key keeps sounding through it)">Rest</button>' +
         '<button type="button" class="v2-fcb v2-fcbar" title="Move the cursor to the next bar line">\u2938 Bar</button>' +
+        // ⊛ Gen · Wrap · Wraps behind More ▾ — but a Wrap that is COLLECTING shows on
+        // the row, because pressing it again is how its chord gets written
+        (F.wrap && F.wrap.on
+          ? '<button type="button" class="v2-fcb v2-fcwrap on" title="Write the collected keys at the cursor">Wrap \u2713 ' + F.wrap.ms.length + '</button>'
+          : '') +
+        '<button type="button" class="v2-fcb v2-fullmenu" data-fm="comp" aria-haspopup="menu" title="Gen, Wrap, Wraps">More \u25be</button>' +
       '</div>' +
-      '<div class="v2-fcrow">' +
-        '<button type="button" class="v2-fcb v2-fcgen" title="Euclidean rhythm: K hits spread over N steps, written from the cursor with the last key you played">Gen \u25be</button>' +
-        '<button type="button" class="v2-fcb v2-fcwrap' + (F.wrap && F.wrap.on ? ' on' : '') + '" title="Collect the keys you play, then write them at the cursor as one chord (Stack) or one run (Run)">' +
-          (F.wrap && F.wrap.on ? 'Wrap \u2713 ' + F.wrap.ms.length : 'Wrap') + '</button>' +
-        '<button type="button" class="v2-fcb v2-fcwraps" title="Write one of your saved wraps at the cursor">Wraps \u25be</button>' +
-      '</div></div>';
+      '<span class="v2-fullstash" hidden>' +
+        '<button type="button" class="v2-fcb v2-fcgen">Gen</button>' +
+        (F.wrap && F.wrap.on ? '' : '<button type="button" class="v2-fcb v2-fcwrap">Wrap</button>') +
+        '<button type="button" class="v2-fcb v2-fcwraps">Wraps</button>' +
+      '</span></div>';
   }
   const compStep = (L) => 1 / (Math.max(0.0625, (L.part && L.part.bars) || 1) * Math.max(1, V2.gridPerBar(L)));
   const compPos = (L, t) => { const bars = Math.max(0.0625, L.part.bars || 1), pos = t * bars, b = Math.floor(pos + 1e-6);
@@ -17832,67 +17879,64 @@
     if (!ft) { ft = document.createElement('div'); ft.className = 'v2-fullfoot'; host.appendChild(ft); }
     const cfg = E.getCfg(), hasKey = !!(cfg && cfg.keyOn);
     const gp = V2.gridPerBar(L), esc = (t) => String(t == null ? '' : t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
-    const prevRd = (hd.querySelector('.v2-fullread') || {}).innerHTML;
+    const prevRd = (host.querySelector('.v2-fullread') || {}).innerHTML;
+    // ── ONE JOB PER ROW (2026-10-16, user: "This UI is overloaded and chaotic") ──
+    // Header: leave · what this is · hear it · undo · delete · ⋯. Then the MODE, which
+    // decides what every touch below does, so it comes first. Then one row of
+    // options, three of them menus. The drawing gets the middle; ⌨ Compose's keys
+    // dock at the BOTTOM like a phone keyboard; the readout is a plain line at the
+    // foot. EVERY RETIRED BUTTON STAYS IN THE DOM, in a hidden stash — the menus
+    // press them, so every delegated handler and every sync (`fullBreakSync`'s
+    // dimming, the Slip checkbox, Shade key's toggle) is exactly what it was.
+    const pvOn = (typeof V2.previewing === 'function' && V2.previewing(L));
+    const sv = (txt, on) => (on ? '✓ ' : '') + txt;
     hd.innerHTML =
       '<div class="v2-fullbar1">' +
         '<button type="button" class="v2-fulldone">Done</button>' +
         // THE NAME, AND THE KEY UNDER IT — re-read on every draw (`fullKeySync`),
         // so a part or section with its own key is named as you scroll onto it
         '<span class="v2-fullname"><b>' + esc(L.name || ('Layer ' + L.id)) + '</b>' +
-          '<small class="v2-fullkeyrd" title="The key these rows and chords use">\u2026</small></span>' +
-        // ⏱ TIME — the part's Cycle · Bars · Speed (♯ Tweaks' old Time rows), over this editor
-        '<button type="button" class="v2-fullib v2-fulltime" aria-label="Length and speed" title="Length &amp; speed \u2014 Cycle, Bars, Speed">\u23f1</button>' +
-        '<button type="button" class="v2-fullib v2-fullundo" aria-label="Undo" title="Undo (\u2318Z / Ctrl+Z)">\u21b6</button>' +
-        '<button type="button" class="v2-fullib v2-fullredo" aria-label="Redo" title="Redo (\u21e7\u2318Z / Ctrl+Y)">\u21b7</button>' +
-        '<button type="button" class="v2-fulldel" aria-haspopup="dialog" title="Delete the selected notes (Delete / Backspace) \u2014 or clear the whole part">\ud83d\uddd1 Delete \u25be</button>' +
-        // ▶ PREVIEW — the card's own Preview (same handler, same ■ Stop face),
-        // under its OWN class so `querySelector('.v2-pop-preview')` still finds
-        // the card's
-        '<button type="button" class="v2-fullpv" title="Hear one cycle of this layer \u2014 press again to stop">' +
-          ((typeof V2.previewing === 'function' && V2.previewing(L)) ? '\u25a0 Stop' : '\u25b6 Preview') + '</button>' +
+          '<small class="v2-fullkeyrd" title="The key these rows and chords use">…</small></span>' +
+        // ▶ PREVIEW — the card's own Preview (same handler, same ■ face), icon-only now
+        '<button type="button" class="v2-fullib v2-fullpv v2-fullplay" aria-label="' + (pvOn ? 'Stop' : 'Preview') + '" title="Hear one cycle of this layer — press again to stop">' +
+          (pvOn ? '■' : '▶') + '</button>' +
+        '<button type="button" class="v2-fullib v2-fullundo" aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)">↶</button>' +
+        '<button type="button" class="v2-fullib v2-fullredo" aria-label="Redo" title="Redo (⇧⌘Z / Ctrl+Y)">↷</button>' +
+        '<button type="button" class="v2-fullib v2-fulldel v2-fulldelib" aria-haspopup="dialog" aria-label="Delete" title="Delete the selected notes (Delete / Backspace) — or clear the whole part">🗑</button>' +
+        '<button type="button" class="v2-fullib v2-fullmenu" data-fm="more" aria-haspopup="menu" aria-label="More" title="Length & speed, Sing">⋯</button>' +
       '</div>' +
-      '<div class="v2-fullbar2">' +
-        // ⌨ KEYS — the keyboard + write tools, shown or hidden (one editor, the
-        // keyboard is a writing tool inside it)
-        // 🎤 SING — the same sheet the card's Write ▾ used to open (its handler
-        // finds the layer from the button, and this one is inside the card)
-        '<button type="button" class="v2-fullchip v2-singbtn" title="Sing it in \u2014 hum, sing or whistle the part and it is written down as notes. You review it before it replaces anything.">\ud83c\udfa4 Sing</button>' +
-        // WHAT A TOUCH DOES here — the card's ✎/⬚ gestures, the two that mean
-        // anything at this size (👁 View is the card's job; ✎ Edit's panel lives
-        // on the card). Draw also selects: a tap on a note picks it for 🗑.
+      // WHAT A TOUCH DOES — the card's gestures; the mode leads, it governs the rest
+      '<div class="v2-fullbar2 v2-fullmodes">' +
         '<span class="v2-fullmode" role="group" aria-label="What a touch does">' +
-          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'draw' ? ' on' : '') + '" data-m="draw" title="Draw new notes, drag to move or stretch, tap a note to select it, double-tap it to delete it">\u270e Draw</button>' +
-          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'chord' ? ' on' : '') + '" data-m="chord" title="Tap to place a whole chord, built from the key \u2014 drag right to size it">\u266b Chord</button>' +
-          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'multi' ? ' on' : '') + '" data-m="multi" title="Tap notes to gather them, or drag a box across empty space to gather everything it touches \u2014 then \u29c9 Group notes, drag one to move them all, or \ud83d\uddd1 Delete them">\u2b1a Select</button>' +
-          // ⌨ COMPOSE — the keyboard + write tools appear only in this mode; the
-          // note grid is inert while it is on (write from the keys)
-          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'compose' ? ' on' : '') + '" data-m="compose" title="Compose from the keyboard \u2014 keys write at the teal cursor, \u25cf Perf records along, Gen, Wrap. The roll is read-only while it is on.">\u2328 Compose</button>' +
+          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'draw' ? ' on' : '') + '" data-m="draw" title="Draw new notes, drag to move or stretch, tap a note to select it, double-tap it to delete it">✎ Draw</button>' +
+          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'chord' ? ' on' : '') + '" data-m="chord" title="Tap to place a whole chord, built from the key — drag right to size it">♫ Chord</button>' +
+          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'multi' ? ' on' : '') + '" data-m="multi" title="Tap notes to gather them, or drag a box across empty space to gather everything it touches">⬚ Select</button>' +
+          '<button type="button" class="v2-fullchip v2-fullm' + (fm0 === 'compose' ? ' on' : '') + '" data-m="compose" title="Compose from the keyboard — the keys dock at the bottom; the roll is read-only while it is on.">⌨ Compose</button>' +
         '</span>' +
-        // ♪ ALL NOTES — the Note sheet for every note of the part: the old ♯ Tweaks
-        // values, per note, applied to all (a selection's own Note ▾ is in its bar)
-        '<button type="button" class="v2-fullchip v2-fullnall" title="Level, envelope, groove, nudge and effects for every note of the part at once">\u266a All notes \u25be</button>' +
-        (fm0 === 'multi' ? '<button type="button" class="v2-fullchip v2-fsrules" title="Select by rule \u2014 all, none, invert, every 2nd/3rd/4th, chords, on the beat">Select \u25be</button>' : '') +
-        (hasKey ? '<button type="button" class="v2-fullchip v2-fullkey' + (FULL.keyRows ? ' on' : '') + '" title="Shade the rows outside the key \u2014 every note keeps its row; the ones outside the key are drawn darker (amber where a note plays one).">\u25c8 Shade key</button>' : '') +
+      '</div>' +
+      '<div class="v2-fullbar2 v2-fullopts">' +
+        '<button type="button" class="v2-fullchip v2-fullmenu" data-fm="view" aria-haspopup="menu" title="Shade key, Slip, Chord legend">View ▾</button>' +
+        '<button type="button" class="v2-fullchip v2-fullmenu" data-fm="notes" aria-haspopup="menu" title="All notes, Group notes, Break from chord">Notes ▾</button>' +
+        (fm0 === 'multi' ? '<button type="button" class="v2-fullchip v2-fsrules" title="Select by rule — all, none, invert, every 2nd/3rd/4th, chords, on the beat">Select ▾</button>' : '') +
         // ⊞ THE GRID notes snap to — every value the part can hold, triplets too
-        '<label class="v2-fullgridw" title="The grid notes snap to">\u229e <select class="ambient-select v2-fullgridsel" aria-label="Grid">' +
+        '<label class="v2-fullgridw" title="The grid notes snap to">⊞ <select class="ambient-select v2-fullgridsel" aria-label="Grid">' +
           (V2.GRIDS || []).map((gv) => '<option value="' + gv[0] + '"' + (gv[0] === gp ? ' selected' : '') + '>' + gv[1] + '</option>').join('') +
         '</select></label>' +
-        // ⇢ SLIP — off the grid: onsets and lengths move by the finest step there
-        // is (a 1/1920-bar tick), for the push/pull a grid cannot place
-        '<label class="v2-fullslip' + (FULL_SLIP.on ? ' on' : '') + '" title="Slip \u2014 move, place and size notes off the grid, by the smallest step (an arbitrary onset). Off = everything snaps to the grid.">' +
-          '<input type="checkbox" class="v2-fullslipcb"' + (FULL_SLIP.on ? ' checked' : '') + '> Slip</label>' +
-        '<button type="button" class="v2-fullchip v2-fulllegbtn" aria-haspopup="dialog" title="What the colours, outlines and labels on this drawing mean">\u25d0 Chord legend</button>' +
-        '<button type="button" class="v2-fullgroup v2-dim" title="Make the notes gathered with \u2b1a Select one unit \u2014 any number, any timing; they move, select and delete together like a chord">\u29c9 Group notes</button>' +
-        // ✂ live only while a chord is selected (`fullBreakSync`, every draw)
-        '<button type="button" class="v2-fullbreak v2-dim" title="Break the note you tapped off its chord or group \u2014 it goes back to a plain note that moves and changes on its own; the rest stays together">\u2702 Break from chord</button>' +
-
-        '<span class="v2-fullread">' + (prevRd || (FULL.comp ? 'play a key \u2014 \u270e Step writes it at the teal cursor' : 'draw a note \u2014 its pitch, start, size and level show here')) + '</span>' +
+        // THE STASH — pressed by the menus above; hidden, never removed (see top)
+        '<span class="v2-fullstash" hidden>' +
+          '<button type="button" class="v2-fullib v2-fulltime">⏱</button>' +
+          '<button type="button" class="v2-fullchip v2-singbtn">🎤 Sing</button>' +
+          '<button type="button" class="v2-fullchip v2-fullnall">♪ All notes</button>' +
+          (hasKey ? '<button type="button" class="v2-fullchip v2-fullkey' + (FULL.keyRows ? ' on' : '') + '">◈ Shade key</button>' : '') +
+          '<label class="v2-fullslip' + (FULL_SLIP.on ? ' on' : '') + '"><input type="checkbox" class="v2-fullslipcb"' + (FULL_SLIP.on ? ' checked' : '') + '> Slip</label>' +
+          '<button type="button" class="v2-fullchip v2-fulllegbtn">◐ Chord legend</button>' +
+          '<button type="button" class="v2-fullgroup v2-dim">⧉ Group notes</button>' +
+          '<button type="button" class="v2-fullbreak v2-dim">✂ Break from chord</button>' +
+        '</span>' +
       '</div>' + (fm0 === 'chord' ? fullChordRow(E, L) : '');
+    FULL.menuState = { hasKey, keyRows: !!FULL.keyRows, slip: !!FULL_SLIP.on, sv };
     // ▦ COMPOSE: the input panel sits between the title row and the tools
-    if (FULL.comp) {
-      const b1 = hd.querySelector('.v2-fullbar1');
-      if (b1) b1.insertAdjacentHTML('afterend', fullCompPanel(L));
-    }
+    // (⌨ Compose's panel docks at the FOOT now — see the footer below)
     const barsF = Math.max(0.25, +L.part.bars || 1), bars = Math.max(1, Math.ceil(barsF));
     const VB = clamp(_fullVB(), Math.min(0.25, barsF), barsF);
     const b0 = clamp(vnavOf(L).bar0 || 0, 0, Math.max(0, barsF - VB));
@@ -17917,7 +17961,11 @@
         '<span class="v2-fullzoom" role="group" aria-label="Zoom pitch"><b>\u2195</b>' +
           '<button type="button" class="v2-fullib v2-fullz" data-z="y-" aria-label="Zoom out \u2014 more rows"' + ((FULL.rowPx || 42) <= 16 ? ' disabled' : '') + '>\u2212</button>' +
           '<button type="button" class="v2-fullib v2-fullz" data-z="y+" aria-label="Zoom in \u2014 taller rows"' + ((FULL.rowPx || 42) >= 80 ? ' disabled' : '') + '>+</button></span>' +
-      '</div>';
+      '</div>' +
+      // ⌨ THE COMPOSE DOCK — keys and their tools under the drawing, by the thumb
+      (FULL.comp ? fullCompPanel(L) : '') +
+      // THE READOUT — a plain line at the foot (fixed two lines: it never moves the drawing)
+      '<span class="v2-fullread">' + (prevRd || (FULL.comp ? 'play a key \u2014 \u270e Step writes it at the teal cursor' : 'draw a note \u2014 its pitch, start, size and level show here')) + '</span>';
     let safe = 0;
     try { const hs = getComputedStyle(host); safe = (parseFloat(hs.paddingTop) || 0) + (parseFloat(hs.paddingBottom) || 0); } catch (e) {}
     FULL.chrome = (hd.offsetHeight || 96) + (ft.offsetHeight || 100) + 10 + safe;   // + the notch and home-indicator padding
@@ -24330,8 +24378,13 @@
     const hh = card.parentElement;
     if (hh && hh._pv) { clearTimeout(hh._pv.t); hh._pv = null; }
     document.querySelectorAll('.v2-pop-preview, .v2-genprev, .v2-secprev, .v2-fullpv').forEach((b3) => {
-      b3.classList.remove('playing'); b3.textContent = '\u25b6 Preview';
+      b3.classList.remove('playing'); b3.textContent = pvFace(b3, false);
     });
+  }
+  // a Preview button's face — the Roll editor's is ICON-ONLY (2026-10-16)
+  function pvFace(b3, on) {
+    const icon = !!(b3 && b3.classList && b3.classList.contains('v2-fullpv'));
+    return icon ? (on ? '\u25a0' : '\u25b6') : (on ? '\u25a0 Stop' : '\u25b6 Preview');
   }
   function popClose(card) {
     const wrap = card && popWrapOf(card);
@@ -28521,7 +28574,7 @@
           const stopPv = () => {
             if (h._pv) { clearTimeout(h._pv.t); h._pv = null; }
             document.querySelectorAll('.v2-pop-preview, .v2-genprev, .v2-secprev, .v2-fullpv').forEach(b3 => {
-              b3.classList.remove('playing'); b3.textContent = '\u25b6 Preview';
+              b3.classList.remove('playing'); b3.textContent = pvFace(b3, false);
             });
           };
           // IS IT SOUNDING? — asked of the module, which knows when the last
@@ -28547,7 +28600,7 @@
           // different plays, but the visualization stays the same").
           try { drawPartViz(ctx.card, ctx.L, E); } catch (e) {}
           pv.classList.add('playing');
-          pv.textContent = played ? '\u25a0 Stop' : pv.textContent;
+          pv.textContent = played ? pvFace(pv, true) : pv.textContent;
           // the label follows the real end for the same reason the branch above
           // does — one source of truth for "is it still going"
           let leftMs = 2000;

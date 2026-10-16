@@ -17012,10 +17012,20 @@
   // a kit seeds its lanes from ♦ Beat, as the old switch did. Pattern → Roll: what
   // the pattern plays is written down as notes (a frozen take). The other form's
   // stored data is left where it is (save-compat) — it just stops playing.
-  function convertFormFn(E, L, want) {
-    if (!L || !L.part) return false;
+  // ONE RECORD. `quiet` = no normalize inside (a per-part layer's OTHER records are
+  // swapped in to convert, and a normalize then would treat the swapped-in record as
+  // the bench and refit it to the wrong part's length).
+  function convertOneFn(E, L0, want, quiet) {
+    if (!L0 || !L0.part) return false;
+    // RE-RESOLVED AFTER THE getCfg — the orphan trap: a layer object handed in from
+    // before a normalize (＋ Add layer ▸ Pattern passes the one `addDefault` just made)
+    // can be a stale copy, and `form = 'steps'` written to it was lost — the new
+    // Pattern layer came up as a Roll layer (2026-10-16).
+    const cfg = quiet ? (E._cfg || E.getCfg()) : E.getCfg();
+    const L = quiet ? L0 : (((cfg && cfg.layers) || []).find((x) => x && x.id === L0.id) || L0);
+    if (!L.part) return false;
     const P = L.part, kit = (L.instrument || {}).voice === 'kit';
-    const cfg = E.getCfg(), cyc = V2.cycleSec(L, cfg);
+    const cyc = V2.cycleSec(L, cfg);
     const plays = () => {
       let ns = [];
       try { ns = V2.withEdit(() => V2.withTake(V2.pinOf(L), () => V2.notesFor(L, { E, cfg, key: 'v2:' + (L.id | 0), cycleStart: 0, cycleSec: cyc }))) || []; } catch (e) { ns = []; }
@@ -17025,7 +17035,7 @@
     if (want === 'steps') {
       if (kit) {
         P.form = 'steps';
-        try { E.getCfg(); } catch (e) {}
+        if (!quiet) { try { E.getCfg(); } catch (e) {} }
         const r0 = P.rhythm || (P.rhythm = {});
         const anyLane = (r0.lanes || []).some((row) => (row || []).some(Boolean));
         if (!anyLane) { const seed = V2.beatToLanes ? V2.beatToLanes(L, Math.max(1, r0.steps | 0)) : null; if (seed) r0.lanes = seed.lanes; }
@@ -17033,7 +17043,7 @@
       }
       const ns = plays();
       P.form = 'steps';
-      try { E.getCfg(); } catch (e) {}                   // sizes the grid: bars × grid cells
+      if (!quiet) { try { E.getCfg(); } catch (e) {} }   // sizes the grid: bars × grid cells (gridCells reads the same)
       const cells = Math.max(1, V2.gridCells(L)), rows = {};
       ns.forEach((n) => {
         const st = clamp(Math.round(n.t * cells), 0, cells - 1);
@@ -17052,6 +17062,34 @@
     delete P.form;
     P.notes = ns.map((n) => ({ t: clamp(n.t, 0, 0.99999), midi: clamp(n.midi - (P.transpose | 0), 0, 127), dur: n.dur }));
     P.kind = 'recorded'; P.made = 'take';
+    return true;
+  }
+  // ROLL / PATTERN IS THE LAYER'S TYPE, so a conversion is the WHOLE layer's. A
+  // per-part layer holds a record per part plus the ICED Everywhere record that
+  // seeds new parts (`partAll`), all made before a conversion can run — converting
+  // only the bench left every other part, and every part added later, in the old
+  // form: a new Pattern layer in an area with parts came up as a Roll layer as soon
+  // as another part was shown (2026-10-16). Each record converts from what IT plays.
+  function convertFormFn(E, L0, want) {
+    if (!convertOneFn(E, L0, want)) return false;
+    try {
+      const cfg = E.getCfg();
+      const L = ((cfg && cfg.layers) || []).find((x) => x && x.id === L0.id) || L0;
+      if (Number.isFinite(L.partFor) && (L.parts || L.partAll)) {
+        const keep = L.part, isSteps = (r) => !!(r && r.form === 'steps');
+        const swap = (rec, put) => {
+          if (!rec || typeof rec !== 'object' || rec === keep || isSteps(rec) === (want === 'steps')) return;
+          L.part = rec;
+          try { convertOneFn(E, L, want, true); } catch (e) {}
+          put(L.part);
+          L.part = keep;
+        };
+        swap(L.partAll, (r) => { L.partAll = r; });
+        Object.keys(L.parts || {}).forEach((k) => swap(L.parts[k], (r) => { L.parts[k] = r; }));
+        L.part = keep;
+        try { E.getCfg(); } catch (e) {}
+      }
+    } catch (e) {}
     return true;
   }
   try { V2.convertForm = (E, L, want) => convertFormFn(E, L, want); } catch (e) {}

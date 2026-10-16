@@ -1484,8 +1484,15 @@
   function hitsOf(L) {
     const p = L.part || {}, r = p.rhythm || {};
     if (r.held) return 'held';
-    if (r.kind === 'drawn' || p.form === 'steps') return 'grid';
-    return Object.keys(HIT_KIND).find((x) => HIT_KIND[x] === r.kind) || 'even';
+    if (r.kind === 'drawn') return 'grid';
+    // A RULE NAMES ITSELF, on a Pattern layer too (2026-10-16, user: "why does Hits from
+    // say Step grid when I select an option, e.g. Statement"). A Pattern bakes its rule
+    // onto the grid after every edit, but the rule is still what the hits come FROM —
+    // answering "Step grid" for every Pattern layer hid the choice just made, and sent
+    // the panel to the grid's ("has no settings here") instead of the rule's.
+    const k = Object.keys(HIT_KIND).find((x) => HIT_KIND[x] === r.kind);
+    if (k) return k;
+    return p.form === 'steps' ? 'grid' : 'even';
   }
   function setHeld(L, per) {
     const p = L.part, r = p.rhythm = Object.assign({}, p.rhythm);

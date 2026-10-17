@@ -32817,6 +32817,11 @@
         try { E._countInUntil = countInStart((Number.isFinite(cfg.bpm) && cfg.bpm > 0) ? cfg.bpm : _ambBpm()) || 0; } catch (e) { E._countInUntil = 0; }
       }
       E._playStartMs = performance.now();   // footer elapsed-time anchor
+      // …from when the MUSIC starts — the count-in bar is not elapsed time
+      try {
+        const rawNow = Tone.getContext().rawContext.currentTime;
+        if (E._countInUntil > rawNow) E._playStartMs += (E._countInUntil - rawNow) * 1000;
+      } catch (e) {}
       E._playStartAt = (typeof Tone !== 'undefined' && Tone.now) ? Tone.now() : 0;   // bar-counter anchor (Tone clock)
       try { _ambSnapshotTempWhen(cfg); } catch (e) {}   // baseline for "Temp" When edits
       // Start the interval (and play state / button) IMMEDIATELY so playback is
@@ -33372,6 +33377,9 @@
       // in progress and _ambCaptureFinish resets it once the take is done.
       try { if (!E.capRec && typeof masterFadeReset === 'function') masterFadeReset(); } catch (e) {}
       E._playStartMs = null;   // reset footer elapsed time to 00:00:00
+      // ■ STOP DURING A COUNT-IN TAKES IT BACK — its clicks and its counter
+      try { if (E === _masterEng && typeof countInCancel === 'function') countInCancel(); } catch (e) {}
+      E._countInUntil = 0;
       E._keySched = null;   // drop the keyMaster key schedule on stop
       try { _ambRampVizClear(E); } catch (e) {}
       try { _ambClearEuclidPlayheads(E); } catch (e) {}   // drop the step-playhead highlight on stop

@@ -35,19 +35,57 @@
       try { document.dispatchEvent(new CustomEvent('bloopsClickChanged', { detail: { countIn: _countIn } })); } catch (e) {}
     }
     // called by Bloom's play start: schedules the bar and returns when the music begins (0 = no count-in)
+    // ITS OWN VOICE, SO ■ STOP CAN TAKE IT BACK (2026-10-16, user: "pressing stop before
+    // count-in is done should kill the count-in"): scheduled clicks cannot be unscheduled,
+    // so the count-in plays through a synth of its own, which a stop fades (no click — a
+    // gain step is a click) and disposes. And it SHOWS itself — a big beat counter — so
+    // the bar before the music is never a silent, unexplained wait.
+    let _ciSynth = null, _ciTok = 0, _ciBanner = null;
+    function _ciBannerSet(txt) {
+      try {
+        if (!_ciBanner) {
+          _ciBanner = document.createElement('div');
+          _ciBanner.className = 'countin-banner';
+          _ciBanner.setAttribute('role', 'status'); _ciBanner.setAttribute('aria-live', 'assertive');
+          // INLINE !important — each view hides every <body> child not on its allow-list
+          // (`body.view-mix > *:not(…) { display: none !important }`); the house fix
+          _ciBanner.style.setProperty('display', 'block', 'important');
+          document.body.appendChild(_ciBanner);
+        }
+        _ciBanner.textContent = txt;
+      } catch (e) {}
+    }
+    function _ciBannerOff() { try { if (_ciBanner) _ciBanner.remove(); } catch (e) {} _ciBanner = null; }
+    function countInCancel() {
+      _ciTok++;
+      const sy = _ciSynth; _ciSynth = null;
+      if (sy) {
+        try { sy.volume.rampTo(-80, 0.015); } catch (e) {}
+        setTimeout(() => { try { sy.dispose(); } catch (e) {} }, 80);
+      }
+      _ciBannerOff();
+    }
     function countInStart(bpm) {
+      countInCancel();
       if (!_countIn) return 0;
       const raw = (Tone.context && Tone.context.rawContext) ? Tone.context.rawContext : null; if (!raw) return 0;
       const beatSec = 60 / Math.max(20, bpm || parseInt(tempoInput.value, 10) || 120);
       let beats = [1, 1, 1, 1];
       try { if (typeof meterInfo === 'function') { const m = getMeter(); beats = meterInfo(m.num, m.den).beats; } } catch (e) {}
-      const synth = _getMetronomeSynth(), btn = document.getElementById('metronome-btn');
+      try {
+        _ciSynth = new Tone.MembraneSynth({ pitchDecay: 0.008, octaves: 2,
+          envelope: { attack: 0.001, decay: 0.04, sustain: 0, release: 0.05 }, volume: -8 }).toDestination();
+      } catch (e) { _ciSynth = null; }
+      const tok = _ciTok, sy = _ciSynth, n = beats.length;
       let t = raw.currentTime + 0.15;
+      _ciBannerSet('Count-in');
       beats.forEach((q, k) => {
-        if (synth) { try { synth.triggerAttackRelease(k === 0 ? 'G5' : 'C5', '32n', t); } catch (e) {} }
-        if (btn) scheduleVisual(() => { btn.classList.add('tick'); setTimeout(() => btn.classList.remove('tick'), 60); }, t);
+        if (sy) { try { sy.triggerAttackRelease(k === 0 ? 'G5' : 'C5', '32n', t); } catch (e) {} }
+        scheduleVisual(() => { if (tok === _ciTok) _ciBannerSet((k + 1) + ' / ' + n); }, t);
         t += q * beatSec;
       });
+      // the music starts here: the counter goes, and the voice is let go once it has rung out
+      scheduleVisual(() => { if (tok !== _ciTok) return; _ciBannerOff(); const s2 = _ciSynth; _ciSynth = null; setTimeout(() => { try { if (s2) s2.dispose(); } catch (e) {} }, 400); }, t);
       _metronomeLastAt = t - 0.001;           // the click track picks up on the music's own beat 1
       return t;
     }

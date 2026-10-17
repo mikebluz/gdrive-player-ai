@@ -18598,3 +18598,9 @@ button.sch-passlab:hover, button.sch-passlab.on { border-color: #4b3b78; backgro
 /* ◫ the part a take was rolled for, in that part's colour */
 .v2-bkpart { margin-left: 6px; padding: 1px 7px; border-radius: 8px; font-size: 0.68rem; font-weight: 700; white-space: nowrap;
   color: var(--pt, #c4b5fd); border: 1px solid color-mix(in srgb, var(--pt, #9f7aea) 55%, transparent); background: color-mix(in srgb, var(--pt, #9f7aea) 14%, transparent); }
+
+/* COUNT-IN — the bar before the music, said out loud (03-audio-bus-fx `countInStart`) */
+.countin-banner { position: fixed; z-index: 11000; left: 50%; top: max(18%, calc(env(safe-area-inset-top, 0px) + 80px)); transform: translateX(-50%);
+  padding: 14px 26px; border-radius: 18px; background: rgba(15, 42, 40, 0.94); border: 2px solid #2dd4bf; color: #cffaf3;
+  font: 800 2rem 'Segoe UI', sans-serif; letter-spacing: 1px; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  white-space: nowrap; max-width: calc(100vw - 32px); box-sizing: border-box; text-align: center; }

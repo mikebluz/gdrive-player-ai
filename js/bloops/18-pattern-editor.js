@@ -414,6 +414,19 @@
         + '<div class="pe-strow">' + b('sdel', '🗑 Remove', null, ' pe-del') + '</div>';
     } else {
       const run = runOf(L, s0.m, s0.start);
+      // ⌨ SET NOTE — the keyboard (2026-10-17, user: "Edit should have the note grid and
+      // allow user to press and choose a new note"): whatever key you press becomes this
+      // step's note, heard as it lands; the selection stays, so the next press replaces
+      // it again. The octave follows the selected note until ▲▼ moves it.
+      const sOct = Number.isFinite(P.selOct) ? P.selOct : Math.floor(s0.m / 12) - 1;
+      h += '<div class="pe-keys pe-setkeys"><div class="pe-krows">';
+      [[0, 1, 2, 3, 4, 5], [6, 7, 8, 9, 10, 11]].forEach((row) => {
+        h += '<div class="pe-krow">' + row.map((pc) => {
+          const m = (sOct + 1) * 12 + pc, on = m === s0.m;
+          return '<button type="button" class="pe-key' + (isBlack(pc) ? ' blk' : '') + (on ? ' pe-keyon' : '') + '" data-pe="setnote" data-pc="' + pc + '" aria-pressed="' + on + '">' + NM[pc] + '</button>';
+        }).join('') + '</div>';
+      });
+      h += '</div><div class="pe-oct"><button type="button" class="pe-ib" data-pe="setoct" data-d="1" aria-label="Octave up">▲</button><span>' + sOct + '</span><button type="button" class="pe-ib" data-pe="setoct" data-d="-1" aria-label="Octave down">▼</button></div></div>';
       h += '<div class="pe-strow"><span>Note</span>' + b('snote', '▼', 'Down a scale step', '" data-d="-1') + b('snote', '▲', 'Up a scale step', '" data-d="1')
         + b('shalf', '−½', 'Down a half-step', '" data-d="-1') + b('shalf', '+½', 'Up a half-step', '" data-d="1') + '</div>'
         + '<div class="pe-strow"><span>Length</span>' + b('slen', '−', 'Shorter', '" data-d="-1') + '<b class="pe-num">' + run[1] + ' step' + (run[1] === 1 ? '' : 's') + '</b>' + b('slen', '+', 'Longer', '" data-d="1') + '</div>'
@@ -597,6 +610,7 @@
         const n = ((P.lanes || [])[at.ri] || []).find((q) => at.col >= q.s && at.col < q.s + q.l);
         if (n) P.pins[n.m + ':' + n.s] = at.ri;
         P.sel = n && !(P.sel && !P.sel.kit && P.sel.m === n.m && P.sel.start === n.s) ? { m: n.m, start: n.s } : null;
+        P.selOct = null;                                  // the keyboard starts at THIS note's octave
       }
       P.say = P.sel ? '' : 'Tap a sounding step to edit it'; paint(); return;
     }
@@ -715,7 +729,20 @@
     if (a === 'redo') { histStep(1); return; }
     if (a === 'play') { try { V2.preview(P.E, L); } catch (e) {} return; }
     if (a === 'mode') { P.mode = b.getAttribute('data-k'); P.say = P.mode === 'compose' ? 'Keys write at the teal cursor — tap the grid to move it' : (P.mode === 'edit' ? 'Tap a step to edit it — its note, length and place' : ''); if (P.mode === 'compose') follow(L); paint(); return; }
-    if (a === 'sx') { P.sel = null; paint(); return; }
+    if (a === 'sx') { P.sel = null; P.selOct = null; paint(); return; }
+    if (a === 'setoct') {
+      const s0 = P.sel; if (!s0 || s0.kit) return;
+      const cur = Number.isFinite(P.selOct) ? P.selOct : Math.floor(s0.m / 12) - 1;
+      P.selOct = clamp(cur + (+b.getAttribute('data-d') | 0), 0, 8); paint(); return;
+    }
+    if (a === 'setnote') {
+      const s0 = P.sel; if (!s0 || s0.kit) return;
+      const oct = Number.isFinite(P.selOct) ? P.selOct : Math.floor(s0.m / 12) - 1;
+      const m = clamp((oct + 1) * 12 + (+b.getAttribute('data-pc') | 0), 12, 115);
+      if (m === s0.m) { hear(L, m); return; }
+      editSel(L, (n) => ({ m, start: n.start, len: n.len }));
+      return;
+    }
     if (a === 'snote' || a === 'shalf') { const d = +b.getAttribute('data-d'); editSel(L, (n) => ({ m: a === 'snote' ? stepPitch(L, n.m, d) : clamp(n.m + d, 12, 115), start: n.start, len: n.len })); return; }
     if (a === 'slen') { const d = +b.getAttribute('data-d'); editSel(L, (n, cells) => ({ m: n.m, start: n.start, len: clamp(n.len + d, 1, cells - n.start) })); return; }
     if (a === 'smove') { const d = +b.getAttribute('data-d'); editSel(L, (n, cells) => ({ m: n.m, start: clamp(n.start + d, 0, cells - n.len), len: n.len })); return; }
@@ -892,6 +919,8 @@
   .pe-ib:disabled,.pe-ib.pe-dim{opacity:.35}
   .pe-play{border-color:#2f8f80;background:#0f2a28;color:#cffaf3}
   .pe-clrall{margin-left:auto;min-height:38px;padding:0 14px;border-radius:10px;border:1px solid #6b2a2a;background:transparent;color:#ff9c9c;font:700 13px 'Segoe UI',sans-serif;white-space:nowrap}
+  .pe-setkeys{margin:2px 0 8px}
+  .pe-key.pe-keyon{box-shadow:0 0 0 2px #5eead4;background:#0f2a28;color:#cffaf3}
   .pe-click{font-size:18px}.pe-click sup{font-size:10px;margin-left:1px;color:#7ef0dc}.pe-click.on{border-color:#2f8f80;background:#0f2a28;color:#7ef0dc}
   .pe-tools{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px}
   .pe-seg{display:inline-flex;border:1px solid #2d2d3f;border-radius:18px;overflow:hidden;background:#11111f}

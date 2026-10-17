@@ -2400,8 +2400,12 @@
       try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {}
       try { V2.render(E); } catch (e) {}
     } else if (cancel && G.snap) { restore(G.snap); }
+    const E0 = G.E;
     try { G.root.remove(); } catch (e) {}
     G = null;
+    // THE CARD SHOWS WHAT THE LAYER IS NOW — a sheet that changed nothing (Keep it empty)
+    // still hands back a card drawn for whatever the layer was before it opened
+    try { const hh = document.getElementById('bloom-v2-layers'); if (hh) hh._sig = ''; V2.render(E0); } catch (e) {}
   }
 
   // ── THE DOOR, where Generate already is ───────────────────────────────────

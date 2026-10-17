@@ -61398,7 +61398,13 @@
               let L0 = null;
               try { L0 = window._v2.addDefault(E); } catch (e) {}
               // a PATTERN layer is the same layer made in the other form
-              if (L0 && type === 'v2pat' && window._v2.convertForm) { try { window._v2.convertForm(E, L0, 'steps'); E.getCfg(); } catch (e) {} }
+              // …and REDRAWN: `addDefault` drew the card as a Roll before this, and nothing
+              // redraws it if Generate changes nothing ("Keep it empty") — the card kept a
+              // Roll's picture and ⤢ door over a Pattern layer, blank (2026-10-17)
+              if (L0 && type === 'v2pat' && window._v2.convertForm) {
+                try { window._v2.convertForm(E, L0, 'steps'); E.getCfg(); } catch (e) {}
+                try { const hh = document.getElementById('bloom-v2-layers'); if (hh) hh._sig = ''; window._v2.render(E); } catch (e) {}
+              }
               // ◐ A SAMPLE / 🗣 SPOKEN LAYER is the same layer with a recording or a voice as
               // its instrument, made live with a simple pulse so its first hits are there
               if (L0 && (type === 'v2samp' || type === 'v2speak')) {

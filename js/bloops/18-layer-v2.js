@@ -13073,7 +13073,17 @@
     // ▦ Steps return, so a Pattern layer says it too
     let nowTake = null;
     try { nowTake = nowTakeSync(card, L, E, E.getCfg()); } catch (e) { nowTake = null; }
-    if (V2.formOf(L) === 'steps') { try { stepsSync(host, L); } catch (e) {} return; }
+    if (V2.formOf(L) === 'steps') {
+      // A PATTERN LAYER IN A ROLL'S CARD — the type changed and nothing redrew the card
+      // (2026-10-17: the canvas stayed blank under a Roll's ⤢ door). One redraw, a frame on.
+      const fr = V2._formRedrawAt || (V2._formRedrawAt = {}), tNow = Date.now();
+      if (!host.classList.contains('v2-partsteps') && !host.classList.contains('v2-full') && !V2._formRedrawQ && !(tNow - (fr[L.id] || 0) < 2000)) {
+        V2._formRedrawQ = true; fr[L.id] = tNow;          // at most once per layer every 2 s — never a loop
+        requestAnimationFrame(() => { V2._formRedrawQ = false; try { const hh = document.getElementById('bloom-v2-layers'); if (hh) hh._sig = ''; V2.render(E); } catch (e) {} });
+      }
+      try { stepsSync(host, L); } catch (e) {}
+      return;
+    }
     const cv = host.querySelector('.v2-vizcv'), lab = host.querySelector('.v2-vizlab');
     if (!cv || !cv.getContext) return;
     // NEVER DRAW AT A GUESSED WIDTH (2026-10-16, "why does roll graphic look distorted").

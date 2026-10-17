@@ -977,6 +977,8 @@
   .v2-patthumb .pt-c.bar{box-shadow:-2px 0 0 #4a4a6e}
   .v2-patthumb .pt-c.on{background:#5b93e0;border-color:#5b93e0;z-index:1}
   .v2-patthumb .pt-c.on{background:var(--vc,#5b93e0);border-color:var(--vc,#5b93e0)}
+  .v2-patthumb .pt-c.pt-now{box-shadow:inset 0 0 0 2px #5eead4;background:rgba(94,234,212,.22)}
+  .v2-patthumb .pt-c.on.pt-now{background:var(--vc,#5b93e0);filter:brightness(1.3)}
   .v2-patthumb .pt-c.cs{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:-2px}
   .v2-patthumb .pt-c.cm{border-radius:0;margin-left:-2px;margin-right:-2px}.v2-patthumb .pt-c.ce{border-top-left-radius:0;border-bottom-left-radius:0;margin-left:-2px}
   .v2-patthumb em{position:absolute;right:6px;bottom:5px;padding:2px 8px;border-radius:8px;border:1px solid #2f8f80;background:rgba(15,42,40,.92);color:#cffaf3;font:700 11px 'Segoe UI',sans-serif;font-style:normal}
@@ -1026,7 +1028,7 @@
           }
           if (k > g.a && k % spb === 0) cls += ' bar';
           const lab = (n && (k === n.s || k === g.a) && cellW * Math.min(n.s + n.l, g.z) - cellW * k >= 22) ? nameOf(n.m) : '';
-          h += '<span class="' + cls + '"' + (n ? ' style="--vc:' + vCol(li) + '"' : '') + '>' + lab + '</span>';
+          h += '<span class="' + cls + '" data-st="' + k + '"' + (n ? ' style="--vc:' + vCol(li) + '"' : '') + '>' + lab + '</span>';
         }
         h += '</span>';
       }

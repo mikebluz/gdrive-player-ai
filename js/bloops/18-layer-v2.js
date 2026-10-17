@@ -16214,6 +16214,7 @@
         wrap._phStep = null;
         wrap.querySelectorAll('.v2-cell.playing, .v2-lanecell.playing')
           .forEach((c1) => c1.classList.remove('playing'));
+        wrap.querySelectorAll('.pt-c.pt-now').forEach((c1) => c1.classList.remove('pt-now'));
       }
       return;
     }
@@ -16232,6 +16233,11 @@
     wrap._phStep = i;
     wrap.querySelectorAll('.v2-cell.playing, .v2-lanecell.playing')
       .forEach((c1) => c1.classList.remove('playing'));
+    // THE CARD'S PATTERN IS A THUMBNAIL NOW (the editor's lanes) — its cells carry their
+    // step (`data-st`), and the column lights there too (2026-10-17, user: "layer content
+    // both pattern and roll need a playhead … to show what's playing in real time")
+    wrap.querySelectorAll('.pt-c.pt-now').forEach((c1) => c1.classList.remove('pt-now'));
+    wrap.querySelectorAll('.pt-c[data-st="' + i + '"]').forEach((c1) => c1.classList.add('pt-now'));
     // EVERY cell at that index — the kit draws eight lanes, and the column is
     // what is sounding, not one lane of it.
     wrap.querySelectorAll('[data-ci="' + i + '"]').forEach((c1) => {

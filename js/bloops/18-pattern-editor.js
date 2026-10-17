@@ -49,6 +49,12 @@
   let P = null;   // { E, id, root, mode, cur, oct, hist:{u,r}, say, lanes, pins, sel, want, followCur }
   const layer = () => (P && P.E && (P.E.getCfg().layers || []).find((x) => x && x.id === P.id)) || null;
   const isKit = (L) => ((L && L.instrument) || {}).voice === 'kit';
+  const playingNow = () => !!(P && P.E && P.E.timer);
+  // THE BUTTON'S STATE (2026-10-16, user: "play needs to be stateful, react when
+  // clicked, turn into a stop button"): it flips the moment it is pressed — the
+  // transport can take a moment to start — and then follows the REAL state, which
+  // the playhead loop watches (a start or stop from anywhere else repaints it too).
+  const xportShows = () => (P && P.xportWant != null ? P.xportWant : playingNow());
   const cellsOf = (L) => Math.max(1, ((L.part.rhythm || {}).steps | 0) || V2.gridCells(L));
   // the grid is a NOTE VALUE (16 = sixteenths); the bar holds `V2.barCells` of
   // them in the song's meter (12 sixteenths in 3/4)
@@ -161,14 +167,19 @@
     h += '<div class="pe-head"><button type="button" class="pe-done" data-pe="done">Done</button>'
       + '<span class="pe-title"><b>' + esc(L.name || ('Layer ' + L.id)) + '</b><small>▦ Pattern' + (kit ? ' · drums' : (keyName ? ' · Key: ' + esc(keyName) : '')) + '</small></span>'
       // ⏱ TIME — the part's Cycle · Bars · Speed (♯ Tweaks' old Time rows), over this editor
-      + '<button type="button" class="pe-ib" data-pe="time" aria-label="Length and speed" title="Length & speed — Cycle, Bars, Speed">⏱</button>'
+      // ⋯ — ⏱ Length & speed, and ▷ PREVIEW (this layer alone, one pass). Preview is not
+      // Play, so it is not the ▶: the two looked identical (2026-10-17, user: "is this play
+      // button a play button … or a Preview button? we need clear separation")
+      + '<button type="button" class="pe-ib" data-pe="more" aria-haspopup="menu" aria-label="More" title="Length & speed, Preview this layer">⋯</button>'
       // ♩ THE CLICK — armed here, it sounds in time while the music plays (03-audio-bus-fx)
       // ♩ A MENU: ✓ Click track · ✓ Count-in — lit while the click is on, ⁴ while count-in is
       + (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn(), ci = (typeof getCountIn === 'function') && getCountIn();
           return '<button type="button" class="pe-ib pe-click' + (on ? ' on' : '') + '" data-pe="click" aria-haspopup="menu" aria-label="Click track and count-in" title="Click track and count-in">♩' + (ci ? '<sup>4</sup>' : '') + '</button>'; })()
       + '<button type="button" class="pe-ib' + (P.hist.u.length ? '' : ' pe-dim') + '" data-pe="undo" aria-label="Undo">↶</button>'
       + '<button type="button" class="pe-ib' + (P.hist.r.length ? '' : ' pe-dim') + '" data-pe="redo" aria-label="Redo">↷</button>'
-      + '<button type="button" class="pe-ib pe-play" data-pe="play" aria-label="Preview">▶</button></div>';
+      // ▶ PLAY — the transport: every layer, keeping going; the count-in applies and the
+      // playhead follows it. ■ while playing.
+      + '<button type="button" class="pe-ib pe-play' + (xportShows() ? ' on' : '') + '" data-pe="xport" aria-pressed="' + xportShows() + '" aria-label="' + (xportShows() ? 'Stop' : 'Play') + '" title="' + (xportShows() ? 'Stop' : 'Play — every layer, and it keeps going') + '">' + (xportShows() ? '■' : '▶') + '</button></div>';
     // tools
     h += '<div class="pe-tools"><span class="pe-seg" role="group" aria-label="What a tap does">'
       + '<button type="button" data-pe="mode" data-k="draw" class="' + (P.mode === 'draw' ? 'on' : '') + '" aria-pressed="' + (P.mode === 'draw') + '">✎ Draw</button>'
@@ -291,12 +302,6 @@
   // WHEN IT SOUNDS: each note is written the moment you press (see `liveDown`) and
   // plays from the next pass — it was played behind the scheduler, so the next
   // window is the first that can hold it. Each pass is one ↶ Undo.
-  const playingNow = () => !!(P && P.E && P.E.timer);
-  // THE BUTTON'S STATE (2026-10-16, user: "play needs to be stateful, react when
-  // clicked, turn into a stop button"): it flips the moment it is pressed — the
-  // transport can take a moment to start — and then follows the REAL state, which
-  // the playhead loop watches (a start or stop from anywhere else repaints it too).
-  const xportShows = () => (P && P.xportWant != null ? P.xportWant : playingNow());
   function loopPartOf(L) {
     const cfg = P.E.getCfg(), ps = (cfg.prog && Array.isArray(cfg.prog.parts)) ? cfg.prog.parts : [];
     if (!ps.length) return null;
@@ -324,10 +329,10 @@
     // if on) and records; recording, it is ■ Stop and ends both. ▶ Play listens without
     // recording; pressed while recording it PUNCHES OUT (the music plays on), and
     // ● Record pressed while just playing punches IN.
-    const rec = !!P.live && xportShows(), play = xportShows() && !P.live;
+    const rec = !!P.live && xportShows();
     return '<div class="pe-live">'
       + '<button type="button" class="pe-cb pe-livebtn' + (rec ? ' on' : '') + '" data-pe="live" aria-pressed="' + rec + '" title="Play and record — what you play is written as it plays and sounds from the next pass">' + (rec ? '■ Stop' : '● Record') + '</button>'
-      + '<button type="button" class="pe-cb pe-xport' + (play ? ' on' : '') + '" data-pe="xport" aria-pressed="' + play + '" title="' + (rec ? 'Stop recording — the music plays on' : 'Play without recording') + '">' + (play ? '■ Stop' : '▶ Play') + '</button>'
+
       + (pl ? '<label class="pe-loopchk"><input type="checkbox" data-pe="ploop"' + (looping ? ' checked' : '') + '><span>↻ Loop ' + esc(pl.nm) + '</span></label>' : '')
       + (rec ? '<span class="pe-livest rec">● REC → ' + (isKit(L) ? 'drums' : 'Voice ' + ((P.voice | 0) + 1)) + '</span>' : '')
       + '</div>';
@@ -728,6 +733,14 @@
     }
     if (a === 'redo') { histStep(1); return; }
     if (a === 'play') { try { V2.preview(P.E, L); } catch (e) {} return; }
+    if (a === 'more') {
+      const r = b.getBoundingClientRect(), pv = !!(V2.previewing && V2.previewing(L));
+      setTimeout(() => { try { showCtxMenu(r.left, r.bottom + 4, [
+        { label: '⏱ Length & speed…', fn: () => { const L2 = layer(); if (L2 && V2.openTime) V2.openTime(P.E, L2, () => { if (P) paint(); }); } },
+        { label: pv ? '■ Stop the preview' : '▷ Preview this layer — one pass, alone', fn: () => { const L2 = layer(); if (!L2) return; try { if (pv && V2.previewKill) V2.previewKill(P.E, L2); else V2.preview(P.E, L2); } catch (e) {} } },
+      ]); } catch (e) {} }, 0);
+      return;
+    }
     if (a === 'mode') { P.mode = b.getAttribute('data-k'); P.say = P.mode === 'compose' ? 'Keys write at the teal cursor — tap the grid to move it' : (P.mode === 'edit' ? 'Tap a step to edit it — its note, length and place' : ''); if (P.mode === 'compose') follow(L); paint(); return; }
     if (a === 'sx') { P.sel = null; P.selOct = null; paint(); return; }
     if (a === 'setoct') {
@@ -865,8 +878,9 @@
       paint(); return;
     }
     if (a === 'xport') {
-      if (P.live && xportShows()) { P.live = false; P.say = 'Recording stopped — the music plays on'; paint(); return; }   // punch out
-      xport(!playingNow());
+      const was = playingNow();
+      if (was) P.live = false;                          // ■ stops the music, and any recording with it
+      xport(!was);
       paint(); return;
     }
     if (a === 'ploop') {

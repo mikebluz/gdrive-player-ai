@@ -16255,7 +16255,18 @@
   // with 0 — it is placed where it was HEARD.
   V2.cyclePosNow = (E, L, lead) => {
     try {
-      if (!E || !E.timer || !L) return null;
+      if (!E || !L) return null;
+      // ▷ A PREVIEW HAS A PLAYHEAD TOO — one pass of this layer, on its own phase anchor
+      // (`previewLayer` writes `_v2Phase[key]`), so the column follows what is sounding
+      if (!E.timer) {
+        if (!(typeof V2.previewing === 'function' && V2.previewing(L))) return null;
+        const st = E._v2Phase && E._v2Phase['v2:' + (L.id | 0)];
+        const cyc = V2.cycleSec(L, E.getCfg());
+        const nowP = audibleNow() + (Number.isFinite(lead) ? lead : 0);
+        if (!st || !Number.isFinite(st.startAt) || !(cyc > 0) || nowP < st.startAt) return null;
+        const f = ((nowP - st.startAt) / cyc) % 1;
+        return { f, pass: Math.round(st.startAt * 1000), cyc, pi: -1 };
+      }
       const cfg = E._cfg || E.getCfg();
       const now = audibleNow() + (Number.isFinite(lead) ? lead : 0);
       const ps = heardPhase(E, 'v2:' + (L.id | 0));
@@ -17217,11 +17228,11 @@
         ]); } catch (e) {} }, 0);
         return;
       }
-      const tx = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fcxport, .v2-full .v2-fcloop');
+      const tx = ev.target && ev.target.closest && ev.target.closest('.v2-full .v2-fcxport, .v2-full .v2-fullxport, .v2-full .v2-fcloop');
       if (tx && FULL) {
         ev.preventDefault(); ev.stopPropagation();
         const E = FULL.E, L = _fullLayer(E); if (!L) return;
-        if (tx.classList.contains('v2-fcxport')) {
+        if (tx.classList.contains('v2-fcxport') || tx.classList.contains('v2-fullxport')) {
           // STATEFUL: the face flips at once, then follows the transport's real state
           // (it can take a moment to start) — polled until it lands, 4 s at most
           const want = !E.timer; FULL.xportWant = want;
@@ -17256,6 +17267,7 @@
       const k = b.getAttribute('data-fm');
       let items = [];
       if (k === 'more') items = [
+        { label: (/\u25a0/.test((el('.v2-fullpv') || {}).textContent || '') ? '\u25a0 Stop the preview' : '\u25b7 Preview this layer \u2014 one pass, alone'), fn: press('.v2-fullpv') },
         { label: '\u23f1 Length & speed\u2026', fn: press('.v2-fulltime') },
         { label: '\ud83c\udfa4 Sing it in\u2026', fn: press('.v2-singbtn') }];
       else if (k === 'view') {
@@ -17804,9 +17816,7 @@
         // heard it, sounding from the next pass. Its two tools replace the cursor's —
         // the transport, and the arrangement's own part loop (`E._partLoop`).
         (F.perf
-          ? (() => { const on = F.xportWant != null ? F.xportWant : !!(F.E && F.E.timer);
-              return '<button type="button" class="v2-fcb v2-fcxport' + (on ? ' on' : '') + '" aria-pressed="' + on + '">' + (on ? '\u25a0 Stop' : '\u25b6 Play') + '</button>'; })() +
-            '<button type="button" class="v2-fcb v2-fcloop' + (compLoopOn(L) ? ' on' : '') + '" aria-pressed="' + compLoopOn(L) + '" title="Loop this part \u2014 it repeats instead of moving on">\u21bb Loop</button>'
+          ? '<button type="button" class="v2-fcb v2-fcloop' + (compLoopOn(L) ? ' on' : '') + '" aria-pressed="' + compLoopOn(L) + '" title="Loop this part \u2014 it repeats instead of moving on">\u21bb Loop</button>'
           : '<button type="button" class="v2-fcb v2-fcrest" title="Move the cursor one grid step without writing (a held key keeps sounding through it)">Rest</button>' +
             '<button type="button" class="v2-fcb v2-fcbar" title="Move the cursor to the next bar line">\u2938 Bar</button>') +
         // ⊛ Gen · Wrap · Wraps behind More ▾ — but a Wrap that is COLLECTING shows on
@@ -18058,9 +18068,11 @@
         // so a part or section with its own key is named as you scroll onto it
         '<span class="v2-fullname"><b>' + esc(L.name || ('Layer ' + L.id)) + '</b>' +
           '<small class="v2-fullkeyrd" title="The key these rows and chords use">…</small></span>' +
-        // ▶ PREVIEW — the card's own Preview (same handler, same ■ face), icon-only now
-        '<button type="button" class="v2-fullib v2-fullpv v2-fullplay" aria-label="' + (pvOn ? 'Stop' : 'Preview') + '" title="Hear one cycle of this layer — press again to stop">' +
-          (pvOn ? '■' : '▶') + '</button>' +
+        // ▶ PLAY — the transport: every layer, keeping going; the count-in applies and the
+        // playhead follows it (2026-10-17: ▶ here was ▷ Preview, and the two looked the same).
+        // ▷ Preview (this layer alone, one pass) is in ⋯.
+        (() => { const on = FULL.xportWant != null ? FULL.xportWant : !!E.timer;
+          return '<button type="button" class="v2-fullib v2-fullxport v2-fullplay' + (on ? ' on' : '') + '" aria-pressed="' + on + '" aria-label="' + (on ? 'Stop' : 'Play') + '" title="' + (on ? 'Stop' : 'Play — every layer, and it keeps going') + '">' + (on ? '■' : '▶') + '</button>'; })() +
         // ♩ THE CLICK — armed here, it sounds in time while the music plays
         // ♩ A MENU: ✓ Click track · ✓ Count-in — lit while the click is on, ⁴ while count-in is
         (() => { const on = (typeof isMetronomeOn === 'function') && isMetronomeOn(), ci = (typeof getCountIn === 'function') && getCountIn();
@@ -18091,6 +18103,7 @@
         // THE STASH — pressed by the menus above; hidden, never removed (see top)
         '<span class="v2-fullstash" hidden>' +
           '<button type="button" class="v2-fullib v2-fulltime">⏱</button>' +
+          '<button type="button" class="v2-fullib v2-fullpv">' + (pvOn ? '■' : '▶') + '</button>' +
           '<button type="button" class="v2-fullchip v2-singbtn">🎤 Sing</button>' +
           '<button type="button" class="v2-fullchip v2-fullnall">♪ All notes</button>' +
           (hasKey ? '<button type="button" class="v2-fullchip v2-fullkey' + (FULL.keyRows ? ' on' : '') + '">◈ Shade key</button>' : '') +

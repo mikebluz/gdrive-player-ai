@@ -617,12 +617,18 @@
     } else {
       const lanes0 = P.lanes || [];
       const n = (lanes0[at.ri] || []).find((q) => at.col >= q.s && at.col < q.s + q.l);
+      // THE PITCH FIRST, THE ROWS AFTER (2026-10-17: a tap on an EMPTY pattern did
+      // nothing). `pitchFor` reads the key through a getCfg, and that normalize DELETES
+      // an empty `rows` object (one representation for a silent grid) — so rows made by
+      // `ensureRows` before it were gone by the write, which threw. Same order `editSel`
+      // and ♫ Chord keep.
+      const mNew = n ? null : pitchFor(L, at.ri, at.col);
       ensureRows(L);
       // BY PITCH AND START, never by reference: every redraw reads the config, and the
       // normalizer REPLACES the rows (the orphan trap) — a held run object goes stale
       if (n) { DR = { kit: false, m: n.m, m0: n.m, start: n.s, existed: true, moved: false, axis: null, x0: ev.clientX, y0: ev.clientY }; P.pins[n.m + ':' + n.s] = at.ri; }
       else {
-        const m = pitchFor(L, at.ri, at.col), rows = L.part.pitch.rows, row = rows[String(m)] || (rows[String(m)] = { c: [] });
+        const m = mNew, rows = L.part.pitch.rows, row = rows[String(m)] || (rows[String(m)] = { c: [] });
         row.c = row.c.filter((r) => !(at.col >= r[0] && at.col < r[0] + r[1]));
         row.c.push(vRun(at.col, 1, at.ri));
         P.voice = at.ri;

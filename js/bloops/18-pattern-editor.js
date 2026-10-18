@@ -471,15 +471,20 @@
     ensureRows(L);
     // THE CHANGE FIRST, THE ROWS AFTER: working it out can read the config (a scale step
     // asks the key), and that normalize REPLACES `rows` — a copy taken before it is stale
-    const nx = fn({ m: s0.m, start: s0.start, len: run[1] }, cellsOf(L)); if (!nx) return;
+    const nx = fn({ m: s0.m, start: s0.start, len: run[1] }, cellsOf(L));
+    if (!nx) { refuse(P.why || 'Nothing to change'); P.why = null; return; }
+    if (!nx.remove && blockedAt(L, s0.m, s0.start, laneIdxOf(s0.m, s0.start), nx.m, nx.start, nx.len)) {
+      refuse('Another note is in the way — nothing was changed'); return;
+    }
+    if (!nx.remove && nx.m === s0.m && nx.start === s0.start && nx.len === run[1]) { refuse(P.why || 'No change'); P.why = null; return; }
     const rows = L.part.pitch.rows;
     const pin = P.pins[s0.m + ':' + s0.start];
     const a = rows[String(s0.m)];
     if (a) { a.c = a.c.filter((r) => (r[0] | 0) !== s0.start); if (!a.c.length) delete rows[String(s0.m)]; }
     if (!nx.remove) {
       const b = rows[String(nx.m)] || (rows[String(nx.m)] = { c: [] });
-      b.c = b.c.filter((r) => !(nx.start < r[0] + r[1] && r[0] < nx.start + nx.len));
       b.c.push(run[2] ? [nx.start, nx.len, run[2]] : [nx.start, nx.len]);
+      if (nx.start !== s0.start) moveTiming(L, new Map([[s0.start, nx.start]]));
       if (Number.isFinite(pin)) { delete P.pins[s0.m + ':' + s0.start]; P.pins[nx.m + ':' + nx.start] = pin; }
       P.sel = { m: nx.m, start: nx.start };
       if (nx.m !== s0.m) hear(L, nx.m);
@@ -487,6 +492,40 @@
     } else { P.sel = null; P.say = nameOf(s0.m) + ' removed'; }
     commit(L);
   }
+  // ── AN EDIT NEVER DELETES ANOTHER NOTE (2026-10-18, user: "All steps step length
+  // adjustment is buggy, it can lose steps and the edit menu closes for no reason") ──
+  // Every write here used to CLEAR whatever its new span overlapped — so a note grown,
+  // moved, re-pitched or duplicated onto a neighbour silently deleted it (and when that
+  // was the selected note, the panel closed with nothing to show). Now: a length stops
+  // at the next note in its own voice (`roomOf`), and any other edit whose target is
+  // taken is REFUSED and says so (one undo step is not spent on it).
+  function laneIdxOf(m, st) { return (P.lanes || []).findIndex((ln) => (ln || []).some((q) => q.m === m && q.s === st)); }
+  function roomOf(L, m, st) {
+    let end = cellsOf(L);
+    ((P.lanes || [])[laneIdxOf(m, st)] || []).forEach((q) => { if (q.s > st && q.s < end) end = q.s; });
+    const row = ((L.part.pitch || {}).rows || {})[String(m)];
+    ((row && row.c) || []).forEach((r) => { const a = r[0] | 0; if (a > st && a < end) end = a; });
+    return Math.max(1, end - st);
+  }
+  // another note (not the one at m0/s0) in the way of [st, st+len) — in its lane or its pitch's row
+  function blockedAt(L, m0, s0, li, m, st, len) {
+    const hit = (a, l) => a < st + len && st < a + l;
+    if (((P.lanes || [])[li] || []).some((q) => !(q.m === m0 && q.s === s0) && hit(q.s, q.l))) return true;
+    const row = ((L.part.pitch || {}).rows || {})[String(m)];
+    return ((row && row.c) || []).some((r) => !((m | 0) === m0 && (r[0] | 0) === s0) && hit(r[0] | 0, Math.max(1, r[1] | 0)));
+  }
+  // a step's own Plays / Level / Ratchet are keyed by its START — they travel with the note
+  function moveTiming(L, map) {
+    const tm = L.part.timing; if (!tm || typeof tm !== 'object') return;
+    ['odds', 'svel', 'srat'].forEach((key) => {
+      const o = tm[key]; if (!o || typeof o !== 'object') return;
+      const n2 = {};
+      Object.keys(o).forEach((k) => { const to = map.has(k | 0) ? map.get(k | 0) : (k | 0); if (!(String(to) in n2) || map.has(k | 0)) n2[String(to)] = o[k]; });
+      tm[key] = n2;
+    });
+  }
+  // a refused edit: no undo step spent, and the reason said
+  function refuse(msg) { if (P.hist.u.length) P.hist.u.pop(); P.say = msg; paint(); }
   // EVERY NOTE OF THE PATTERN, one ↶ Undo. The notes are read FIRST and the rows written
   // LAST, in one piece: working a change out can read the config (a scale step asks the
   // key), and that normalize replaces `rows` — the same order `editSel` keeps.
@@ -496,20 +535,34 @@
     ensureRows(L);
     const cells = cellsOf(L), rw0 = (L.part.pitch && L.part.pitch.rows) || {}, runs0 = [];
     Object.keys(rw0).forEach((k) => ((rw0[k] && rw0[k].c) || []).forEach((r) => runs0.push({ m: k | 0, start: r[0] | 0, len: r[1] | 0, v: r[2] | 0 })));
-    let selNx = null;
-    const out = [];
+    let selNx = null, refused = false;
+    const out = [], moved = new Map();
     runs0.forEach((n) => {
+      if (refused) return;
       const nx = fn({ m: n.m, start: n.start, len: n.len }, cells);
-      if (!nx || nx.remove) return;
+      if (!nx) { refused = true; return; }                 // one note cannot → none move (no half-applied edit)
+      if (nx.remove) return;
       out.push({ m: nx.m, start: nx.start, len: nx.len, v: n.v });
+      if (nx.start !== n.start) moved.set(n.start, nx.start);
       if (s0 && n.m === s0.m && n.start === s0.start) selNx = nx;
     });
+    if (refused) { refuse(P.why || 'A note is at the edge — nothing was changed'); P.why = null; return; }
+    // ONE ROW PER PITCH, NEVER LOSING A NOTE: sorted, an overlap SHORTENS the earlier note
+    // to meet the later (the normalizer's own rule); only an exact same-start duplicate merges
+    const byRow = {};
+    out.forEach((nx) => { (byRow[String(nx.m)] = byRow[String(nx.m)] || []).push(nx); });
     const rows = {};
-    out.forEach((nx) => {
-      const row = rows[String(nx.m)] || (rows[String(nx.m)] = { c: [] });
-      row.c = row.c.filter((r) => !(nx.start < r[0] + r[1] && r[0] < nx.start + nx.len));
-      row.c.push(nx.v ? [nx.start, nx.len, nx.v] : [nx.start, nx.len]);
+    Object.keys(byRow).forEach((k) => {
+      const list = byRow[k].sort((x, y) => x.start - y.start), c = [];
+      list.forEach((nx) => {
+        const last = c[c.length - 1];
+        if (last && last[0] === nx.start) { last[1] = Math.max(last[1], nx.len); return; }
+        if (last && last[0] + last[1] > nx.start) last[1] = Math.max(1, nx.start - last[0]);
+        c.push(nx.v ? [nx.start, nx.len, nx.v] : [nx.start, nx.len]);
+      });
+      rows[k] = { c };
     });
+    if (moved.size) moveTiming(L, moved);
     L.part.pitch = Object.assign({}, L.part.pitch || {}, { kind: 'grid', rows });
     P.pins = {};
     if (selNx) { P.sel = { m: selNx.m, start: selNx.start }; if (selNx.m !== s0.m) hear(L, selNx.m); }
@@ -790,14 +843,29 @@
       return;
     }
     if (a === 'snote' || a === 'shalf') { const d = +b.getAttribute('data-d'); editSel(L, (n) => ({ m: a === 'snote' ? stepPitch(L, n.m, d) : clamp(n.m + d, 12, 115), start: n.start, len: n.len })); return; }
-    if (a === 'slen') { const d = +b.getAttribute('data-d'); editSel(L, (n, cells) => ({ m: n.m, start: n.start, len: clamp(n.len + d, 1, cells - n.start) })); return; }
-    if (a === 'smove') { const d = +b.getAttribute('data-d'); editSel(L, (n, cells) => ({ m: n.m, start: clamp(n.start + d, 0, cells - n.len), len: n.len })); return; }
+    if (a === 'slen') {
+      const d = +b.getAttribute('data-d');
+      // a length grows up to the NEXT note in its voice — never over it
+      editSel(L, (n) => { const room = roomOf(L, n.m, n.start), len = clamp(n.len + d, 1, room);
+        if (len === n.len) P.why = d > 0 ? 'It already reaches the next note' : 'It is one step long already';
+        return { m: n.m, start: n.start, len }; });
+      return;
+    }
+    if (a === 'smove') {
+      const d = +b.getAttribute('data-d');
+      editSel(L, (n, cells) => { const st = n.start + d;
+        if (st < 0 || st + n.len > cells) { P.why = 'It is at the edge of the pattern'; return null; }
+        return { m: n.m, start: st, len: n.len }; });
+      return;
+    }
     if (a === 'sdup') {
       const s0 = P.sel, run = runOf(L, s0.m, s0.start); if (!run) return;
-      const at2 = s0.start + run[1]; if (at2 + run[1] > cellsOf(L)) { P.say = 'no room after it'; paint(); return; }
+      const at2 = s0.start + run[1]; if (at2 + run[1] > cellsOf(L)) { P.say = 'No room after it'; paint(); return; }
+      if (blockedAt(L, -1, -1, laneIdxOf(s0.m, s0.start), s0.m, at2, run[1])) { P.say = 'The steps after it are taken — nothing was copied'; paint(); return; }
       beginEdit(L);
-      const row = L.part.pitch.rows[String(s0.m)];
-      row.c = row.c.filter((r) => !(at2 < r[0] + r[1] && r[0] < at2 + run[1])); row.c.push(run[2] ? [at2, run[1], run[2]] : [at2, run[1]]);
+      ensureRows(L);
+      const row = L.part.pitch.rows[String(s0.m)] || (L.part.pitch.rows[String(s0.m)] = { c: [] });
+      row.c.push(run[2] ? [at2, run[1], run[2]] : [at2, run[1]]);
       const pl = P.pins[s0.m + ':' + s0.start]; if (Number.isFinite(pl)) P.pins[s0.m + ':' + at2] = pl;
       P.sel = { m: s0.m, start: at2 }; P.say = nameOf(s0.m) + ' copied to step ' + (at2 + 1); commit(L); return;
     }

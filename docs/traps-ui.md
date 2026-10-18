@@ -563,3 +563,9 @@
   squashed the Kind switch to a 4px bar. Give the column's children `flex-shrink: 0` and let only the
   scroller shrink (`min-height: 0` on its ancestors).
 
+- **A Pattern-editor edit never deletes another note** (2026-10-18). Grow/move/re-pitch/dup used to
+  CLEAR whatever the new span overlapped — a neighbour vanished, and if it was the selected note the
+  step panel closed. Length stops at the next note in its voice (`roomOf`); any other taken target is
+  REFUSED with a reason and no undo spent (`blockedAt`, `refuse`); All-steps refuses as a whole if one
+  note cannot move. Per-step Plays/Level/Ratchet are keyed by START — move them with the note (`moveTiming`).
+

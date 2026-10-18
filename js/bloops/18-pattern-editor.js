@@ -461,7 +461,11 @@
     return out.sort((a, b) => a - b);
   }
   // one edit of the selected PITCHED run: take it out, change it, put it back (by value)
-  function editSel(L, fn) {
+  function editSel(L, fn, opt) {
+    // APPLY TO ▸ ALL STEPS (2026-10-18, user: "All steps doesn't seem to be working") —
+    // it reached only Plays / Level / Ratchet; Note, Set note, Length and Move now take it
+    // too. 🗑 passes `one`: a delete stays the selected step's (Clear all is its own door).
+    if (P.allSteps && !(opt && opt.one)) { editAll(L, fn); return; }
     const s0 = P.sel, run = runOf(L, s0.m, s0.start); if (!run) return;
     beginEdit(L);
     ensureRows(L);
@@ -481,6 +485,35 @@
       if (nx.m !== s0.m) hear(L, nx.m);
       P.say = nameOf(nx.m) + ' · ' + nx.len + ' step' + (nx.len === 1 ? '' : 's') + ' at step ' + (nx.start + 1);
     } else { P.sel = null; P.say = nameOf(s0.m) + ' removed'; }
+    commit(L);
+  }
+  // EVERY NOTE OF THE PATTERN, one ↶ Undo. The notes are read FIRST and the rows written
+  // LAST, in one piece: working a change out can read the config (a scale step asks the
+  // key), and that normalize replaces `rows` — the same order `editSel` keeps.
+  function editAll(L, fn) {
+    const s0 = P.sel;
+    beginEdit(L);
+    ensureRows(L);
+    const cells = cellsOf(L), rw0 = (L.part.pitch && L.part.pitch.rows) || {}, runs0 = [];
+    Object.keys(rw0).forEach((k) => ((rw0[k] && rw0[k].c) || []).forEach((r) => runs0.push({ m: k | 0, start: r[0] | 0, len: r[1] | 0, v: r[2] | 0 })));
+    let selNx = null;
+    const out = [];
+    runs0.forEach((n) => {
+      const nx = fn({ m: n.m, start: n.start, len: n.len }, cells);
+      if (!nx || nx.remove) return;
+      out.push({ m: nx.m, start: nx.start, len: nx.len, v: n.v });
+      if (s0 && n.m === s0.m && n.start === s0.start) selNx = nx;
+    });
+    const rows = {};
+    out.forEach((nx) => {
+      const row = rows[String(nx.m)] || (rows[String(nx.m)] = { c: [] });
+      row.c = row.c.filter((r) => !(nx.start < r[0] + r[1] && r[0] < nx.start + nx.len));
+      row.c.push(nx.v ? [nx.start, nx.len, nx.v] : [nx.start, nx.len]);
+    });
+    L.part.pitch = Object.assign({}, L.part.pitch || {}, { kind: 'grid', rows });
+    P.pins = {};
+    if (selNx) { P.sel = { m: selNx.m, start: selNx.start }; if (selNx.m !== s0.m) hear(L, selNx.m); }
+    P.say = 'All ' + out.length + ' step' + (out.length === 1 ? '' : 's') + ' changed';
     commit(L);
   }
   function gridBg(n, rh, cols, c0, spb, shade, ms, used) {   // (shade / ms: unused by lanes, kept for the row tint)
@@ -796,7 +829,7 @@
     }
     if (a === 'sdel') {
       if (P.sel && P.sel.kit) { beginEdit(L); lanesOf(L)[P.sel.li][P.sel.col] = 0; P.say = (V2.LANE_NAMES || [])[P.sel.li] + ' removed'; P.sel = null; commit(L); return; }
-      editSel(L, () => ({ remove: true })); return;
+      editSel(L, () => ({ remove: true }), { one: true }); return;
     }
     if (a === 'pscope') { P.allSteps = b.getAttribute('data-k') === 'all'; paint(); return; }
     if (a === 'kchance' || a === 'ktune') {

@@ -981,10 +981,10 @@
   .pe-row.alt,.pe-row.blk{background:#0e0e1a}.pe-row.in{background:#17152b}.pe-row.out{background:#0a0a12}
   .pe-vl{position:absolute;top:0;bottom:0;width:1px;background:rgba(159,122,234,.07);pointer-events:none}
   .pe-vl.beat{background:rgba(159,122,234,.18)}.pe-vl.bar{background:rgba(159,122,234,.5)}
-  .pe-st{position:absolute;border-radius:7px;box-sizing:border-box;pointer-events:none;display:flex;align-items:center;padding:0 5px;font:800 11px 'Segoe UI',sans-serif;color:#0b0b18;white-space:nowrap;overflow:hidden}
+  .pe-st{position:absolute;border-radius:7px;box-sizing:border-box;pointer-events:none;display:flex;align-items:center;justify-content:center;padding:0 3px;font:800 15px 'Segoe UI',sans-serif;color:#0b0b18;white-space:nowrap;overflow:hidden;text-overflow:clip}
   .pe-st0{border:1px solid #2a2a44;background:#141426}
   .pe-st1{box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
-  .pe-st1.cs{border-top-right-radius:0;border-bottom-right-radius:0}
+  .pe-st1.cs{border-top-right-radius:0;border-bottom-right-radius:0;justify-content:flex-start;padding-left:8px}
   .pe-st1.cm{border-radius:0}.pe-st1.ce{border-top-left-radius:0;border-bottom-left-radius:0}
   .pe-st1.ook{box-shadow:none;outline:2px dashed rgba(255,255,255,.9);outline-offset:-4px}
   .pe-gutcol.v .pe-vlane{width:100%;border:0;border-bottom:1px solid #1d1d33;border-left:4px solid var(--vc);background:transparent;color:var(--vc);font:800 12px 'Segoe UI',sans-serif;padding:0;cursor:pointer}

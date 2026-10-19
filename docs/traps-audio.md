@@ -89,6 +89,9 @@
   `vis=hidden state=interrupted media=paused`, with underruns climbing and `prod=0.908`, is all
   expected when nothing is producing. Say so when there are no playing samples; never pass or fail on it.
 
+- **The envelope is applied RAW to every note — no fit to the note's length.** A v2 layer's default is a pad's (0.4 s attack, 1.2 s release); on a Pattern's ~0.1 s steps each note is released at ~28% and rings under the next, which reads as "the first notes are silent, then a wash that isn't what I wrote". New Pattern layers get 5/200/80/250. Check `instrument.attack` vs the step length before debugging "plays the wrong thing".
+- **A cold press is slow on purpose** (`_ambPlayPress`: warm-up + 0.35 s cold lead after 20 s idle) — the editors' ▶ passes `{instant:true}` and pre-warms on open (`_ambPrewarm`), so only genuinely missing things (context, an unloaded sample) still wait.
+
 ## The WASM audio engine (bloops-dsp)
 
 Bloom voices, layer strips/FX, and sample playback render in a Rust→WASM core (`dsp/`, built by `dsp/build.sh` → `js/bloops/core/bloops-dsp.wasm`) inside ONE AudioWorklet (`js/bloops/core/voice-processor.js`, bridged by `js/bloops/03b-core-voices.js`). **Default ON** — `window.bloopsCore(false)` / `window.bloopsCoreStrips(false)` are the kill switches (persisted localStorage `'0'`); the Tone node engine remains the automatic fallback (cold start, ineligible notes, slot exhaustion, pads/held notes, offline export). Rules:

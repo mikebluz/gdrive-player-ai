@@ -17238,8 +17238,10 @@
           const want = !E.timer; FULL.xportWant = want;
           // play opens on the part being edited (the Pattern editor's rule, same door)
           if (want) { try { if (Number.isFinite(L.partFor) && (L.partFor | 0) !== (E._curPart | 0) && typeof _ambCurPartPick === 'function') _ambCurPartPick(E, null, L.partFor | 0); } catch (e) {} }
+          // SOUND BEFORE DOM, and INSTANT — the editor is warm (see `_ambPlayPress`)
+          if (typeof _ambPlayPress === 'function') { try { _ambPlayPress(E, { instant: true }); } catch (e) {} }
+          else { const pb = document.getElementById('mix-bloom-play-btn'); if (pb) pb.click(); }
           try { refreshFull(E); } catch (e) {}
-          const pb = document.getElementById('mix-bloom-play-btn'); if (pb) pb.click();
           const t0 = Date.now();
           const poll = () => {
             if (!FULL) return;
@@ -18166,6 +18168,8 @@
     if (opt && opt.compose) keysRemember(true);
     const L = ctx && ctx.L, card = ctx && ctx.card; if (!L || !card) return;
     const host = card.querySelector('.v2-partviz'); if (!host) return;
+    // warm what ▶ would wait for (context, samples) — the Pattern editor's rule
+    try { if (typeof _ambPrewarm === 'function') _ambPrewarm(E); } catch (e) {}
     const cfg = E.getCfg();
     const land = window.innerWidth > window.innerHeight;
     FULL = { id: L.id | 0, E: E, keyRows: !!(cfg && cfg.keyOn), prevGrid: L.part.grid, userGrid: false, prevMode: modeOf(L), chrome: 190,

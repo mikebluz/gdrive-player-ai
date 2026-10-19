@@ -28683,7 +28683,10 @@
         // builds and every first voice is ready before its onset. Warm keeps the
         // press-anchored 0.06 so a normal press still sounds immediate.
         const _floor = E._coldStart ? _AMB_LEAD_COLD : _AMB_LEAD_WARM;
-        lead = Math.max(now + _floor, (Number.isFinite(E._pressAt) ? E._pressAt : 0) + 0.15,
+        // an editor's instant ▶ anchors one tick-safe margin after the press, not 0.15
+        const _pm = E._instantStart ? 0.06 : 0.15;
+        E._instantStart = false;
+        lead = Math.max(now + _floor, (Number.isFinite(E._pressAt) ? E._pressAt : 0) + _pm,
           (Number.isFinite(E._emitFloor) && E._emitFloor > now) ? E._emitFloor : 0,
           (Number.isFinite(E._countInUntil) && E._countInUntil > now) ? E._countInUntil : 0);   // after the count-in bar
         E._countInUntil = 0;
@@ -32722,6 +32725,13 @@
       try {
         const now = (typeof Tone !== 'undefined' && Tone.now) ? Tone.now() : 0;
         if (!_ambEverPlayed || (now - _ambLastStopAt) > _AMB_COLD_IDLE_SEC) return true;
+      } catch (e) {}
+      return _ambSoundsCold(E);
+    }
+    // The part of "needs warming" that is about MISSING things — a context not running,
+    // a referenced sample not built-and-loaded — rather than idle time.
+    function _ambSoundsCold(E) {
+      try {
         const raw = _ambRawCtx();
         if (raw && raw.state !== 'running') return true;
         // Any referenced sample not yet built-and-loaded is a layer that would
@@ -32735,12 +32745,27 @@
       } catch (e) {}
       return false;
     }
+    // Wake what a press would wait for, without waiting: the context (from a gesture) and
+    // every referenced sampler (reading `.sampler` kicks the fetch). The editors call it on
+    // open, so their instant ▶ finds nothing cold.
+    function _ambPrewarm(E) {
+      try { if (typeof Tone !== 'undefined' && Tone.start) Tone.start(); } catch (e) {}
+      try { _ambWarmSampleIds(_ambPlayCfg(E) || E.getCfg() || {}).forEach((id) => { try { ensureSampleLoaded(id); } catch (e) {} }); } catch (e) {}
+    }
     // THE PLAY PRESS. Internal restarts (capture, bounce, an area rebuild) keep
     // calling _ambStartGenerator directly and are unaffected — only the button
     // waits, and only when there is something to wait for.
-    function _ambPlayPress(E) {
+    // opts.instant — THE EDITORS' ▶ (2026-10-19, user: "when pressing play playback should
+    // start immediately, in exact step with the playhead"). Those editors have been open and
+    // auditioning, so the context runs and the samples are in: the only thing a "cold" press
+    // would wait for is the idle clock, and a warm-up there cost ~0.3 s plus a 0.35 s cold
+    // lead. Instant skips both when nothing is genuinely missing (context running, every
+    // referenced sample loaded) and anchors the first tick a frame after the press; anything
+    // genuinely cold still takes the normal warm-up.
+    function _ambPlayPress(E, opts) {
       if (E.timer) { _ambStopGenerator(E); return; }
       if (E._warming) return;
+      if (opts && opts.instant && !_ambSoundsCold(E)) { E._instantStart = true; _ambStartGenerator(E); return; }
       if (!_ambNeedsWarm(E)) { _ambStartGenerator(E); return; }
       E._warming = true;
       const panel = _ambWarmPanel();
@@ -32783,7 +32808,7 @@
       // is empty and the paths are de-JITed, so every layer's first voices cost
       // milliseconds each to construct. Flagged here (before the build below eats
       // the clock) so the first tick can give them room — see the lead floor.
-      E._coldStart = !_ambEverPlayed || ((E._pressAt - _ambLastStopAt) > _AMB_COLD_IDLE_SEC);
+      E._coldStart = !E._instantStart && (!_ambEverPlayed || ((E._pressAt - _ambLastStopAt) > _AMB_COLD_IDLE_SEC));
       _ambEverPlayed = true;
       try { if (typeof Tone !== 'undefined' && Tone.start) Tone.start(); } catch (e) {}
       if (E.timer) return;
@@ -61411,6 +61436,16 @@
               // Roll's picture and ⤢ door over a Pattern layer, blank (2026-10-17)
               if (L0 && type === 'v2pat' && window._v2.convertForm) {
                 try { window._v2.convertForm(E, L0, 'steps'); E.getCfg(); } catch (e) {}
+                // …and SOUNDS LIKE ONE: a step is a sixteenth (~0.1 s), and the new-layer
+                // envelope (0.4 s attack, 1.2 s release) is a pad's — every step was released
+                // at ~28% of its level and rang on under the next, so a written pattern came
+                // out as faint swells piling into a wash ("nothing plays for the first notes,
+                // then not what I wrote", 2026-10-19). A crisp envelope, on the new layer only.
+                try {
+                  const Lp = (E.getCfg().layers || []).find((x) => x && x.id === L0.id);
+                  if (Lp && Lp.instrument) Object.assign(Lp.instrument, { attack: 5, decay: 200, sustain: 80, release: 250 });
+                  E.getCfg();
+                } catch (e) {}
                 try { const hh = document.getElementById('bloom-v2-layers'); if (hh) hh._sig = ''; window._v2.render(E); } catch (e) {}
               }
               // ◐ A SAMPLE / 🗣 SPOKEN LAYER is the same layer with a recording or a voice as

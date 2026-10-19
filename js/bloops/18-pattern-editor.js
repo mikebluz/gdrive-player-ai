@@ -976,8 +976,10 @@
       // part strip's own door makes this layer's part current first.
       if (want) { try { const L2 = layer(); if (L2 && Number.isFinite(L2.partFor) && (L2.partFor | 0) !== (P.E._curPart | 0) && typeof _ambCurPartPick === 'function') _ambCurPartPick(P.E, null, L2.partFor | 0); } catch (e) {} }
       P.xportWant = want; P.xportAt = Date.now();
-      const pb = document.getElementById('mix-bloom-play-btn');
-      if (pb) pb.click();
+      // INSTANT: the editor is warm (opening it woke the context and loaded the samples), so
+      // ▶ skips the cold-press warm-up and its lead — the music starts on the press
+      if (typeof _ambPlayPress === 'function') { try { _ambPlayPress(P.E, { instant: true }); } catch (e) {} }
+      else { const pb = document.getElementById('mix-bloom-play-btn'); if (pb) pb.click(); }
     };
     if (a === 'live') {
       if (!P.rec) P.rec = { undoPass: null, lastDown: null };
@@ -1213,6 +1215,9 @@
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('pointerdown', onDown);
+    // WARM IT NOW, so ▶ has nothing to wait for: opening is a gesture, so the context may
+    // resume, and every sample the area plays starts loading while you write
+    try { if (typeof _ambPrewarm === 'function') _ambPrewarm(E); } catch (e) {}
     paint();
     playheadLoop();
     return true;

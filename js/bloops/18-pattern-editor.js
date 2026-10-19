@@ -276,7 +276,12 @@
     // the foot: what just happened
     h += '<div class="pe-foot"><span class="pe-where">' + nb + ' bar' + (nb === 1 ? '' : 's') + ' · ' + spb + ' steps a bar' + (P.say ? ' · <b>' + esc(P.say) + '</b>' : '') + '</span></div>';
     const sc = P.root.querySelector('.pe-body'), top = sc ? sc.scrollTop : null;
-    P.root.innerHTML = '<div class="pe"' + (kit ? '' : partAttrOf(L)) + '>' + h + '</div>';
+    // THE MODE HAS A COLOUR (2026-10-19, user: "Draw/Edit/Compose should be colour-coded,
+    // so the highlight changes depending on the mode") — the lit mode button and the target
+    // lane's outline wear it, so the grid says what a touch will do. Hues kept apart from
+    // the voice palette's teal / amber / violet; the voices keep their chips and numbers.
+    const MODE_COL = { draw: '#38bdf8', edit: '#facc15', compose: '#4ade80' };
+    P.root.innerHTML = '<div class="pe pe-m-' + (P.mode || 'draw') + '" style="--mc:' + (MODE_COL[P.mode] || MODE_COL.draw) + '"' + (kit ? '' : partAttrOf(L)) + '>' + h + '</div>';
     P._ph = undefined;                     // the playhead re-lights on the fresh chips
     const sc2 = P.root.querySelector('.pe-body');
     if (sc2 && top != null) sc2.scrollTop = top;
@@ -1041,6 +1046,7 @@
   .pe-seg{display:inline-flex;border:1px solid #2d2d3f;border-radius:18px;overflow:hidden;background:#11111f}
   .pe-seg button{height:36px;padding:0 12px;border:0;background:transparent;color:#a9a6c7;font-weight:700;font-size:13px}
   .pe-seg button.on{background:#17463f;color:#e6fffa}
+  .pe-tools .pe-seg button[data-pe="mode"].on{background:color-mix(in srgb,var(--mc) 26%,#11111f);color:#fff;box-shadow:inset 0 -3px 0 var(--mc)}
   .pe-chip{height:36px;padding:0 12px;border-radius:18px;border:1px solid #2d2d3f;background:#11111f;color:#a9a6c7;font-weight:700;font-size:12.5px}
   .pe-chip.on{border-color:#2f8f80;background:#0f2a28;color:#cffaf3}
   .pe-gridsel{display:inline-flex;align-items:center;gap:4px;color:#8d8ab0;font-size:13px}
@@ -1090,7 +1096,7 @@
   .pe-st1.ook{box-shadow:none;outline:2px dashed rgba(255,255,255,.9);outline-offset:-4px}
   .pe-gutcol.v .pe-vlane{width:100%;border:0;border-bottom:1px solid #1d1d33;border-left:4px solid var(--vc);background:transparent;color:var(--vc);font:800 12px 'Segoe UI',sans-serif;padding:0;cursor:pointer}
   .pe-gutcol.v .pe-vlane.pe-target{background:color-mix(in srgb,var(--vc) 22%,#14142a);color:#fff}
-  .pe-tgtrow{position:absolute;left:0;pointer-events:none;background:color-mix(in srgb,var(--vc) 9%,transparent);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--vc) 55%,transparent),inset -2px 0 0 color-mix(in srgb,var(--vc) 55%,transparent);border-radius:0 6px 6px 0}
+  .pe-tgtrow{position:absolute;left:0;pointer-events:none;background:color-mix(in srgb,var(--mc,var(--vc)) 8%,transparent);box-shadow:inset 0 2px 0 color-mix(in srgb,var(--mc,var(--vc)) 70%,transparent),inset 0 -2px 0 color-mix(in srgb,var(--mc,var(--vc)) 70%,transparent),inset -2px 0 0 color-mix(in srgb,var(--mc,var(--vc)) 70%,transparent);border-radius:0 6px 6px 0}
   .pe-vrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;min-width:0}
   .pe-vlab{font:700 12px 'Segoe UI',sans-serif;color:#8d8ab0}
   .pe-vchip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:18px;border:1px solid #2d2d4a;background:#11111f;color:#c9c4ee;font:700 12.5px 'Segoe UI',sans-serif}

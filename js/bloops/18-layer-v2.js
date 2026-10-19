@@ -17236,6 +17236,8 @@
           // STATEFUL: the face flips at once, then follows the transport's real state
           // (it can take a moment to start) — polled until it lands, 4 s at most
           const want = !E.timer; FULL.xportWant = want;
+          // play opens on the part being edited (the Pattern editor's rule, same door)
+          if (want) { try { if (Number.isFinite(L.partFor) && (L.partFor | 0) !== (E._curPart | 0) && typeof _ambCurPartPick === 'function') _ambCurPartPick(E, null, L.partFor | 0); } catch (e) {} }
           try { refreshFull(E); } catch (e) {}
           const pb = document.getElementById('mix-bloom-play-btn'); if (pb) pb.click();
           const t0 = Date.now();

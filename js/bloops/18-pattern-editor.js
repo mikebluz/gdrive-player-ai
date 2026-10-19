@@ -969,6 +969,12 @@
     }
     const xport = (want) => {                           // start / stop the transport; the face flips NOW
       if (want === playingNow()) return;
+      // PLAY STARTS AT THE PART BEING EDITED (2026-10-19, user: "what plays back does not
+      // match what's written; nothing plays for 2 bars, then something … not what I wrote").
+      // ▶ starts the arrangement at its CURRENT part, which need not be the part this editor
+      // shows — so it opened on another part's record (silence, then other content). The
+      // part strip's own door makes this layer's part current first.
+      if (want) { try { const L2 = layer(); if (L2 && Number.isFinite(L2.partFor) && (L2.partFor | 0) !== (P.E._curPart | 0) && typeof _ambCurPartPick === 'function') _ambCurPartPick(P.E, null, L2.partFor | 0); } catch (e) {} }
       P.xportWant = want; P.xportAt = Date.now();
       const pb = document.getElementById('mix-bloom-play-btn');
       if (pb) pb.click();

@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lessen &middot; Mike Luz</title>
+<!--
+  LESSEN — a three-button music generator on Bloom's plumbing.
+
+  It loads the same engine scripts as bloops.html but none of Bloops' DOM: the UI
+  modules throw harmlessly at load (they look for elements that are not here) and
+  the engine half — `_makeAmbientEngine`, `_masterEng`, `window._v2` and its
+  builders — runs as usual. A piece is ONE Bloom area: `masterAmbient` holds it,
+  `_masterEng` plays it, and `V2.make*` fills its layers exactly as the Generate
+  sheet would. A saved piece is that config (seed included), so it replays
+  identically.
+
+  STORAGE GUARD (below, before any engine script): Bloops persists its workspace
+  to the same origin's localStorage. On this page every write outside `lessen.*`
+  (and the shared Drive token) is dropped, so nothing here can overwrite a Bloops
+  project.
+-->
+<style>
+  :root {
+    --bg: #0d0d18; --panel: #14141f; --line: #2d2d3f; --line-soft: #1c1c2e;
+    --text: #e2e8f0; --dim: #a0aec0; --faint: #6b6b8a; --accent: #9f7aea;
+    --accent-bg: #241f3a; --accent-text: #d6bcfa; --live: #9ae6b4; --warn: #fbb6ce;
+  }
+  * { box-sizing: border-box; }
+  /* `hidden` must win over any display rule (.ed / .ctl are flex/grid and beat the UA's [hidden]) */
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bar {
+    display: flex; align-items: baseline; gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .back { color: var(--dim); text-decoration: none; font-size: 0.85rem; white-space: nowrap;
+          display: inline-block; padding: 14px 8px 14px 0; margin: -14px 0; }   /* a 44px tap area, same line height */
+  .back:hover { color: var(--text); }
+  .title { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; white-space: nowrap; }
+  .sub { color: var(--faint); font-size: 0.78rem; min-width: 0; overflow-wrap: anywhere; }
+  main { max-width: 640px; margin: 0 auto; padding: 14px 16px 90px; display: flex; flex-direction: column; gap: 14px; }
+  .sec { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 6px 0 -6px;
+         font-size: 0.8rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
+  /* a section heading that opens and closes its section (collapsed until opened; remembered) */
+  .sec-tog { width: 100%; background: none; border: 0; padding: 8px 0; cursor: pointer; font-family: inherit; text-align: left; min-height: 36px; }
+  .sec-tog b { font-weight: 600; }
+  .sec-tog b::before { content: '▸ '; display: inline-block; transition: transform 0.15s; }
+  .sec-tog[aria-expanded="true"] b::before { transform: rotate(90deg); }
+  .sec-tog:hover b { color: var(--text); }
+  .sec-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sec-body.card { display: block; }
+  .sec span { color: var(--faint); font-size: 0.75rem; font-weight: 400; text-transform: none; letter-spacing: 0; text-align: right; }
+  .hint { font-size: 0.78rem; color: #8f8fae; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+  .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row.wrap { flex-wrap: wrap; }
+  .card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px;
+          border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+  button, select, input { font: inherit; }
+  .btn {
+    min-height: 44px; padding: 0 14px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 0.9rem;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { border-color: var(--accent); background: rgba(159, 122, 234, 0.18); color: #fff; font-weight: 600; }
+  .btn.live { border-color: var(--live); color: var(--live); background: rgba(154, 230, 180, 0.08); }
+  .btn.sq { padding: 0; width: 44px; flex: 0 0 44px; }
+  .btn.grow { flex: 1 1 0; min-width: 0; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn:disabled:hover { border-color: var(--line); }
+  .sel {
+    min-height: 40px; padding: 0 30px 0 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 16px;
+    -webkit-appearance: none; appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+    background-position: calc(100% - 15px) 17px, calc(100% - 10px) 17px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+    max-width: 100%; min-width: 0;
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; min-width: 0; }
+  .field > span { font-size: 0.72rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
+  /* the piece face keeps its height whatever it says (no dynamic resizing) */
+  /* the name, its timer and Loop / Inspect share one line; the description sits under it */
+  .now { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .now-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .now-name { flex: 1 1 auto; min-width: 0; font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .now-name .name-edit { background: none; border: 0; color: var(--faint); font: inherit; font-size: 0.9rem; cursor: pointer; padding: 0 6px; min-height: 36px; vertical-align: middle; }
+  .now-name .name-edit:hover { color: var(--accent-text); }
+  .now-acts { display: flex; gap: 6px; flex: none; }
+  .now-meta { font-size: 0.8rem; color: var(--dim); overflow-wrap: anywhere; }
+  /* the form strip: one pill per section in play order; the one playing fills in */
+  .now-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin: 2px 0; }
+  .now-form .fs-l { font-size: 0.68rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 4px; }
+  .now-form .fo { display: inline-flex; align-items: baseline; justify-content: center; gap: 1px; min-width: 24px; height: 22px; padding: 0 6px;
+                  border: 1px solid var(--line); border-radius: 6px; font-size: 0.75rem; font-weight: 700; color: var(--dim); line-height: 20px; white-space: nowrap; }
+  .now-form .fo small { font-size: 0.65rem; font-weight: 500; }
+
+  .keep-row { flex-wrap: wrap; gap: 6px 8px; }
+  .keep-l { font-size: 0.72rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
+  .keep-tog { min-height: 36px; padding: 0 12px; font-size: 0.85rem; color: var(--dim); }
+  .chk { grid-column: 2 / 4; display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 0.85rem; color: var(--dim); cursor: pointer; min-width: 0; }
+  .chk input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; margin: 0; }
+  .keep-tog.on { border-color: var(--live); color: var(--live); background: rgba(154, 230, 180, 0.08); }
+  .keep-tog.on::before { content: '✓ '; }
+  .keep-hint { flex: 1 1 auto; min-width: 0; }   /* beside the toggles when it fits */
+  .sync-row { flex-wrap: wrap; gap: 6px 8px; margin: -2px 0 8px; }
+  .sync-st { flex: 1 1 12em; min-width: 0; }
+  .loop-tog { min-height: 36px; padding: 0 10px; font-size: 0.8rem; color: var(--dim); }
+  .loop-tog.on { border-color: var(--live); color: var(--live); background: rgba(154, 230, 180, 0.08); }
+  .now-time { flex: none; font-size: 0.8rem; color: var(--live); font-variant-numeric: tabular-nums; }
+  .main-btns .btn { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 1rem; min-height: 52px; }
+  /* Generate + ⚙ Config on top; the settings open under them */
+  .gen-row .btn { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 1rem; min-height: 52px; }
+  .cfg-tog { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--dim); }
+  /* CONFIG has its own colour (coral — used nowhere else): the button, and the panel it opens */
+  :root { --cfg: #ff8a65; }
+  .cfg-tog { border-color: color-mix(in srgb, var(--cfg) 45%, var(--line)); color: var(--cfg); }
+  .cfg-tog .cfg-l { color: var(--cfg); }
+  .cfg-tog[aria-expanded="true"] { border-color: var(--cfg); color: var(--cfg); background: color-mix(in srgb, var(--cfg) 14%, var(--panel)); }
+  .edit-tabs.cfg-tabs .tab.sel { border-color: var(--cfg); color: var(--cfg); background: color-mix(in srgb, var(--cfg) 12%, var(--panel)); }
+  .cfg-sum { font-size: 0.7rem; color: var(--faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* VARIATION has its own colour too (pink — Variation's since the start, used nowhere else
+     now): the tab, a framed panel, and its selected buttons, sliders and sections */
+  /* EACH MAIN TAB HAS ITS OWN COLOUR (user, 2026-12-28 — "like Config"): Edit sky, Variation
+     pink, Shuffle gold. `--tc` is set per tab and per panel; the rules below are shared. */
+  :root { --var: #f687b3; --edc: #38bdf8; --shc: #facc15; }
+  #ls-tab-layers, #ls-layers-box { --tc: var(--edc); }
+  #ls-tab-var, #ls-var-box { --tc: var(--var); }
+  #ls-tab-quick, #ls-quick-box { --tc: var(--shc); }
+  .edit-tabs[aria-label="Edit"] .tab { color: color-mix(in srgb, var(--tc) 70%, var(--dim)); }
+  .edit-tabs[aria-label="Edit"] .tab:hover:not(:disabled) { border-color: var(--tc); }
+  .edit-tabs[aria-label="Edit"] .tab:focus-visible { outline-color: var(--tc); }
+  .edit-tabs[aria-label="Edit"] .tab.sel { border-color: var(--tc); color: var(--tc); background: color-mix(in srgb, var(--tc) 12%, var(--panel)); }
+  #ls-layers-box, #ls-var-box, #ls-quick-box { padding: 10px; border: 1px solid var(--tc); border-radius: 12px; background: color-mix(in srgb, var(--tc) 4%, var(--bg)); }
+  #ls-layers-box > .adv-body > .tab-sum, #ls-var-box > .adv-body > .tab-sum, #ls-quick-box .tab-sum { color: color-mix(in srgb, var(--tc) 60%, var(--faint)); }
+  #ls-layers-box .seg button.sel, #ls-var-box .seg button.sel, #ls-quick-box .seg button.sel { border-color: var(--tc); color: var(--tc); background: color-mix(in srgb, var(--tc) 14%, var(--panel)); }
+  #ls-layers-box input[type=range], #ls-var-box input[type=range], #ls-quick-box input[type=range] { accent-color: var(--tc); }
+  #ls-layers-box > .adv-body > .grp-h, #ls-quick-box .grp-h { color: color-mix(in srgb, var(--tc) 75%, var(--dim)); }
+  #ls-var-box .vsec > summary .sub-t { color: var(--var); }
+  #ls-var-main { gap: 8px; }
+  #ls-var-main.var-off .vsec { opacity: 0.5; }
+  .edit-tabs .tab#ls-tab-var.voff::after { content: ' · off'; font-size: 0.7em; opacity: 0.8; }
+  .cfg-pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .cfg-tabs { border-top: 0; padding-top: 0; }
+  .cfg { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--cfg); border-radius: 12px;
+         background: color-mix(in srgb, var(--cfg) 5%, var(--bg)); }
+  .form-box { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .form-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; min-width: 0; }
+  .form-h > span:first-child { font-size: 0.72rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
+  .form-h .hint { flex: 1 1 10em; min-width: 0; }
+  .form-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .form-chords { grid-column: 2 / 4; min-height: 36px; font-size: 0.9rem; }
+  .form-order { grid-column: 2 / 4; min-height: 36px; text-transform: uppercase; letter-spacing: 0.2em; }
+  .form-presets { gap: 6px; }
+  /* CHORD BUILDER — a root, a type, or notes tapped on a two-octave keyboard */
+  .cb-h { font-size: 0.72rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+  .cb-h span { text-transform: none; letter-spacing: 0; }
+  .cb-roots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .cb-types { display: flex; flex-wrap: wrap; gap: 4px; }
+  .cb-roots button, .cb-types button { min-height: 36px; min-width: 0; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--dim); font: inherit; font-size: 0.85rem; cursor: pointer; }
+  .cb-roots button.sel, .cb-types button.sel { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+  .cb-piano { position: relative; height: 110px; display: flex; min-width: 0; user-select: none; -webkit-user-select: none; }
+  .cb-piano .wk { flex: 1 1 0; min-width: 0; border: 1px solid #444; border-radius: 0 0 6px 6px; background: #f4f4f4; cursor: pointer; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; font-size: 0.6rem; color: #888; }
+  .cb-piano .bk { position: absolute; top: 0; height: 62%; border-radius: 0 0 4px 4px; background: #222; border: 1px solid #000; cursor: pointer; z-index: 1; }
+  .cb-piano .wk.on { background: var(--accent); color: var(--bg); }
+  .cb-piano .bk.on { background: var(--accent-text); }
+  .cb-piano .root { box-shadow: inset 0 -5px 0 var(--live); }
+  .cb-len button { min-height: 36px; }
+  /* the chords of a set of changes, as chips (tap to edit, ＋ to add, ⌨ to type) */
+  .cb-chips { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .cb-chip { min-height: 36px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--fc) 50%, var(--line)); border-radius: 8px; background: var(--panel); color: var(--text);
+             font: inherit; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; }
+  .cb-chip small { color: var(--faint); font-size: 0.7rem; }
+  .cb-chip.mirror { color: var(--dim); font-style: italic; border-style: dashed; }
+  .cb-chip.add, .cb-chip.kb { color: var(--fc); }
+  .form-chords.kb-hidden { display: none; }
+  /* LAYER BANK */
+  .addk-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; min-width: 0; }
+  .addk { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px; min-width: 0;
+    border: 1px solid var(--line); border-left: 3px solid var(--lc, var(--line)); border-radius: 10px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+  .addk:hover { background: rgba(255, 255, 255, 0.04); }
+  .addk b { font-size: 0.9rem; }
+  .addk span { font-size: 0.74rem; color: var(--dim); overflow-wrap: anywhere; }
+  .addk.any { grid-column: 1 / -1; border-style: dashed; }
+  .lu-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .lu-row { display: grid; grid-template-columns: minmax(0, 64px) minmax(0, 1fr); gap: 8px; align-items: center; min-width: 0; }
+  .lu-row > span { font-size: 0.8rem; color: var(--dim); overflow-wrap: anywhere; }
+  .lu-row .sel { min-width: 0; width: 100%; }
+  .addk-h { grid-column: 1 / -1; margin-top: 6px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); }
+  .addk-empty { grid-column: 1 / -1; font-size: 0.8rem; color: var(--faint); overflow-wrap: anywhere; }
+  .lbank { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .lbank .lb { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--lc, var(--line)); border-radius: 10px; min-width: 0; }
+  .lbank .lb-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .lbank .lb-n { font-weight: 600; color: var(--lc, var(--text)); overflow-wrap: anywhere; }
+  .lbank .lb-i { font-size: 0.72rem; color: var(--faint); overflow-wrap: anywhere; }
+  .lbank .btn { min-height: 36px; flex: none; }
+  /* STEER: pairs of one-step nudges — HIDDEN for now (user, 2026-12-27); the code stays */ — the whole piece (Quick edit) and one layer (its editor) */
+  .steer-h { font-size: 0.72rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 6px; }
+  .steer-h span { text-transform: none; letter-spacing: 0; }
+  .steer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; min-width: 0; }
+  .steer .sp { display: flex; gap: 2px; min-width: 0; }
+  .steer .sp button { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 0 4px; border: 1px solid var(--line); background: var(--panel); color: var(--dim);
+                      font: inherit; font-size: 0.78rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .steer .sp button:first-child { border-radius: 8px 0 0 8px; }
+  .steer .sp button:last-child { border-radius: 0 8px 8px 0; }
+  .steer .sp button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
+  .steer .sp button:disabled { opacity: 0.35; cursor: default; }
+  /* BEAT: one bar of sixteenths per drum; a beat's first column of each four is marked */
+  .beat-ed { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .beat-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; min-width: 0; font-size: 0.8rem; color: var(--dim); }
+  .beat-h .hint { flex: 1 1 10em; min-width: 0; }
+  .beatgrid { display: grid; grid-template-columns: minmax(0, 52px) repeat(16, minmax(0, 1fr)); gap: 2px; min-width: 0; }
+  .beatgrid .bl { font-size: 0.66rem; color: var(--faint); display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .beatgrid .bc { min-width: 0; height: 26px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); padding: 0; cursor: pointer; }
+  .beatgrid .bc.q { border-color: color-mix(in srgb, var(--line) 50%, var(--dim)); }
+  .beatgrid .bc.on { background: var(--lc, var(--accent)); border-color: var(--lc, var(--accent)); }
+  .beat-acts { gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .hitgrid { grid-template-columns: repeat(16, minmax(0, 1fr)); }
+  .hitgrid .bc { height: 34px; }
+  .beat-acts .btn { min-height: 36px; font-size: 0.8rem; }
+  .sec-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .sec-acts { justify-content: flex-end; }
+  .sec-acts .btn { min-height: 36px; font-size: 0.8rem; }
+  .sec-tabs button { font-weight: 700; letter-spacing: 0.05em; }
+  .form-presets .btn { min-height: 36px; padding: 0 10px; font-size: 0.8rem; letter-spacing: 0.12em; color: var(--dim); }
+  .form-presets { margin-top: -4px; }
+  .form-presets .fp-l { font-size: 0.72rem; color: var(--faint); align-self: center; }
+  .form-presets .btn b { font-weight: 700; color: var(--fc); }
+  .form-presets .btn.sel { border-color: var(--accent); color: var(--accent-text); background: var(--accent-bg); }
+  .form-plays { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  /* each set of changes is a card in its own colour (A blue · B orange · C violet · D green) —
+     the same colours as the Form pills and the Chords editor's tabs */
+  :root { --chA: #63b3ed; --chB: #f6ad55; --chC: #b794f4; --chD: #68d391; }
+  .fsec { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-left: 4px solid var(--fc); border-radius: 10px;
+          background: color-mix(in srgb, var(--fc) 6%, var(--bg)); }
+  .fsec-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .fsec-h b { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; background: var(--fc); color: var(--bg); font-size: 0.9rem; flex: none; }
+  .fsec-h span { font-size: 0.75rem; color: var(--faint); min-width: 0; overflow-wrap: anywhere; }
+  .fsec .ctl > label { color: var(--fc); }
+  .cfg-acts { justify-content: flex-end; }
+  .form-chords.mirror { color: var(--dim); font-style: italic; }   /* the piece's own chords — Generate writes new ones */
+  .fsec-own { margin-left: auto; font-style: normal; font-size: 0.72rem; color: var(--fc); }
+  .fsec-back { background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--dim); min-width: 36px; min-height: 36px; cursor: pointer; font: inherit; }
+  /* compact: Mode and How many share one line; the fill button sits on the heading */
+  .form-h .btn.mini { margin-left: auto; min-height: 36px; padding: 0 10px; font-size: 0.75rem; }
+  .mode-line { grid-column: 2 / 4; display: flex; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .mode-line > .seg { grid-column: auto; flex: 1 1 140px; }
+  .mode-line .mode-n { flex: 1 1 160px; display: flex; min-width: 0; }
+  .mode-line .mode-n[hidden] { display: none; }
+  .mode-line .mode-n .seg { grid-column: auto; flex: 1 1 auto; }
+  .fsec { padding: 6px 8px 8px; gap: 4px; }
+  .fsec .ctl-hint { margin-top: -2px; }
+  .cfg-acts .btn { min-height: 36px; font-size: 0.8rem; }
+  .now-form .fo { border-color: var(--fc, var(--line)); color: var(--fc, var(--dim)); }
+  .now-form .fo.fo-now { background: var(--fc, var(--live)); border-color: var(--fc, var(--live)); color: var(--bg); }
+  .sec-tabs button[data-sec] { color: var(--fc, inherit); }
+  .adv { border-top: 1px solid var(--line-soft); padding-top: 4px; min-width: 0; }
+  /* Quick edit / Advanced: one row of tabs, at most one panel showing */
+  .edit-tabs { display: flex; gap: 6px; min-width: 0; border-top: 1px solid var(--line-soft); padding-top: 8px; }
+  .edit-tabs .tab { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 8px; border-radius: 8px; cursor: pointer;
+                    border: 1px solid var(--line); background: var(--panel); color: var(--dim);
+                    font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; overflow-wrap: normal; word-break: keep-all; }
+  .edit-tabs .tab .t-short { display: none; }
+  /* a phone: four tabs share ~360px — plain case, no tracking, and "Quick edit" says "Quick";
+     a label never breaks inside a word */
+  @media (max-width: 520px) {
+    .edit-tabs { gap: 4px; }
+    .edit-tabs .tab { text-transform: none; letter-spacing: 0; font-size: 0.85rem; padding: 0 4px; }
+    .edit-tabs .tab .t-long { display: none; }
+    .edit-tabs .tab .t-short { display: inline; }
+  }
+  .edit-tabs .tab:hover:not(:disabled) { border-color: var(--accent); }
+  .edit-tabs .tab.sel { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+  .edit-tabs .tab:disabled { opacity: 0.45; cursor: default; }
+  .tabpanel { min-width: 0; }
+  /* VARIATION: the piece's rows, a matrix of every layer × every kind of change, and the selected layer's controls */
+  .var-mx { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(6, minmax(0, 1fr)); gap: 2px; min-width: 0; font-size: 0.72rem; }
+  .var-mx > * { min-width: 0; overflow-wrap: anywhere; padding: 6px 3px; text-align: center; }
+  .var-mx .mx-h { color: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.62rem; }
+  .var-mx .mx-row { display: contents; }
+  .var-mx button.mx-n { text-align: left; font-weight: 600; color: var(--lc, var(--text)); background: none; border: 0; border-left: 3px solid var(--lc, var(--line)); padding-left: 6px; cursor: pointer; font-size: 0.78rem; min-height: 36px; }
+  .var-mx .mx-c { color: var(--faint); border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; min-height: 36px; }
+  .var-mx .mx-c.on { color: var(--live); background: rgba(154, 230, 180, 0.08); }
+  .var-mx .mx-sel { background: var(--accent-bg); }
+  .var-lay { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+  .var-lay-h { font-weight: 700; color: var(--lc, var(--text)); }
+  .tabpanel > .tab-sum { font-size: 0.75rem; color: var(--faint); padding: 2px 0 4px; }
+  .adv > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 8px;
+                 font-size: 0.8rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em;
+                 list-style: none; -webkit-user-select: none; user-select: none; }
+  .adv > summary::-webkit-details-marker { display: none; }
+  .adv > summary::before { content: '▸'; display: inline-block; transition: transform 0.15s; }
+  .adv[open] > summary::before { transform: rotate(90deg); }
+  .adv-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px; min-width: 0; }
+  .adv-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.72rem;
+           color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
+  .adv-h span { text-transform: none; letter-spacing: 0; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .lyr { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px;
+         min-width: 0; max-width: 100%; white-space: normal; text-align: left; padding: 6px 12px; }
+  .lyr .lyr-n { font-weight: 600; overflow-wrap: anywhere; }
+  .lyr .lyr-i { font-size: 0.72rem; color: var(--faint); overflow-wrap: anywhere; }
+  /* role colour (`--lc`): a left bar and the name; selected = its full outline and a tint */
+  .lyr { border-left: 3px solid var(--lc, var(--line)); }
+  .lyr .lyr-n { color: var(--lc, var(--text)); }
+  .lyr.sel { border-color: var(--lc, var(--accent)); background: color-mix(in srgb, var(--lc, var(--accent)) 14%, var(--panel)); }
+  .lyr.muted .lyr-n { text-decoration: line-through; color: var(--faint); }
+  .lyr.resting { border-style: dashed; }
+  /* THE CHIP ROW (2026-12-28): chips size to their words and GROW to fill their row (no
+     ragged gaps); ＋ Add layer is compact. Nothing about a chip's STATE changes its width —
+     the playing dot sits in the corner, not in the text — so selecting or playing never
+     moves another chip to a new row. */
+  #ls-layers { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+  #ls-layers > .lyr { flex: 1 1 auto; min-width: 0; margin: 0; position: relative; }
+  #ls-layers > .lyr.lyr-add { flex: 0 0 auto; padding: 6px 12px; justify-content: center; }
+  #ls-layers > .hint, #ls-layers > .snap-row { flex-basis: 100%; }
+  #ls-layers .lyr.live > .lyr-n::after, #ls-layers .lyr.live .lyr-main .lyr-n::after { position: absolute; top: 5px; right: 7px; }
+  .lyr.lyr-add { border-style: dashed; border-left-width: 1px; color: var(--dim); }
+  .lyr.lyr-add .lyr-n { color: var(--dim); }
+  .lyr.quiet { opacity: 0.5; }
+  /* PLAYING NOW: the layer's own colour glows, and a dot pulses by its name */
+  .lyr.live, .lyr-part.live { box-shadow: 0 0 0 1px var(--lc), 0 0 12px color-mix(in srgb, var(--lc) 45%, transparent); }
+  .lyr.live > .lyr-n::after, .lyr.live .lyr-main .lyr-n::after { content: ' ●'; font-size: 0.6em; vertical-align: middle; animation: lyr-pulse 1.4s ease-in-out infinite; }
+  @keyframes lyr-pulse { 50% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { .lyr.live > .lyr-n::after, .lyr.live .lyr-main .lyr-n::after { animation: none; } }
+  /* a GROUP: one instrument and its versions — A / B sections, or Beat / Fill */
+  .lyr.lyr-grp { flex-direction: row; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; }
+  .lyr-main { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 4px 0; min-height: 36px; justify-content: center;
+              background: none; border: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+  .lyr-parts { display: flex; gap: 4px; flex: none; }
+  .lyr-part { min-width: 36px; min-height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
+              color: var(--dim); font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+  .lyr-part.sel { border-color: var(--lc); color: var(--lc); }
+  .lyr-part.quiet { opacity: 0.5; }
+  /* ADVANCED SECTIONS — each a colour-coded, collapsible group with a one-line
+     summary of its current values, so a closed section still says what is in it */
+  :root { --sec-time: #81e6d9; --sec-chords: #f6ad55; --sec-sound: #b794f4; --sec-notes: #9ae6b4; --sec-var: #f687b3; --sec-fx: #63b3ed; --sec-master: #f6e05e; }
+  .subs { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .advsec { border: 1px solid var(--line); border-left: 3px solid var(--secc); border-radius: 10px; background: var(--bg); min-width: 0; }
+  .advsec > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; padding: 10px 12px; min-height: 44px; }
+  .advsec > summary::-webkit-details-marker { display: none; }
+  .advsec > summary::before { content: '▸'; color: var(--secc); display: inline-block; transition: transform 0.15s; }
+  .advsec[open] > summary::before { transform: rotate(90deg); }
+  .sub-t { font-weight: 700; font-size: 0.85rem; color: var(--secc); white-space: nowrap; }
+  .sub-s { flex: 1 1 0; min-width: 0; text-align: right; font-size: 0.75rem; color: var(--faint); overflow-wrap: anywhere; }
+  .sub-b { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; min-width: 0; }
+  .grp-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 6px 0 -2px;
+           font-size: 0.72rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
+  .grp-h span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+  .ed.subs { border: 0; padding: 0; background: none; }
+  .adv > summary .adv-sum { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 0.75rem; color: var(--faint); text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .quick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; min-width: 0; }
+  .quick-restore { justify-content: flex-end; }
+  .quick-b { min-width: 0; padding: 0 8px; font-size: 0.85rem; }
+  @media (max-width: 360px) {
+    .advsec > summary { padding: 10px 8px; }
+    .advsec .sub-b { padding: 0 8px 10px; }
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .chd { min-width: 48px; min-height: 44px; padding: 4px 8px; border-radius: 8px; cursor: pointer; display: inline-flex; flex-direction: column;
+         align-items: center; justify-content: center; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  .chd b { font-size: 0.85rem; } .chd small { font-size: 0.68rem; color: var(--faint); }
+  .chd.sel { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+  .chd.cad small { color: var(--live); }
+  .chd em { font-style: normal; font-size: 0.62rem; color: var(--accent-text); }
+  .prog-acts { flex-wrap: wrap; row-gap: 8px; }
+  .prog-new { display: flex; gap: 8px; margin-left: auto; min-width: 0; }   /* count + button wrap as one */
+  .prog-count { width: 118px; flex: 0 0 118px; min-height: 44px; }
+  .ed { display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 10px;
+        border: 1px solid var(--line); background: var(--bg); min-width: 0; }
+  .ed-head { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  /* Mute / Solo / Remove: beside the name when there is room, a full row under it on a phone */
+  .ed-acts { display: flex; gap: 6px; flex: 1 1 280px; min-width: 0; justify-content: flex-end; }
+  .ed-acts .btn { flex: 1 1 0; min-width: 0; max-width: 150px; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ed-title { display: flex; flex-direction: column; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+  /* the selected chip above already names the layer and its sound (2026-12-28): the editor's
+     own title is not shown, and its buttons take the whole row */
+  #ls-ed .ed-head .ed-title { display: none; }
+  /* the selected layer's settings wear its colour: an outline and a faint tint (`--lc`, set by paintEditor) */
+  #ls-ed { border: 1px solid var(--lc, var(--line)); border-radius: 12px; padding: 8px; background: color-mix(in srgb, var(--lc, transparent) 5%, transparent); }
+  #ls-ed .ed-acts { flex: 1 1 100%; justify-content: stretch; }
+  #ls-ed .ed-acts .btn { max-width: none; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; padding: 6px 4px; }
+  .ed-title small { font-weight: 400; font-size: 0.75rem; color: var(--faint); }
+  .seg { grid-column: 2 / 4; display: flex; gap: 6px; min-width: 0; }
+  .seg button { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 0 6px; border-radius: 8px; cursor: pointer; font-size: 0.8rem;
+                border: 1px solid var(--line); background: var(--panel); color: var(--dim); }
+  .seg button:hover { border-color: var(--accent); }
+  .seg button.sel { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+  .ctl.off { opacity: 0.4; }
+  .ed-body { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  /* every group gets the room of the tallest, so switching never moves the page */
+  .ed-body { display: flex; flex-direction: column; gap: 6px; min-height: 340px; min-width: 0; }
+  .ctl { display: grid; grid-template-columns: minmax(0, 92px) minmax(0, 1fr) 46px; align-items: center; gap: 8px; min-width: 0; }
+  .ctl > label { font-size: 0.8rem; color: var(--dim); min-width: 0; overflow-wrap: anywhere; }
+  .ctl input[type=range], #ls-tempo, #ls-ed-amt, #ls-vib-amt, #ls-vib-rate, #ls-an-res, #ls-an-bri, #ls-space-size, #ls-space-tone, #ls-ed-rest, #ls-ed-len, #ls-ed-busy, #ls-ed-pos, #ls-m-warmth, #ls-m-drive, #ls-m-vinyl, #ls-m-glue, #ls-m-shimmer, #ls-ed-brk, #ls-ed-dyn, #ls-var-rf, #ls-stop-fade, #ls-ed-rep, #ls-salt-amt, .env-sl, .mod-d, .mod-r, #ls-beat-gh, #ls-vc, #ls-vv, #ls-st, #ls-sl, #ls-ph-space, #ls-ph-burst, #ls-ph-bsize, #ls-ph-gest { width: 100%; min-width: 0; height: 36px; margin: 0; accent-color: var(--accent); }
+  .ctl .val { font-size: 0.78rem; color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+  .ctl .sel { grid-column: 2 / 4; min-height: 36px; background-position: calc(100% - 15px) 15px, calc(100% - 10px) 15px; }
+  .ctl .tog { grid-column: 2 / 4; min-height: 36px; justify-self: start; }
+  .ctl .tog.on { border-color: var(--live); color: var(--live); background: rgba(154, 230, 180, 0.08); }
+  .ctl-hint { grid-column: 2 / 4; font-size: 0.72rem; color: var(--faint); margin-top: -4px; min-width: 0; overflow-wrap: anywhere; }
+  .bank { gap: 0; padding: 4px 12px; }
+  /* DEGREE OF COMPOSITION — a Piece is 0, a composite of Pieces 1, of composites 2… */
+  :root { --deg1: #90cdf4; --deg2: #fbd38d; --deg3: #fbb6ce; --deg4: #d6bcfa; }
+  .item.deg .item-main, .item.deg.on .item-main { border-left: 3px solid var(--degc); padding-left: 10px; }
+  .deg-pill { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: 0.68rem; font-weight: 700;
+              vertical-align: middle; color: var(--bg); background: var(--degc); white-space: nowrap; }
+  .tree-dlg { width: min(560px, calc(100% - 24px)); max-height: calc(100% - 48px); overflow-y: auto; }
+  .tree-dlg[open] { display: flex; flex-direction: column; gap: 10px; }
+  .tree-head { justify-content: space-between; align-items: flex-start; }
+  .tree-title { display: flex; flex-direction: column; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+  .tree-title small { font-weight: 400; font-size: 0.78rem; color: var(--dim); }
+  .tl { display: flex; height: 40px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); min-width: 0; }
+  .tl-seg { min-width: 3px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700;
+            color: var(--bg); border-right: 1px solid var(--bg); overflow: hidden; }
+  .tl-seg:last-child { border-right: 0; }
+  .tl-ruler { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--faint); margin-top: -6px; }
+  .tree { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .tn { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; }
+  .tn-l { flex: 0 0 auto; min-width: 26px; height: 26px; padding: 0 5px; display: inline-flex; align-items: center; justify-content: center;
+          border-radius: 7px; font-size: 0.75rem; font-weight: 700; color: var(--bg); }
+  .tn-n { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
+  .tn-n small { font-weight: 400; font-size: 0.72rem; color: var(--faint); }
+  .tn-n .deg-pill { align-self: flex-start; margin: 2px 0 0; }
+  .tsub { margin-left: 12px; padding-left: 10px; border-left: 2px solid var(--degc); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .tsub > summary { list-style: none; cursor: pointer; }
+  .tsub > summary::-webkit-details-marker { display: none; }
+  .comp { border-top: 0; padding-top: 0; }
+  .seq-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line-soft); min-width: 0; }
+  .seq-row:first-child { border-top: 0; }
+  .seq-l { flex: 0 0 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
+           border: 1px solid; border-radius: 8px; font-weight: 700; }
+  .seq-n { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; }
+  .seq-n small { font-weight: 400; font-size: 0.72rem; color: var(--faint); }
+  .seq-row .row.wrap { row-gap: 6px; }
+  #ls-comp-make, #ls-comp-update { flex: 1 0 auto; }
+  #ls-comp-make.alt { flex: 0 0 auto; border-color: var(--line); background: var(--panel); font-weight: 400; }
+  .edit-tag { font-size: 0.8rem; color: var(--accent-text); min-width: 0; overflow-wrap: break-word; }   /* never narrower than its words; Edit / Clear wrap instead */
+  .seq-bars { flex: 1 1 96px; min-width: 96px; }
+  .seq-bpm { flex: 0 0 76px; width: 76px; min-height: 40px; padding: 0 8px; }
+  .seq-bpm-l { flex: 0 0 auto; font-size: 0.72rem; color: var(--faint); margin-left: -4px; }
+  .seq-t { flex: 0 0 auto; font-size: 0.78rem; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .seq-empty { padding: 4px 0; }
+  .snap-row { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
+  .btn.tog.on { border-color: var(--live); color: var(--live); background: rgba(154, 230, 180, 0.08); }
+  .seq-bpm:disabled { opacity: 0.45; }
+  .tree-mode { font-size: 0.72rem; font-weight: 600; color: var(--dim); white-space: nowrap; }
+  .seq-row .row > .sq { margin-left: auto; }
+  .seq-moves { display: flex; gap: 8px; margin-left: auto; }   /* ↑ ↓ move as one; they wrap together */
+  /* the smallest phones: a narrower label column so every control keeps its text */
+  @media (max-width: 360px) {
+    .main-btns .btn { font-size: 0.92rem; padding: 0 4px; }
+    .main-btns .ic { display: none; }
+    .ctl { grid-template-columns: minmax(0, 70px) minmax(0, 1fr) 42px; gap: 6px; }
+    .ed { padding: 8px; }
+    main { padding-left: 12px; padding-right: 12px; }
+  }
+  .bank-empty { padding: 14px 0; }
+  /* the buttons drop to their own line (right-aligned) before the name gets narrow */
+  .item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line-soft); min-width: 0; }
+  .item-acts { display: flex; gap: 8px; margin-left: auto; }
+  .item:first-child { border-top: 0; }
+  .item-main { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 2px; cursor: pointer;
+               padding: 4px 8px; margin-left: -8px; border-radius: 8px; border: 1px solid transparent; background: none;
+               color: inherit; text-align: left; min-height: 44px; justify-content: center; }
+  .item-main:hover { border-color: var(--line); }
+  .item.on .item-main { border-color: var(--accent); background: var(--accent-bg); }
+  /* VERSIONS sit under their first version */
+  .item.ver { padding-left: 14px; position: relative; }
+  .item.ver::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 50%; width: 7px; border-left: 2px solid var(--line); border-bottom: 2px solid var(--line); border-bottom-left-radius: 6px; }
+  .ver-pill { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: 0.68rem; font-weight: 700;
+              vertical-align: middle; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+  .dirty-tag { color: var(--warn); font-weight: 600; }
+  /* a slot's Piece is picked by tapping its name: an invisible native select over it */
+  .seq-n { position: relative; }
+  .seq-n .swap-sel { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+  .seq-n .swap-ic { color: var(--faint); font-weight: 400; margin-left: 4px; }
+  .item-name { font-weight: 600; font-size: 0.92rem; overflow-wrap: break-word; }
+  .item.on .item-name { color: var(--accent-text); }
+  .item-meta { font-size: 0.75rem; color: var(--faint); overflow-wrap: break-word; }
+  .item-meta.busy { color: var(--live); font-variant-numeric: tabular-nums; }
+  .toast {
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    max-width: calc(100% - 32px); display: flex; align-items: center; gap: 12px;
+    padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: #1b1b2a; color: var(--text);
+    font-size: 0.85rem; box-shadow: 0 6px 24px rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity 0.15s;
+  }
+  .toast.on { opacity: 1; pointer-events: auto; }
+  /* ◔ pending → ✓ now playing: the control itself, and a strip naming it (fixed — nothing moves) */
+  /* ⤳ Automation rows — each a small card in its layer's colour */
+  .auto-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .auto-row { border: 1px solid var(--line); border-left: 3px solid var(--lc, var(--accent)); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .auto-row.off { opacity: 0.55; }
+  .auto-h { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; min-width: 0; }
+  .auto-h .sel { min-width: 0; width: 100%; }
+  .auto-h .btn { padding: 6px 10px; }
+  .auto-on.on { color: #68d391; border-color: rgba(104, 211, 145, 0.6); }
+  .auto-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+  .auto-bar span { display: block; height: 100%; width: 0; background: var(--lc, var(--accent)); transition: width 0.15s linear; }
+  .auto-add { display: flex; justify-content: flex-start; }
+  #ls-auto-list input[type=range] { width: 100%; min-width: 0; }
+  /* ⟲ Repetition — the per-layer sentence and the bar map */
+  .rp-say { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; font-size: 0.85rem; color: var(--dim); }
+  .rp-say .sel { width: auto; max-width: 100%; min-width: 0; padding-top: 6px; padding-bottom: 6px; }
+  .rp-say b { color: var(--text); font-weight: 600; }
+  .rp-row .ctl-hint { grid-column: 2 / -1; }
+  .rp-own { background: none; border: 0; color: var(--accent-text); font: inherit; padding: 0 2px; cursor: pointer; text-decoration: underline; }
+  .rmap { position: relative; --lw: 78px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 6px 4px; min-width: 0; overflow: hidden; }
+  .rm-row { display: grid; grid-template-columns: var(--lw) minmax(0, 1fr); align-items: center; min-height: 24px; min-width: 0; }
+  .rm-l { font-size: 0.72rem; color: var(--text); min-width: 0; overflow-wrap: anywhere; line-height: 1.15; padding-right: 4px; border-left: 3px solid var(--lc, transparent); padding-left: 4px; }
+  .rm-l small { display: block; color: var(--dim); font-size: 0.66rem; font-variant-numeric: tabular-nums; }
+  .rm-t { position: relative; height: 18px; min-width: 0;
+    background-image: repeating-linear-gradient(to right, rgba(255,255,255,0.07) 0 1px, transparent 1px var(--bw, 6.25%)); }
+  .rm-b { position: absolute; top: 1px; bottom: 1px; border-radius: 3px; overflow: hidden; white-space: nowrap; font-size: 0.66rem; line-height: 16px; text-align: center; color: var(--text);
+    background: color-mix(in srgb, var(--lc, #888) 28%, transparent); border: 1px solid color-mix(in srgb, var(--lc, #888) 70%, transparent); }
+  .rm-b.alt { background: color-mix(in srgb, var(--lc, #888) 50%, transparent); }
+  .rm-b.cont { border-left-style: dashed; }
+  .rm-b.vary { border-style: dashed; }
+  .rm-b.own { font-style: italic; text-decoration: underline; }
+  .rm-b.fill { background: #f6ad55; color: #1b1b2a; border-color: #f6ad55; font-weight: 700; }
+  .rm-b.held { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--lc, #888) 30%, transparent) 0 6px, transparent 6px 9px); }
+  .rm-sec .rm-b { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.25); font-weight: 700; }
+  .rm-ph { position: absolute; top: 4px; bottom: 20px; width: 2px; background: #fff; box-shadow: 0 0 6px rgba(255,255,255,0.7); pointer-events: none;
+    left: calc(6px + var(--lw) + (100% - 12px - var(--lw)) * var(--x, 0)); }
+  .rm-foot { font-size: 0.68rem; color: var(--dim); margin-top: 3px; overflow-wrap: anywhere; }
+  .ctl.hear-pend, .ctl.hear-live { position: relative; border-radius: 6px; }
+  .ctl.hear-pend::before, .ctl.hear-live::before { content: ''; position: absolute; left: -6px; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; pointer-events: none; }
+  .ctl.hear-pend::before { background: #f6ad55; }
+  .ctl.hear-live::before { background: #68d391; }
+  .ctl.hear-pend { background: rgba(246, 173, 85, 0.09); }
+  .ctl.hear-live { background: rgba(104, 211, 145, 0.12); transition: background 0.8s; }
+  button.hear-pend { outline: 2px solid #f6ad55; outline-offset: 2px; }
+  button.hear-live { outline: 2px solid #68d391; outline-offset: 2px; transition: outline-color 0.8s; }
+  .lane-ed { margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-left: 3px solid var(--lc, var(--line)); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .lane-fx { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .lane-fx input[type=range] { width: 100%; min-width: 0; }
+  #ls-lane-mute.on { color: #f87171; border-color: rgba(248, 113, 113, 0.6); }
+  #ls-lane-solo.on { color: #fbbf24; border-color: rgba(251, 191, 36, 0.6); }
+  .lane-h { font-size: 0.85rem; color: var(--dim); overflow-wrap: anywhere; }
+  .lane-h b { color: var(--text); }
+  .beatgrid button.bl { background: none; border: 0; padding: 0 4px 0 0; color: var(--dim); font: inherit; font-size: inherit; text-align: left; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+  .beatgrid button.bl.sel { color: var(--lc, var(--accent)); font-weight: 700; text-decoration: underline; }
+  .hear-strip {
+    position: fixed; left: 50%; bottom: calc(70px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    width: max-content; max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 20;
+  }
+  .hear-strip.on { opacity: 1; }
+  .hear-strip .hi { min-width: 0; overflow-wrap: anywhere; padding: 5px 10px; border-radius: 999px; font-size: 0.78rem;
+    background: #1b1b2a; border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0,0,0,0.4); }
+  .hear-strip .hi.pend { color: #f6ad55; border-color: rgba(246, 173, 85, 0.55); }
+  .hear-strip .hi.live { color: #68d391; border-color: rgba(104, 211, 145, 0.55); }
+  .hear-strip small { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .toast span { min-width: 0; overflow-wrap: anywhere; }
+  .toast button { background: none; border: 0; color: var(--accent-text); font-weight: 600; cursor: pointer; padding: 6px 2px; white-space: nowrap; }
+  dialog {
+    width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  }
+  dialog::backdrop { background: rgba(5, 5, 12, 0.7); }
+  dialog h2 { margin: 0 0 10px; font-size: 1rem; }
+  .txt {
+    width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 16px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  }
+  .txt:focus { outline: none; border-color: var(--accent); }
+  .dlg-btns { justify-content: flex-end; margin-top: 12px; }
+  .exp-rows { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  #ls-exp-hint { margin-top: 10px; }
+  .boot { color: var(--faint); }
+  /* Anything the Bloops modules append to <body> (menus, overlays) stays out of sight. */
+  body > *:not(.ls-own) { display: none !important; }
+</style>
+<script>
+/* STORAGE GUARD — must run before every engine script. See the header comment. */
+(function () {
+  try {
+    var allow = function (k) { k = String(k); return k.indexOf('lessen.') === 0 || k === 'mw_drive_auth_v1'; };
+    var P = Storage.prototype, set = P.setItem, rem = P.removeItem;
+    P.setItem = function (k, v) { if (this === window.localStorage && !allow(k)) return; return set.call(this, k, v); };
+    P.removeItem = function (k) { if (this === window.localStorage && !allow(k)) return; return rem.call(this, k); };
+    P.clear = function () { if (this === window.localStorage) return; };
+  } catch (e) {}
+})();
+</script>
+<script>
+/* MISSING-ELEMENT SHADOW — the Bloops modules wire their UI at load with bare
+   `document.getElementById('x').addEventListener(…)`. Here those elements do not
+   exist, and the first null THROWS AND ABORTS THE REST OF THAT FILE — which is how
+   03-audio-bus-fx stopped before building the master chain (`masterBus`) and the
+   page played every note into nothing. So a missing id gets a hidden stand-in in
+   #ls-shadow: every module runs to its end, its UI wired to elements no one sees. */
+(function () {
+  var get = Document.prototype.getElementById;
+  Document.prototype.getElementById = function (id) {
+    var el = get.call(this, id);
+    if (el || this !== document || !document.body) return el;
+    var box = get.call(this, 'ls-shadow');
+    if (!box) { box = document.createElement('div'); box.id = 'ls-shadow'; box.hidden = true; box.style.display = 'none'; box.setAttribute('aria-hidden', 'true'); document.body.appendChild(box); }
+    el = document.createElement('div'); el.id = id; box.appendChild(el);
+    // a scope/viz stand-in is asked for a canvas context — give it a real (unseen) one
+    el.getContext = function (t, o) { var c = el._cv || (el._cv = document.createElement('canvas')); return c.getContext(t, o); };
+    return el;
+  };
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/tone@14.9.17/build/Tone.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tonal/browser/tonal.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/auth-storage.js"></script>
+</head>
+<body>
+  <div class="bar ls-own">
+    <a class="back" id="back" href="index.html">&larr; Home</a>
+    <span class="title">Lessen</span>
+    <span class="sub">new music on every press</span>
+  </div>
+
+  <main class="ls-own">
+    <div class="card">
+      <div class="row gen-row">
+        <button type="button" class="btn primary" id="ls-gen" disabled><span class="ic">✦ </span>Generate</button>
+        <button type="button" class="btn cfg-tog" id="ls-cfg-tog" aria-expanded="false" aria-controls="ls-cfg"><span class="cfg-l">⚙ Config</span><span class="cfg-sum" id="ls-cfg-sum"></span></button>
+      </div>
+      <div class="cfg" id="ls-cfg" hidden>
+      <div class="edit-tabs cfg-tabs" role="tablist" aria-label="Config">
+        <button type="button" class="tab" data-ctab="sound" role="tab" aria-controls="ls-cfg-sound">Sound</button>
+        <button type="button" class="tab" data-ctab="changes" role="tab" aria-controls="ls-cfg-changes">Changes</button>
+        <button type="button" class="tab" data-ctab="opts" role="tab" aria-controls="ls-cfg-opts">Options</button>
+      </div>
+      <div class="cfg-pane" id="ls-cfg-sound" role="tabpanel">
+      <div class="row wrap">
+        <label class="field"><span>Style</span>
+          <select id="ls-mode" class="sel">
+            <option value="band">Random band</option>
+            <option value="lineup">Full band</option>
+            <option value="backup">Backup (no melody)</option>
+            <option value="jazzpiano">Jazz (solo piano)</option>
+            <option value="jazzcombo">Jazz (combo)</option>
+            <option value="mood">Mood</option>
+            <option value="ambient">Ambient</option>
+            <optgroup label="Genres">
+              <option value="backbeat">Backbeat</option><option value="rock">Rock</option><option value="country">Country</option>
+              <option value="hiphop">Hip hop</option><option value="folkrock">Folk rock</option><option value="indiepop">Indie pop</option>
+              <option value="chillwave">Chillwave</option><option value="bollywood">Bollywood</option><option value="idm">IDM</option>
+              <option value="funk">Funk</option><option value="reggae">Reggae</option><option value="bossanova">Bossa nova</option>
+              <option value="synthwave">Synthwave</option><option value="house">House</option>
+            </optgroup>
+          </select>
+        </label>
+        <label class="field"><span>Palette</span>
+          <select id="ls-palette" class="sel">
+            <option value="auto">Auto</option>
+            <option value="acoustic">Acoustic</option>
+            <option value="lofi">Lo-fi</option>
+            <option value="orchestral">Orchestral</option>
+            <option value="electronic">Electronic</option>
+            <option value="world">World</option>
+          </select>
+        </label>
+        <label class="field"><span>Rests</span>
+          <select id="ls-rests" class="sel">
+            <option value="fewer">Fewer</option>
+            <option value="normal" selected>Normal</option>
+            <option value="more">More</option>
+            <option value="lots">Lots</option>
+          </select>
+        </label>
+        <label class="field"><span>Length</span>
+          <select id="ls-length" class="sel">
+            <option value="endless">Endless</option>
+            <option value="song">Song (~2 min)</option>
+            <option value="loop">Short loop</option>
+          </select>
+        </label>
+      </div>
+      <div class="ctl"><label>Layers</label>
+        <div class="mode-line"><div class="seg" id="ls-lu-mode" role="radiogroup" aria-label="Layers: chosen for you, or set here"></div>
+          <div class="seg" id="ls-lu-n" role="radiogroup" aria-label="How many layers"></div></div>
+        <div class="ctl-hint" id="ls-lu-hint"></div></div>
+      <div class="lu-list" id="ls-lu-list"></div>
+
+      </div>
+      <div class="cfg-pane" id="ls-cfg-changes" role="tabpanel" hidden>
+      <div class="form-box" id="ls-form">
+        <div class="form-h"><span>Changes</span><span class="hint" id="ls-form-hint"></span>
+          <span id="ls-form-fill-row"><span id="ls-form-this" hidden></span><button type="button" class="btn mini" id="ls-form-fill" title="Put this piece's changes into Config, to tweak and Generate around">⇩ Use this piece's</button></span></div>
+        <div class="ctl"><label>Mode</label>
+          <div class="mode-line"><div class="seg" id="ls-form-mode" role="radiogroup" aria-label="Changes: chosen for you, or set here"></div>
+            <span class="mode-n" id="ls-form-n-row"><span class="seg form-n" id="ls-form-n" role="radiogroup" aria-label="How many sets of changes"></span></span></div></div>
+        <div class="form-body" id="ls-form-body">
+          <div class="ctl"><label for="ls-form-order">Order</label>
+            <input class="txt form-order" id="ls-form-order" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="characters" aria-label="The order the changes play in — type it, or tap a common one"></div>
+          <div class="row wrap form-presets" id="ls-form-presets" hidden></div>
+          <div class="form-plays" id="ls-form-plays"></div>
+        </div>
+      </div>
+
+      </div>
+      <div class="cfg-pane" id="ls-cfg-opts" role="tabpanel" hidden>
+      <div class="row keep-row" id="ls-keep">
+        <span class="keep-l">Keep</span>
+        <button type="button" class="btn keep-tog" id="ls-keep-prog" aria-pressed="false" title="Generate a new piece over the current piece’s chords (and key)">Chords</button>
+        <button type="button" class="btn keep-tog" id="ls-keep-layers" aria-pressed="false" title="Generate a new piece with the current piece’s layers">Layers</button>
+        <span class="hint keep-hint" id="ls-keep-hint"></span>
+      </div>
+      <div class="ctl"><label for="ls-autosave">Autosave</label>
+        <label class="chk"><input type="checkbox" id="ls-autosave"> <span>keep every piece and every edit as you go</span></label>
+        <div class="ctl-hint" id="ls-autosave-hint"></div></div>
+      <div class="ctl"><label>Stop</label>
+        <div class="seg" id="ls-stop-mode" role="radiogroup" aria-label="What Stop does"></div>
+        <div class="ctl-hint" id="ls-stop-hint"></div></div>
+      <div class="ctl" id="ls-stop-fade-row"><label for="ls-stop-fade">Fade</label>
+        <input type="range" id="ls-stop-fade" min="1" max="30" step="1" aria-label="Fade-out length">
+        <span class="val" id="ls-stop-fade-val"></span></div>
+      <div class="row cfg-acts"><button type="button" class="btn" id="ls-cfg-reset" title="Every Config setting back to its default">↺ Reset Config</button></div>
+      </div>
+
+      </div>
+
+      <div class="now">
+        <div class="now-head">
+          <div class="now-name" id="ls-name">Nothing yet</div>
+          <span class="now-time" id="ls-time"></span>
+          <span class="now-acts">
+            <button type="button" class="btn loop-tog" id="ls-inspect" hidden>🔎 Inspect</button>
+            <button type="button" class="btn loop-tog" id="ls-loop" aria-pressed="false" disabled>🔁 Loop</button>
+          </span>
+        </div>
+        <div class="now-form" id="ls-form-strip" hidden></div>
+        <div class="now-meta" id="ls-meta"><span class="boot">Loading the engine…</span></div>
+      </div>
+
+      <div class="row main-btns">
+        <button type="button" class="btn" id="ls-play" disabled>▶ Play</button>
+        <button type="button" class="btn" id="ls-save" disabled hidden>＋ Save</button>
+      </div>
+
+      <div class="edit-tabs" role="tablist" aria-label="Edit">
+        <button type="button" class="tab" id="ls-tab-layers" data-tab="layers" role="tab" aria-selected="false" aria-controls="ls-layers-box">Edit</button>
+        <button type="button" class="tab" id="ls-tab-var" data-tab="var" role="tab" aria-selected="false" aria-controls="ls-var-box">Variation</button>
+        <button type="button" class="tab" id="ls-tab-quick" data-tab="quick" role="tab" aria-selected="false" aria-controls="ls-quick-box">Shuffle</button>
+              </div>
+      <div class="tabpanel" id="ls-layers-box" role="tabpanel" aria-labelledby="ls-tab-layers" hidden>
+        <div class="adv-body subs">
+          <div class="grp-h">Piece</div>
+<details class="advsec" data-sec="time" id="ls-space-box" style="--secc: var(--sec-time)">
+  <summary><span class="sub-t">Tempo &amp; space</span><span class="sub-s" id="ls-sum-time"></span></summary>
+  <div class="sub-b">
+<div class="ctl" id="ls-tempo-row"><label>Tempo</label>
+            <input type="range" id="ls-tempo" min="40" max="200" step="1" value="120" aria-label="Tempo">
+            <span class="val" id="ls-tempo-val"></span></div>
+
+            <div class="ctl"><label>Space</label><select class="sel" id="ls-space-type" aria-label="Reverb space">
+              <optgroup label="Pro"><option value="pro-hall">Hall</option><option value="pro-chamber">Chamber</option><option value="pro-room">Room</option><option value="pro-plate">Plate</option></optgroup>
+              <optgroup label="Classic"><option value="lush">Lush</option><option value="room">Room (classic)</option><option value="hall">Hall (classic)</option><option value="cavern">Cavern</option>
+                <option value="plate">Plate (classic)</option><option value="spring">Spring</option><option value="gated">Gated</option><option value="air">Air</option></optgroup>
+            </select><div class="ctl-hint" id="ls-space-hint"></div></div>
+            <div class="ctl"><label>Space size</label><input type="range" id="ls-space-size" min="0" max="100" step="1" aria-label="Reverb size"><span class="val" id="ls-space-size-val"></span></div>
+            <div class="ctl"><label>Space tone</label><input type="range" id="ls-space-tone" min="0" max="100" step="1" aria-label="Reverb tone"><span class="val" id="ls-space-tone-val"></span>
+              <div class="ctl-hint">dark ← how long the highs last → bright</div></div>
+          
+  </div>
+</details>
+<details class="advsec" data-sec="chords" id="ls-prog-box" style="--secc: var(--sec-chords)">
+  <summary><span class="sub-t">Chords</span><span class="sub-s" id="ls-prog-sum"></span></summary>
+  <div class="sub-b">
+<div class="ctl"><label>Changes</label>
+              <div class="seg sec-tabs" id="ls-sec-tabs" role="tablist" aria-label="Changes"></div>
+              <div class="ctl-hint" id="ls-sec-hint"></div></div>
+            <div class="sec-form" id="ls-sec-form">
+              <div class="ctl"><label for="ls-sec-order">Order</label>
+                <input class="txt form-order" id="ls-sec-order" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="characters" aria-label="The order the changes play in"></div>
+              <div class="ctl"><label for="ls-sec-plays" id="ls-sec-plays-l">A plays</label>
+                <select class="sel" id="ls-sec-plays" aria-labelledby="ls-sec-plays-l"></select></div>
+              <div class="row sec-acts"><button type="button" class="btn" id="ls-sec-del">✕ Remove A</button></div>
+            </div>
+<div class="chips" id="ls-prog-chips" role="listbox" aria-label="Chords"></div>
+            <div class="ctl"><label>Chord</label><select class="sel" id="ls-prog-chord" aria-label="Selected chord"></select></div>
+            <div class="ctl"><label>Length</label><select class="sel" id="ls-prog-len" aria-label="This chord's length"></select></div>
+            <div class="row prog-acts">
+              <button type="button" class="btn sq" data-p="left" title="Move earlier" aria-label="Move chord earlier">←</button>
+              <button type="button" class="btn sq" data-p="right" title="Move later" aria-label="Move chord later">→</button>
+              <button type="button" class="btn sq" data-p="dup" title="Add a copy after it" aria-label="Add a chord after this one">＋</button>
+              <button type="button" class="btn sq" data-p="del" title="Remove" aria-label="Remove this chord">✕</button>
+              <button type="button" class="btn sq" data-p="build" title="Build this chord on a keyboard" aria-label="Build this chord on a keyboard">🎹</button>
+              <span class="prog-new">
+                <select class="sel prog-count" id="ls-prog-n" aria-label="How many chords">
+                  <option value="0">Auto</option><option value="2">2 chords</option><option value="3">3 chords</option><option value="4">4 chords</option>
+                  <option value="5">5 chords</option><option value="6">6 chords</option><option value="8">8 chords</option>
+                  <option value="12">12 chords</option><option value="16">16 chords</option></select>
+                <button type="button" class="btn prog-roll" data-p="roll" title="A new progression in this Piece's style">🎲 New chords</button>
+              </span>
+            </div>
+            <div class="ctl"><label>Cadence</label>
+              <div class="seg" id="ls-cad-feel" role="radiogroup" aria-label="Cadence — how long each chord is held"></div>
+              <div class="ctl-hint" id="ls-cad-hint"></div></div>
+            <div class="ctl"><label>Ending</label><select class="sel" id="ls-prog-cad" aria-label="Ending — the chords that lead home"></select>
+              <div class="ctl-hint" id="ls-prog-cad-hint"></div></div>
+            <div class="ctl"><label>Salt</label>
+              <div class="seg" id="ls-salt-mode" role="radiogroup" aria-label="Salt"></div>
+              <div class="ctl-hint" id="ls-salt-hint"></div></div>
+            <div class="ctl" id="ls-salt-amt-row"><label for="ls-salt-amt">Amount</label>
+              <input type="range" id="ls-salt-amt" min="0" max="100" step="5" aria-label="Salt amount">
+              <span class="val" id="ls-salt-amt-val"></span></div>
+            <div class="ctl"><label>Default length</label><select class="sel" id="ls-prog-bpc" aria-label="Default bars per chord">
+              <option value="1">1 bar</option><option value="2">2 bars</option><option value="4">4 bars</option></select></div>
+          
+  </div>
+</details>
+<details class="advsec" data-sec="master" id="ls-master-box" style="--secc: var(--sec-master)">
+  <summary><span class="sub-t">Mix &amp; master</span><span class="sub-s" id="ls-sum-master"></span></summary>
+  <div class="sub-b">
+            <div class="ctl"><label>Character</label>
+              <div class="seg" id="ls-m-char" role="radiogroup" aria-label="Master character"></div>
+              <div class="ctl-hint" id="ls-m-char-hint"></div></div>
+            <div class="ctl"><label>Warmth</label><input type="range" id="ls-m-warmth" min="0" max="100" step="1" aria-label="Warmth">
+              <span class="val" id="ls-m-warmth-val"></span><div class="ctl-hint">rounder lows, softer highs</div></div>
+            <div class="ctl"><label>Drive</label><input type="range" id="ls-m-drive" min="0" max="100" step="1" aria-label="Drive">
+              <span class="val" id="ls-m-drive-val"></span><div class="ctl-hint">gentle saturation on the whole mix</div></div>
+            <div class="ctl"><label>Vinyl</label><input type="range" id="ls-m-vinyl" min="0" max="100" step="1" aria-label="Vinyl">
+              <span class="val" id="ls-m-vinyl-val"></span><div class="ctl-hint">wow, flutter and wear</div></div>
+            <div class="ctl"><label>Glue</label><input type="range" id="ls-m-glue" min="0" max="100" step="1" aria-label="Glue">
+              <span class="val" id="ls-m-glue-val"></span><div class="ctl-hint">3-band compression that pulls the layers together</div></div>
+            <div class="ctl"><label>Pump</label>
+              <div class="seg" id="ls-m-pump" role="radiogroup" aria-label="Pump"></div>
+              <div class="ctl-hint" id="ls-m-pump-hint"></div></div>
+            <div class="ctl"><label>Low end</label>
+              <div class="seg" id="ls-m-mono" role="radiogroup" aria-label="Low end"></div>
+              <div class="ctl-hint">Mono bass keeps everything under 120 Hz in the middle — fuller on speakers and phones</div></div>
+            <div class="ctl"><label>Shimmer</label><input type="range" id="ls-m-shimmer" min="0" max="100" step="1" aria-label="Shimmer">
+              <span class="val" id="ls-m-shimmer-val"></span><div class="ctl-hint">an octave-up halo rising out of the reverb</div></div>
+            <div class="ctl"><label>Loudness</label><div class="ctl-hint" id="ls-m-loud"></div></div>
+  </div>
+</details>
+          <div class="grp-h">Layers <span>tap one to edit it</span></div>
+          <div class="row wrap" id="ls-layers"></div>
+          <div class="ed subs" id="ls-ed" hidden>
+            <div class="row ed-head">
+              <div class="ed-title"><span id="ls-ed-name"></span><small id="ls-ed-inst"></small></div>
+              <div class="ed-acts">
+                <button type="button" class="btn" id="ls-ed-mute"></button>
+                <button type="button" class="btn" id="ls-ed-solo" aria-pressed="false"></button>
+                <button type="button" class="btn" id="ls-ed-keep" title="Save this layer to your layer bank, to add to other pieces">⤓ Save</button>
+                <button type="button" class="btn" id="ls-ed-del" title="Take this layer out of the piece">✕ Remove</button>
+              </div>
+            </div>
+<div class="steer-h" hidden>Steer this layer <span>a little each tap — tap again to go further · Undo in the message</span></div>
+            <div class="steer" id="ls-steer-lay" hidden></div>
+<details class="advsec" data-sec="sound" style="--secc: var(--sec-sound)">
+  <summary><span class="sub-t">Sound</span><span class="sub-s" id="ls-sum-sound"></span></summary>
+  <div class="sub-b">
+<div class="ctl"><label id="ls-ed-tone-l">Instrument</label>
+              <select class="sel" id="ls-ed-tone" aria-labelledby="ls-ed-tone-l"></select></div>
+            <div class="ctl" id="ls-env-row"><label>Envelope</label>
+              <div class="seg" id="ls-env" role="radiogroup" aria-label="Envelope shape"></div>
+              <div class="ctl-hint" id="ls-env-hint"></div></div>
+            <div class="ctl" id="ls-env-a-row"><label for="ls-env-a">Attack</label>
+              <input type="range" class="env-sl" id="ls-env-a" data-env="attack" min="0" max="100" step="1" aria-label="Attack">
+              <span class="val" id="ls-env-a-val"></span></div>
+            <div class="ctl" id="ls-env-d-row"><label for="ls-env-d">Decay</label>
+              <input type="range" class="env-sl" id="ls-env-d" data-env="decay" min="0" max="100" step="1" aria-label="Decay">
+              <span class="val" id="ls-env-d-val"></span></div>
+            <div class="ctl" id="ls-env-s-row"><label for="ls-env-s">Sustain</label>
+              <input type="range" class="env-sl" id="ls-env-s" data-env="sustain" min="0" max="100" step="1" aria-label="Sustain">
+              <span class="val" id="ls-env-s-val"></span></div>
+            <div class="ctl" id="ls-env-r-row"><label for="ls-env-r">Release</label>
+              <input type="range" class="env-sl" id="ls-env-r" data-env="release" min="0" max="100" step="1" aria-label="Release">
+              <span class="val" id="ls-env-r-val"></span></div>
+            <div class="ctl" id="ls-mod-vca-row"><label for="ls-mod-vca">Tremolo</label>
+              <input type="range" class="mod-d" id="ls-mod-vca" data-mod="vca" min="0" max="100" step="5" aria-label="Tremolo depth">
+              <span class="val"></span></div>
+            <div class="ctl" id="ls-mod-vca-rate-row" hidden><label for="ls-mod-vca-rate">Tremolo speed</label>
+              <input type="range" class="mod-r" id="ls-mod-vca-rate" data-mod="vca" min="0" max="100" step="5" aria-label="Tremolo speed">
+              <span class="val"></span></div>
+            <div class="ctl" id="ls-mod-vca-sh-row" hidden><label>Tremolo wave</label>
+              <div class="seg mod-sh" data-mod="vca" role="radiogroup" aria-label="Tremolo wave"></div></div>
+            <div class="ctl" id="ls-mod-vco-row"><label for="ls-mod-vco">Vibrato</label>
+              <input type="range" class="mod-d" id="ls-mod-vco" data-mod="vco" min="0" max="100" step="5" aria-label="Vibrato depth">
+              <span class="val"></span></div>
+            <div class="ctl" id="ls-mod-vco-rate-row" hidden><label for="ls-mod-vco-rate">Vibrato speed</label>
+              <input type="range" class="mod-r" id="ls-mod-vco-rate" data-mod="vco" min="0" max="100" step="5" aria-label="Vibrato speed">
+              <span class="val"></span></div>
+            <div class="ctl" id="ls-mod-vco-sh-row" hidden><label>Vibrato wave</label>
+              <div class="seg mod-sh" data-mod="vco" role="radiogroup" aria-label="Vibrato wave"></div></div>
+            <div class="ctl" id="ls-mod-vcf-row"><label for="ls-mod-vcf">Filter wobble</label>
+              <input type="range" class="mod-d" id="ls-mod-vcf" data-mod="vcf" min="0" max="100" step="5" aria-label="Filter wobble depth">
+              <span class="val"></span></div>
+            <div class="ctl" id="ls-mod-vcf-rate-row" hidden><label for="ls-mod-vcf-rate">Filter wobble speed</label>
+              <input type="range" class="mod-r" id="ls-mod-vcf-rate" data-mod="vcf" min="0" max="100" step="5" aria-label="Filter wobble speed">
+              <span class="val"></span></div>
+            <div class="ctl" id="ls-mod-vcf-sh-row" hidden><label>Filter wobble wave</label>
+              <div class="seg mod-sh" data-mod="vcf" role="radiogroup" aria-label="Filter wobble wave"></div></div>
+            <div class="ctl" id="ls-mod-sync-row" hidden><label>Wobble timing</label>
+              <div class="seg" id="ls-mod-sync" role="radiogroup" aria-label="Wobble timing"></div>
+              <div class="ctl-hint" id="ls-mod-sync-hint"></div></div>
+            <div class="ctl" id="ls-oct-row"><label>Octave</label>
+              <div class="seg" id="ls-oct" aria-label="Octave">
+                <button type="button" data-oct="-1">▼ Down</button><button type="button" data-oct="1">Up ▲</button></div>
+              <div class="ctl-hint" id="ls-oct-hint"></div></div>
+            <div class="ctl"><label>Stereo</label>
+              <div class="seg" id="ls-ed-st" role="radiogroup" aria-label="Stereo"></div>
+              <div class="ctl-hint" id="ls-ed-st-hint"></div></div>
+            <div class="ctl"><label id="ls-ed-pos-l">Pan</label>
+              <input type="range" id="ls-ed-pos" min="-100" max="100" step="5" aria-labelledby="ls-ed-pos-l">
+              <span class="val" id="ls-ed-pos-val"></span></div>
+            <div class="ctl" id="ls-vib-amt-row"><label>Vibrato</label>
+              <input type="range" id="ls-vib-amt" min="0" max="30" step="1" aria-label="Vibrato amount">
+              <span class="val" id="ls-vib-amt-val"></span>
+              <div class="ctl-hint" id="ls-vib-hint"></div></div>
+            <div class="ctl" id="ls-vib-rate-row"><label>Vibrato speed</label>
+              <input type="range" id="ls-vib-rate" min="0.2" max="9" step="0.1" aria-label="Vibrato speed">
+              <span class="val" id="ls-vib-rate-val"></span></div>
+            <div class="ctl" id="ls-an-res-row"><label>Resonance</label>
+              <input type="range" id="ls-an-res" min="0" max="3.9" step="0.1" aria-label="Analog resonance">
+              <span class="val" id="ls-an-res-val"></span>
+              <div class="ctl-hint">the filter’s peak — high values growl</div></div>
+            <div class="ctl" id="ls-an-bri-row"><label>Brightness</label>
+              <input type="range" id="ls-an-bri" min="0" max="99" step="1" aria-label="Analog brightness">
+              <span class="val" id="ls-an-bri-val"></span>
+              <div class="ctl-hint">where the filter sits — dark to open</div></div>
+            <div class="fx-block">
+              <div class="grp-h">Effects <span id="ls-sum-fx"></span></div>
+              <div class="ctl"><label>Edit</label>
+                <select class="sel" id="ls-ed-fx" aria-label="What to edit"></select>
+                <div class="ctl-hint" id="ls-ed-on"></div></div>
+              <div class="ed-body" id="ls-ed-body"></div>
+            </div>
+  </div>
+</details>
+<details class="advsec" data-sec="notes" style="--secc: var(--sec-notes)">
+  <summary><span class="sub-t">Notes &amp; rhythm</span><span class="sub-s" id="ls-sum-notes"></span></summary>
+  <div class="sub-b">
+<div class="ctl"><label>Rests</label>
+              <input type="range" id="ls-ed-rest" min="0" max="80" step="1" aria-label="Rests">
+              <span class="val" id="ls-ed-rest-val"></span>
+              <div class="ctl-hint">chance each note is left out</div></div>
+            <div class="beat-ed" id="ls-hits-row">
+              <div class="beat-h"><span>Hits</span><span class="hint" id="ls-hits-hint">where in the bar the chord is struck — tap a step</span></div>
+              <div class="beatgrid hitgrid" id="ls-hits-grid" role="grid" aria-label="Chord hits"></div>
+              <div class="row beat-acts" id="ls-hits-acts"></div>
+            </div>
+            <div class="beat-ed" id="ls-beat-row">
+              <div class="beat-h"><span>Beat</span><span class="hint" id="ls-beat-hint">tap a step to add or take away a hit — one bar, in sixteenths</span></div>
+              <div class="beatgrid" id="ls-beat-grid" role="grid" aria-label="Beat pattern"></div>
+              <div class="row beat-acts"><button type="button" class="btn" id="ls-beat-roll">🎲 New beat</button><button type="button" class="btn" id="ls-beat-clear">Clear</button></div>
+              <div class="ctl"><label for="ls-beat-gh">Ghost notes</label>
+                <input type="range" id="ls-beat-gh" min="0" max="60" step="5" aria-label="Ghost notes">
+                <span class="val" id="ls-beat-gh-val"></span>
+                <div class="ctl-hint">soft extra hits just beside yours, different each time — they are not drawn in the grid</div></div>
+              <div class="lane-ed" id="ls-lane-ed">
+                <div class="lane-h">Drum: <b id="ls-lane-name"></b> <span class="hint">tap a drum's name in the grid to pick it</span></div>
+                <div class="ctl"><label for="ls-lane-kit">Sound</label>
+                  <select class="sel" id="ls-lane-kit" aria-label="This drum's sound"></select>
+                  <div class="ctl-hint" id="ls-lane-hint"></div></div>
+                <div class="row beat-acts"><button type="button" class="btn" id="ls-lane-mute" aria-pressed="false">Mute</button><button type="button" class="btn" id="ls-lane-solo" aria-pressed="false">Solo</button></div>
+                <div class="lane-fx" id="ls-lane-fx"></div>
+                <div class="row beat-acts"><button type="button" class="btn" id="ls-lane-snd">🎲 New sound</button><button type="button" class="btn" id="ls-lane-pat">🎲 New pattern</button><button type="button" class="btn" id="ls-lane-clr">Clear drum</button></div>
+              </div>
+            </div>
+            <div class="ctl" id="ls-ph-space-row"><label for="ls-ph-space">Space</label>
+              <input type="range" id="ls-ph-space" min="0" max="80" step="5" aria-label="Space">
+              <span class="val" id="ls-ph-space-val"></span>
+              <div class="ctl-hint">always playing ← → long silences between phrases</div></div>
+            <div class="ctl" id="ls-ph-slen-row"><label>Space length</label>
+              <div class="seg" id="ls-ph-slen" role="radiogroup" aria-label="Space length"></div></div>
+            <div class="ctl" id="ls-ph-burst-row"><label for="ls-ph-burst">Bursts</label>
+              <input type="range" id="ls-ph-burst" min="0" max="80" step="5" aria-label="Bursts">
+              <span class="val" id="ls-ph-burst-val"></span>
+              <div class="ctl-hint">even ← → sudden runs of quick notes</div></div>
+            <div class="ctl" id="ls-ph-bsize-row"><label for="ls-ph-bsize">Burst size</label>
+              <input type="range" id="ls-ph-bsize" min="0" max="100" step="5" aria-label="Burst size">
+              <span class="val" id="ls-ph-bsize-val"></span>
+              <div class="ctl-hint">twice as fast ← → a flurry</div></div>
+            <div class="ctl" id="ls-ph-gest-row"><label for="ls-ph-gest">Gestures</label>
+              <input type="range" id="ls-ph-gest" min="0" max="80" step="5" aria-label="Gestures">
+              <span class="val" id="ls-ph-gest-val"></span>
+              <div class="ctl-hint">plain notes ← → shaped figures that land on a long note</div></div>
+            <div class="ctl" id="ls-hands-row"><label>Hands</label>
+              <div class="seg" id="ls-hands" role="radiogroup" aria-label="Hands"></div>
+              <div class="ctl-hint" id="ls-hands-hint"></div></div>
+            <div class="ctl" id="ls-hands-every-row"><label for="ls-hands-every">Switch</label>
+              <select class="sel" id="ls-hands-every" aria-label="How often the hands switch">
+                <option value="2">every 2 bars</option><option value="4">every 4 bars</option><option value="8">every 8 bars</option><option value="sec">by section (A over, B under…)</option>
+              </select></div>
+            <div class="ctl" id="ls-vc-row"><label for="ls-vc">Voicings</label>
+              <input type="range" id="ls-vc" min="0" max="100" step="5" aria-label="Voicings">
+              <span class="val" id="ls-vc-val"></span>
+              <div class="ctl-hint" id="ls-vc-hint"></div></div>
+            <div class="ctl" id="ls-vv-row"><label for="ls-vv">Voicing variation</label>
+              <input type="range" id="ls-vv" min="0" max="100" step="5" aria-label="Voicing variation">
+              <span class="val" id="ls-vv-val"></span>
+              <div class="ctl-hint">the base chord as written ← → inversions, extensions, a neighbour's chord — new each time</div></div>
+            <div class="ctl" id="ls-st-row"><label for="ls-st">Strum</label>
+              <input type="range" id="ls-st" min="0" max="100" step="5" aria-label="Strum">
+              <span class="val" id="ls-st-val"></span>
+              <div class="ctl-hint" id="ls-st-hint"></div></div>
+            <div class="ctl" id="ls-sl-row"><label for="ls-sl">Strum looseness</label>
+              <input type="range" id="ls-sl" min="0" max="100" step="5" aria-label="Strum looseness">
+              <span class="val" id="ls-sl-val"></span>
+              <div class="ctl-hint">evenly spaced ← → uneven, like a hand</div></div>
+            <div class="ctl" id="ls-sd-row"><label>Strum direction</label>
+              <div class="seg" id="ls-sd" role="radiogroup" aria-label="Strum direction"></div></div>
+            <div class="ctl" id="ls-ed-poly-row"><label for="ls-ed-poly">Polyrhythm</label>
+              <select class="sel" id="ls-ed-poly" aria-label="Polyrhythm"></select>
+              <div class="ctl-hint" id="ls-ed-poly-hint"></div></div>
+            <div class="ctl" id="ls-ed-rep-row"><label for="ls-ed-rep">Repetition</label>
+              <input type="range" id="ls-ed-rep" min="0" max="100" step="1" aria-label="Repetition">
+              <span class="val" id="ls-ed-rep-val"></span>
+              <div class="ctl-hint" id="ls-ed-rep-hint"></div></div>
+            <div class="ctl" id="ls-ed-fig-row"><label for="ls-ed-fig">Figure</label>
+              <select class="sel" id="ls-ed-fig" aria-label="Bass figure"></select></div>
+            <div class="ctl" id="ls-ed-len-row"><label id="ls-ed-len-l">Note length</label>
+              <input type="range" id="ls-ed-len" min="10" max="150" step="5" aria-labelledby="ls-ed-len-l">
+              <span class="val" id="ls-ed-len-val"></span>
+              <div class="ctl-hint" id="ls-ed-len-hint">short and detached ← → long and joined</div></div>
+            <div class="ctl" id="ls-ed-grid-row"><label>Grid</label>
+              <div class="seg" id="ls-ed-grid" role="radiogroup" aria-label="Grid"></div>
+              <div class="ctl-hint" id="ls-ed-grid-hint"></div></div>
+            <div class="ctl" id="ls-ed-busy-row"><label>Busy</label>
+              <input type="range" id="ls-ed-busy" min="10" max="100" step="5" aria-label="Busy">
+              <span class="val" id="ls-ed-busy-val"></span>
+              <div class="ctl-hint">how many of the grid’s steps play · 100% = every one</div></div>
+            <div class="ctl" id="ls-ed-pat-row"><label>Pattern</label>
+              <div class="seg" id="ls-ed-pat" aria-label="Pattern">
+                <button type="button" data-pat="-1">◀ Shift</button><button type="button" data-pat="1">Shift ▶</button><button type="button" data-pat="new">🎲 New</button></div>
+              <div class="ctl-hint" id="ls-ed-pat-hint"></div></div>
+<div class="ctl" id="ls-ed-motion-row"><label>Motion</label>
+              <div class="seg" id="ls-ed-motion" role="radiogroup" aria-label="Motion"></div>
+              <div class="ctl-hint" id="ls-ed-motion-hint"></div></div>
+  </div>
+</details>
+          </div>
+        </div>
+      </div>
+      <div class="tabpanel" id="ls-var-box" role="tabpanel" aria-labelledby="ls-tab-var" hidden>
+        <div class="adv-body subs">
+          <div class="tab-sum">everything that changes as the piece plays — what is moving, and how much</div>
+          <div class="hint" id="ls-var-none" hidden>A composite’s parts vary the way their own Pieces do — edit them in Combine Pieces.</div>
+          <div class="subs" id="ls-var-main">
+            <div class="ctl var-master"><label>Variation</label>
+              <div class="seg" id="ls-var-on" role="radiogroup" aria-label="Variation on or off"></div>
+              <div class="ctl-hint" id="ls-var-on-hint"></div></div>
+<details class="advsec vsec" data-sec="v-form" style="--secc: var(--var)">
+  <summary><span class="sub-t">Form</span><span class="sub-s" id="ls-vs-form"></span></summary>
+  <div class="sub-b">
+            <div class="ctl"><label>Progression</label>
+              <div class="seg" id="ls-prog-mode" role="radiogroup" aria-label="Progression"></div>
+              <div class="ctl-hint" id="ls-prog-mode-hint"></div></div>
+            <div class="ctl" id="ls-prog-vary-row"><label>Chord lengths</label>
+              <div class="seg" id="ls-prog-vary" role="radiogroup" aria-label="Chord lengths"></div>
+              <div class="ctl-hint" id="ls-prog-vary-hint"></div></div>
+            <div class="ctl"><label>Sections</label>
+              <div class="seg" id="ls-var-secs" role="radiogroup" aria-label="Sections"></div>
+              <div class="ctl-hint" id="ls-var-secs-hint"></div></div>
+  </div>
+</details>
+<details class="advsec vsec" data-sec="v-energy" style="--secc: var(--var)">
+  <summary><span class="sub-t">Energy</span><span class="sub-s" id="ls-vs-energy"></span></summary>
+  <div class="sub-b">
+            <div class="ctl"><label>Intensity</label>
+              <div class="seg" id="ls-m-int" role="radiogroup" aria-label="Intensity"></div>
+              <div class="ctl-hint" id="ls-m-int-hint"></div></div>
+            <div class="ctl"><label>Fills</label>
+              <div class="seg" id="ls-var-fills" role="radiogroup" aria-label="Drum fills"></div>
+              <div class="ctl-hint" id="ls-var-fills-hint"></div></div>
+  </div>
+</details>
+<details class="advsec vsec" data-sec="v-rep" style="--secc: var(--var)">
+  <summary><span class="sub-t">Repetition</span><span class="sub-s" id="ls-vs-rep"></span></summary>
+  <div class="sub-b">
+
+            <div class="ctl"><label for="ls-rp-macro">Overall</label>
+              <input type="range" id="ls-rp-macro" min="0" max="100" step="5" aria-label="Repetition overall">
+              <span class="val" id="ls-rp-macro-val"></span>
+              <div class="ctl-hint" id="ls-rp-macro-hint"></div></div>
+            <div class="rmap" id="ls-rmap" aria-label="What repeats, bar by bar"></div>
+  </div>
+</details>
+<details class="advsec vsec" data-sec="v-auto" style="--secc: var(--var)">
+  <summary><span class="sub-t">Automation</span><span class="sub-s" id="ls-vs-auto"></span></summary>
+  <div class="sub-b">
+
+            <div class="ctl"><label>New pieces</label>
+              <div class="seg" id="ls-auto-gen" role="radiogroup" aria-label="Automation on Generate"></div>
+              <div class="ctl-hint" id="ls-auto-gen-hint"></div></div>
+            <div class="auto-list" id="ls-auto-list"></div>
+            <div class="auto-add"><button type="button" class="btn" id="ls-auto-add">＋ Add automation</button></div>
+  </div>
+</details>
+<details class="advsec vsec" data-sec="v-layers" style="--secc: var(--var)">
+  <summary><span class="sub-t">Each layer</span><span class="sub-s" id="ls-vs-layers"></span></summary>
+  <div class="sub-b">
+          <div class="var-mx" id="ls-var-mx"></div>
+          <div class="var-lay" id="ls-var-lay">
+            <div class="var-lay-h" id="ls-var-lay-h"></div>
+            <div class="ctl rp-row" id="ls-rp-row"><label>Repeats</label>
+              <div class="rp-say" id="ls-rp-say"></div>
+              <div class="ctl-hint" id="ls-rp-hint"></div></div>
+            <div id="ls-flux-old" hidden>
+<div class="ctl"><label>Flux</label>
+              <div class="seg" id="ls-ed-chg" role="radiogroup" aria-label="Flux"></div>
+              <div class="ctl-hint" id="ls-ed-chg-hint"></div></div>
+            <div class="ctl"><label>Flux rate</label>
+              <select class="sel" id="ls-ed-rate" aria-label="Flux rate"></select></div>
+            <div class="ctl" id="ls-ed-amt-row"><label>Flux amount</label>
+              <input type="range" id="ls-ed-amt" min="0" max="100" step="5" aria-label="Flux amount">
+              <span class="val" id="ls-ed-amt-val"></span></div>
+            <div class="ctl" id="ls-var-rf-row"><label>Rhythm</label>
+              <input type="range" id="ls-var-rf" min="0" max="100" step="5" aria-label="Rhythm flux">
+              <span class="val" id="ls-var-rf-val"></span>
+              <div class="ctl-hint">how often the rhythm itself shifts a step — it always drifts back</div></div>
+            </div>
+            <div class="ctl" id="ls-var-dev-row"><label>Develop</label>
+              <div class="seg" id="ls-var-dev" role="radiogroup" aria-label="Develop"></div>
+              <div class="ctl-hint" id="ls-var-dev-hint"></div></div>
+            <div class="ctl" id="ls-ed-dyn-row"><label>Dynamics</label>
+              <input type="range" id="ls-ed-dyn" min="0" max="100" step="5" aria-label="Dynamics">
+              <span class="val" id="ls-ed-dyn-val"></span>
+              <div class="ctl-hint" id="ls-ed-dyn-hint">even ← → expressive: accents, ghost notes and strong beats</div></div>
+            <div class="ctl"><label>Breaks</label>
+              <input type="range" id="ls-ed-brk" min="0" max="60" step="5" aria-label="Breaks">
+              <span class="val" id="ls-ed-brk-val"></span>
+              <div class="ctl-hint" id="ls-ed-brk-hint"></div></div>
+            <div class="ctl" id="ls-var-in-row"><label>Plays in</label>
+              <div class="seg" id="ls-var-in" aria-label="Plays in sections"></div>
+              <div class="ctl-hint" id="ls-var-in-hint"></div></div>
+          </div>
+  </div>
+</details>
+          </div>
+        </div>
+      </div>
+      <div class="tabpanel quickedit" id="ls-quick-box" role="tabpanel" aria-labelledby="ls-tab-quick" hidden>
+        <div class="tab-sum">shuffle one thing, keep the rest</div>
+        <div class="adv-body">
+    <div class="quick-grid" id="ls-quick">
+      <button type="button" class="btn quick-b" data-q="inst">🎲 Instruments</button>
+      <button type="button" class="btn quick-b" data-q="chords">🎲 Chords</button>
+      <button type="button" class="btn quick-b" data-q="key">🎲 Key</button>
+      <button type="button" class="btn quick-b" data-q="tempo">🎲 Tempo</button>
+      <button type="button" class="btn quick-b" data-q="notes">🎲 Notes</button>
+      <button type="button" class="btn quick-b" data-q="drums">🎲 Drums</button>
+      <button type="button" class="btn quick-b" data-q="space">🎲 Space</button>
+      <button type="button" class="btn quick-b" data-q="stereo">🎲 Stereo</button>
+      <button type="button" class="btn quick-b" data-q="master">🎲 Master</button>
+    </div>
+    <div class="row quick-restore"><button type="button" class="btn" id="ls-restore" disabled title="Every setting back to how Generate made this piece">↺ Restore</button></div>
+    <div class="hint" id="ls-quick-hint">each button re-rolls one thing about this piece and keeps everything else</div>
+    <div class="steer-h" hidden>Steer the whole piece <span>a little each tap — tap again to go further · Undo in the message</span></div>
+    <div class="steer" id="ls-steer-all" hidden></div>
+        </div>
+      </div>
+
+    </div>
+
+    <button type="button" class="sec sec-tog" data-sec-body="ls-pieces-body" aria-expanded="false"><b>Pieces</b> <span id="ls-count"></span></button>
+    <div class="sec-body" id="ls-pieces-body" hidden>
+    <div class="row sync-row ls-own">
+      <button type="button" class="btn keep-tog" id="ls-sync" aria-pressed="false">☁ Keep on Drive</button>
+      <button type="button" class="btn keep-tog" id="ls-sync-off" hidden>Turn off</button>
+      <span class="hint sync-st" id="ls-sync-st"></span>
+    </div>
+    <div class="card bank" id="ls-bank"></div>
+    </div>
+
+    <button type="button" class="sec sec-tog" data-sec-body="ls-comp-body" aria-expanded="false"><b>Composite</b> <span id="ls-comp-sum"></span></button>
+    <div class="card sec-body" id="ls-comp-body" hidden>
+      <details class="adv comp" id="ls-comp">
+        <summary>Combine Pieces</summary>
+        <div class="adv-body">
+          <div class="hint">Open, then tap ＋ on your Pieces to line them up as parts A, B, C… Each entry plays for its bars, then the next begins on the bar line, each in its own key and tempo.</div>
+          <div class="edit-tag" id="ls-comp-editing" hidden></div>
+          <div id="ls-comp-snap"></div>
+          <div id="ls-seq"></div>
+          <div class="row wrap">
+            <button type="button" class="btn primary grow" id="ls-comp-update" hidden></button>
+            <button type="button" class="btn primary grow" id="ls-comp-make" disabled>✦ Make composite</button>
+            <button type="button" class="btn" id="ls-comp-edit" hidden>✎ Edit current</button>
+            <button type="button" class="btn" id="ls-comp-clear" disabled>Clear</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </main>
+
+  <dialog id="ls-dlg" class="ls-own">
+    <form method="dialog" id="ls-dlg-form">
+      <h2 id="ls-dlg-title">Name this piece</h2>
+      <input id="ls-dlg-name" class="txt" maxlength="60" autocomplete="off" />
+      <div class="hint" id="ls-dlg-hint" hidden></div>
+      <div class="row wrap dlg-btns">
+        <button type="button" class="btn" id="ls-dlg-cancel">Cancel</button>
+        <button type="button" class="btn" id="ls-dlg-update" hidden></button>
+        <button type="submit" class="btn primary" id="ls-dlg-ok">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ls-exp" class="ls-own exp-dlg" aria-labelledby="ls-exp-title">
+    <form method="dialog" id="ls-exp-form">
+      <h2 id="ls-exp-title">Export</h2>
+      <div class="exp-rows">
+        <div class="ctl"><label for="ls-exp-len">Length</label><select class="sel" id="ls-exp-len"></select></div>
+        <div class="ctl"><label>Fade in</label><div class="seg" id="ls-exp-in" role="radiogroup" aria-label="Fade in"></div></div>
+        <div class="ctl"><label>Fade out</label><div class="seg" id="ls-exp-out" role="radiogroup" aria-label="Fade out"></div></div>
+      </div>
+      <div class="hint" id="ls-exp-hint"></div>
+      <div class="row wrap dlg-btns">
+        <button type="button" class="btn" id="ls-exp-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="ls-exp-ok">Export to Drive</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="ls-cb" class="ls-own tree-dlg cb-dlg" aria-labelledby="ls-cb-title">
+    <div class="row tree-head">
+      <div class="tree-title"><span id="ls-cb-title">Chord</span><small id="ls-cb-name"></small></div>
+      <button type="button" class="btn" id="ls-cb-hear">▶ Hear</button>
+    </div>
+    <div class="cb-h">Root</div>
+    <div class="cb-roots" id="ls-cb-roots"></div>
+    <div class="cb-h">Type</div>
+    <div class="cb-types" id="ls-cb-types"></div>
+    <div class="cb-h">Notes <span>tap keys to build any chord — the lowest is the root</span></div>
+    <div class="cb-piano" id="ls-cb-piano"></div>
+    <div class="cb-h">Length</div>
+    <div class="seg cb-len" id="ls-cb-len"></div>
+    <div class="row wrap dlg-btns">
+      <button type="button" class="btn" id="ls-cb-del">Delete</button>
+      <button type="button" class="btn" id="ls-cb-cancel">Cancel</button>
+      <button type="button" class="btn primary" id="ls-cb-ok">Save</button>
+    </div>
+  </dialog>
+
+  <dialog id="ls-lbank" class="ls-own tree-dlg" aria-labelledby="ls-lbank-title">
+    <div class="row tree-head">
+      <div class="tree-title"><span id="ls-lbank-title">Saved layers</span><small id="ls-lbank-sub">add one to this piece</small></div>
+      <button type="button" class="btn" id="ls-lbank-close">Close</button>
+    </div>
+    <div class="lbank" id="ls-lbank-list"></div>
+  </dialog>
+
+  <dialog id="ls-addl" class="ls-own tree-dlg" aria-labelledby="ls-addl-title">
+    <div class="row tree-head">
+      <div class="tree-title"><span id="ls-addl-title">Add a layer</span><small id="ls-addl-sub">pick what it plays — its sound and pattern are made fresh</small></div>
+      <button type="button" class="btn" id="ls-addl-close">Close</button>
+    </div>
+    <div class="addk-list" id="ls-addl-list"></div>
+  </dialog>
+
+  <dialog id="ls-tree" class="ls-own tree-dlg" aria-labelledby="ls-tree-title">
+    <div class="row tree-head">
+      <div class="tree-title"><span id="ls-tree-title"></span><small id="ls-tree-sub"></small></div>
+      <button type="button" class="btn" id="ls-tree-close">Close</button>
+    </div>
+    <div class="adv-h">Timeline <span>each unit Piece, in the order it plays</span></div>
+    <div class="tl" id="ls-tree-tl"></div>
+    <div class="tl-ruler"><span>0:00</span><span id="ls-tree-end"></span></div>
+    <div class="adv-h">Structure <span>how the parts are joined</span></div>
+    <div class="tree" id="ls-tree-body"></div>
+  </dialog>
+
+  <div class="toast ls-own" id="ls-toast" role="status" aria-live="polite"><span id="ls-toast-msg"></span><button type="button" id="ls-toast-act" hidden></button></div>
+
+  <!-- Bloom reads the tempo from this input (`_ambBpm`); Lessen sets it per piece. -->
+  <input type="hidden" id="tempo-input" value="120" />
+
+  <script>
+  // IN THE APP, "back" LANDS ON SAW — same rule as Changes and Don't Fret.
+  (function () {
+    try {
+      if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) return;
+      var a = document.getElementById('back');
+      if (a) { a.textContent = '\u2190 SAW'; a.title = 'Back to the SAW front door — every tool'; }
+    } catch (e) {}
+  })();
+  </script>
+  <script>window.__BLOOPS_ASSET_V = '?v=DEPLOYVER';</script>
+  <script src="js/bloops/00-mse-servo.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/00-mse-audio.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/00-native-audio.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/01-core-state.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/02-wraps.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/03-audio-bus-fx.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/03b-core-voices.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/04-instruments-samples.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/05-sequencer-core.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/06-variance-lanes.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/07-playback-scheduler.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/08-grid-modes.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/09-generators-recording.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/10-tracks.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/11-modes-persistence.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/12-game-pad.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/13-prog-pad.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/14-ui-menus-dnd.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/15-grid-build.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/16-grid-controls.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/17-ambient.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/wordbank.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/18-layer-v2.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/18-generate-v2.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/18-pattern-editor.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/18-schedule.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/18-gestures.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/18-text.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/19-seq-pad.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/20-sound-design.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/21-shape.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/22-midi.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/25-bloom-v3.js?v=DEPLOYVER"></script>
+  <script src="js/lessen.js?v=DEPLOYVER"></script>
+</body>
+</html>

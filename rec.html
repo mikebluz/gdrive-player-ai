@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rec &middot; Mike Luz</title>
+<!--
+  REC — record sounds from the mic for Lessen, Bloom and Kits.
+
+  Four kinds, because the engine plays them four ways:
+    • Beat loop    — you set the tempo and bars; a one-bar count-in, then exactly that
+                     many bars are kept. Saved as kind 'loop' WITH a bpm, so the engine
+                     rate-matches it to any piece (04-instruments-samples `_sampleLoopRate`).
+    • Ambient loop — record as long as you like, trim, crossfade the seam. Saved as kind
+                     'loop' with NO bpm: it runs free at its own length (a nature bed).
+    • One-shot     — a hit, trimmed to its attack. Saved as kind 'tuned' at C4; name it
+                     with a drum word (kick, snare…) and Kits / the drum filters find it.
+    • Tuned        — sing or play one note; the pitch is detected and becomes the root, so
+                     the sample plays in tune across the keyboard. "Pad" makes it a held
+                     voice that loops while the note lasts (the app crossfades the loop
+                     itself — `_getSeamlessLoop` — so the natural attack is kept).
+
+  No engine is loaded here. Audio is captured raw (no echo-cancel / AGC) into float
+  buffers so trims are sample-exact, encoded as 16-bit WAV, and saved into the same
+  IndexedDB Bloops reads (`bloops-imported-samples`, store `blobs`): a record
+  {id, name, blob, kind, bpm, seconds, rootNote, tuneCents, padLoop, padAttack,
+  padRelease} — exactly what `persistImportedSample` writes and `loadImportedSamples`
+  restores, so every page of this origin sees the recording as "Your recordings".
+  Recordings are per device (the browser's database). Every programmatic sound here
+  (click, audition) ramps its gain at both edges.
+-->
+<style>
+  :root {
+    --bg: #0d0d18; --panel: #14141f; --line: #2d2d3f; --line-soft: #1c1c2e;
+    --text: #e2e8f0; --dim: #a0aec0; --faint: #6b6b8a; --accent: #9f7aea;
+    --accent-bg: #241f3a; --accent-text: #d6bcfa; --live: #9ae6b4; --warn: #fbb6ce; --rec: #f87171;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+  .bar { display: flex; align-items: baseline; gap: 12px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 1px solid var(--line-soft); }
+  .back { color: var(--dim); text-decoration: none; font-size: 0.85rem; white-space: nowrap; display: inline-block; padding: 14px 8px 14px 0; margin: -14px 0; }
+  .back:hover { color: var(--text); }
+  .title { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; white-space: nowrap; }
+  .sub { color: var(--faint); font-size: 0.78rem; min-width: 0; overflow-wrap: anywhere; }
+  main { max-width: 640px; margin: 0 auto; padding: 14px 16px 90px; display: flex; flex-direction: column; gap: 14px; }
+  .sec { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 6px 0 -6px; font-size: 0.8rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
+  .sec span { color: var(--faint); font-size: 0.75rem; font-weight: 400; text-transform: none; letter-spacing: 0; text-align: right; min-width: 0; }
+  .hint { font-size: 0.78rem; color: #8f8fae; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+  .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row.wrap { flex-wrap: wrap; }
+  .card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+  .btn { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { border-color: var(--accent); background: rgba(159, 122, 234, 0.18); color: #fff; font-weight: 600; }
+  .btn.sq { padding: 0; width: 44px; flex: 0 0 44px; }
+  .btn.grow { flex: 1 1 0; min-width: 0; }
+  .btn.sm { min-height: 36px; font-size: 0.8rem; padding: 0 10px; }
+  .btn.on { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn:disabled:hover { border-color: var(--line); }
+  .sel, .txt { min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: inherit; min-width: 0; }
+  .sel { flex: 1 1 0; appearance: none; -webkit-appearance: none; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0aec0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+  .txt { flex: 1 1 0; width: 100%; }
+  .txt.num { flex: 0 0 84px; width: 84px; text-align: center; }
+  .txt:focus, .sel:focus { outline: none; border-color: var(--accent); }
+  .lbl { font-size: 0.78rem; color: var(--dim); white-space: nowrap; }
+
+  /* the segmented mode row keeps all four slots at every width */
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .seg .btn { padding: 0 6px; font-size: 0.82rem; }
+  /* one fixed-height options strip; the modes swap what sits inside it */
+  .opts { height: 56px; display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+  .opts > .row { flex: 1 1 0; min-width: 0; }
+
+  /* record button + meter + clock, one fixed row */
+  .recrow { display: grid; grid-template-columns: 72px minmax(0, 1fr) 64px; gap: 12px; align-items: center; height: 72px; }
+  .recrow > div { min-width: 0; }
+  .recbtn { width: 72px; height: 72px; border-radius: 50%; border: 2px solid var(--rec); background: rgba(248, 113, 113, 0.12); color: var(--rec); font: inherit; font-size: 1.6rem; cursor: pointer; }
+  .recbtn.arm { animation: pulse 0.6s ease-in-out infinite alternate; }
+  .recbtn.live { background: var(--rec); color: #fff; }
+  .recbtn:disabled { opacity: 0.4; cursor: default; }
+  @keyframes pulse { from { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.0); } to { box-shadow: 0 0 0 8px rgba(248, 113, 113, 0.25); } }
+  .meter { height: 10px; border-radius: 5px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--live), #facc15 70%, var(--rec)); transition: width 0.05s linear; }
+  .state { font-size: 0.8rem; color: var(--dim); margin-top: 6px; min-height: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clock { font-variant-numeric: tabular-nums; font-size: 1.1rem; text-align: right; color: var(--dim); }
+
+  /* waveform: fixed height; trim handles are two range inputs under it */
+  .wave { position: relative; height: 120px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); overflow: hidden; }
+  .wave canvas { display: block; width: 100%; height: 100%; }
+  .wave .mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); opacity: 0.9; pointer-events: none; }
+  .wave .shade { position: absolute; top: 0; bottom: 0; background: rgba(13, 13, 24, 0.72); pointer-events: none; }
+  .wave .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 0.85rem; padding: 0 16px; text-align: center; }
+  .trim { display: grid; grid-template-columns: 1fr; gap: 4px; }
+  .trim input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); height: 28px; }
+  .trim .lbl { display: flex; justify-content: space-between; }
+  .stat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; height: 56px; }
+  .stat div { border: 1px solid var(--line-soft); border-radius: 8px; padding: 6px 8px; min-width: 0; overflow: hidden; }
+  .stat b { display: block; font-size: 0.68rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; }
+  .stat span { display: block; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* your recordings: fixed-height list */
+  .list { height: 200px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .item { display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 6px 0 2px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
+  .item:last-child { border-bottom: 0; }
+  .item .play { width: 40px; height: 40px; flex: 0 0 40px; border: 0; border-radius: 8px; background: transparent; color: var(--dim); font: inherit; font-size: 0.95rem; cursor: pointer; }
+  .item .play:hover { color: var(--text); background: var(--line-soft); }
+  .item .nm { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .item .nm b { font-weight: 500; font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .nm small { font-size: 0.72rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .x { width: 36px; height: 36px; flex: 0 0 36px; border: 0; border-radius: 8px; background: transparent; color: var(--faint); font: inherit; font-size: 1rem; cursor: pointer; }
+  .item .x:hover { color: var(--warn); background: var(--line-soft); }
+  .empty { padding: 20px 14px; color: var(--faint); font-size: 0.85rem; }
+
+  .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 10px; background: #23233a; color: var(--text); border: 1px solid var(--line); font-size: 0.85rem; box-shadow: 0 6px 24px rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 100000; overflow-wrap: anywhere; }
+  .toast.show { opacity: 1; }
+  .toast.warn { border-color: var(--warn); }
+</style>
+</head>
+<body>
+  <header class="bar">
+    <a class="back" href="index.html">← Mike Luz</a>
+    <span class="title">Rec</span>
+    <span class="sub">record loops and sounds for Lessen, Bloom and Kits</span>
+  </header>
+  <main>
+    <div class="sec"><b>Record</b><span id="r-mode-hint"></span></div>
+    <div class="card">
+      <div class="seg" id="r-modes" role="tablist">
+        <button type="button" class="btn on" data-mode="beat" role="tab" aria-selected="true">Beat loop</button>
+        <button type="button" class="btn" data-mode="bed" role="tab" aria-selected="false">Ambient loop</button>
+        <button type="button" class="btn" data-mode="shot" role="tab" aria-selected="false">One-shot</button>
+        <button type="button" class="btn" data-mode="tuned" role="tab" aria-selected="false">Tuned</button>
+      </div>
+      <div class="opts">
+        <div class="row" id="r-o-beat">
+          <span class="lbl">BPM</span><input class="txt num" id="r-bpm" type="number" inputmode="numeric" min="40" max="240" value="100">
+          <button type="button" class="btn sm" id="r-tap" title="Tap the tempo">Tap</button>
+          <span class="lbl">Bars</span><select class="sel" id="r-bars" aria-label="Bars"><option>1</option><option selected>2</option><option>4</option><option>8</option></select>
+        </div>
+        <div class="row" id="r-o-bed" hidden>
+          <span class="lbl">Seam crossfade</span><select class="sel" id="r-xf" aria-label="Seam crossfade"><option value="0">Off</option><option value="100">100 ms</option><option value="200" selected>200 ms</option><option value="400">400 ms</option><option value="800">800 ms</option></select>
+        </div>
+        <div class="row" id="r-o-shot" hidden>
+          <span class="lbl">Drum</span><select class="sel" id="r-drum" aria-label="Drum word"><option value="">— not a drum —</option><option>kick</option><option>snare</option><option>clap</option><option>hat</option><option value="open hat">open hat</option><option>rim</option><option>tom</option><option>crash</option><option>cowbell</option><option>perc</option></select>
+        </div>
+        <div class="row" id="r-o-tuned" hidden>
+          <span class="lbl">Root</span><select class="sel" id="r-root" aria-label="Root note"></select>
+          <button type="button" class="btn sm on" id="r-pad" aria-pressed="true" title="Hold a key and the sample loops while it lasts">Pad</button>
+        </div>
+      </div>
+      <div class="recrow">
+        <button type="button" class="recbtn" id="r-rec" aria-label="Record">●</button>
+        <div><div class="meter"><i id="r-meter"></i></div><div class="state" id="r-state">Press ● to record</div></div>
+        <div class="clock" id="r-clock">0.0 s</div>
+      </div>
+      <div class="wave" id="r-wave"><canvas id="r-cv"></canvas><div class="shade" id="r-sh0" style="left:0;width:0"></div><div class="shade" id="r-sh1" style="right:0;width:0"></div><div class="mark" id="r-ph" style="left:-2px"></div><div class="empty" id="r-empty">Nothing recorded yet</div></div>
+      <div class="trim">
+        <div class="lbl"><span>Start <span id="r-t0v">0.00 s</span></span><span>End <span id="r-t1v">0.00 s</span></span></div>
+        <input type="range" id="r-t0" min="0" max="1000" value="0" aria-label="Trim start">
+        <input type="range" id="r-t1" min="0" max="1000" value="1000" aria-label="Trim end">
+      </div>
+      <div class="stat">
+        <div><b>Length</b><span id="r-len">—</span></div>
+        <div><b id="r-s2l">Tempo</b><span id="r-s2">—</span></div>
+        <div><b>Saved as</b><span id="r-kind">—</span></div>
+      </div>
+      <div class="row">
+        <button type="button" class="btn sq" id="r-play" title="Hear the take" aria-label="Hear the take" disabled>▶</button>
+        <input class="txt" id="r-name" type="text" placeholder="Name" maxlength="60" autocomplete="off">
+        <button type="button" class="btn primary" id="r-save" disabled>Save</button>
+      </div>
+      <div class="hint" id="r-hint"></div>
+    </div>
+
+    <div class="sec"><b>Your recordings</b><span id="r-n"></span></div>
+    <div class="list" id="r-list" role="list"></div>
+    <div class="hint">Recordings live in this browser. Lessen and Bloom list them under Your recordings on their next load; Kits can put a one-shot in a drum slot. A beat loop rate-matches to a piece’s tempo; an ambient loop plays at its own length.</div>
+  </main>
+  <div class="toast" id="r-toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+  const DB_NAME = 'bloops-imported-samples', STORE = 'blobs';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const MODES = {
+    beat:  { hint: 'Set the tempo and bars. One bar of clicks counts you in, then exactly that many bars are kept — saved with the bpm so it locks to any piece.', kind: 'Beat loop · bpm' },
+    bed:   { hint: 'Record as long as you like and stop. Trim, and the seam is crossfaded so it loops without a bump — saved with no tempo, it plays at its own length.', kind: 'Ambient loop · free' },
+    shot:  { hint: 'One hit. The take is trimmed to its attack and tail. Give it a drum word and Kits and the drum filters will find it.', kind: 'One-shot' },
+    tuned: { hint: 'Sing or play ONE steady note. Its pitch is detected and becomes the root, so the sample plays in tune on every key. Pad loops it while a note is held.', kind: 'Tuned sample' },
+  };
+  const S = { mode: 'beat', ac: null, stream: null, src: null, proc: null, chunks: [], sr: 48000, capT0: null, recording: false, armed: false,
+    take: null,        // Float32Array mono, the whole capture
+    t0: 0, t1: 0,      // trim, seconds into the take
+    beatLen: 0,        // beat: the exact bar length kept
+    pitch: null,       // tuned: {midi, cents}
+    playing: null, recs: [] };
+
+  // ── audio plumbing ──────────────────────────────────────────────────────────
+  function ctx() {
+    if (!S.ac) { S.ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); S.sr = S.ac.sampleRate; }
+    if (S.ac.state === 'suspended') { try { S.ac.resume(); } catch (e) {} }
+    return S.ac;
+  }
+  const sink = (a) => (window._bloopsSpeakerSink ? window._bloopsSpeakerSink(a) : a.destination);
+  async function openMic() {
+    if (S.stream) return S.stream;
+    const raw = { channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    try { S.stream = await navigator.mediaDevices.getUserMedia({ audio: raw }); }
+    catch (e) { S.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    return S.stream;
+  }
+  // Capture into float chunks via a ScriptProcessor: universal, and `playbackTime`
+  // on each buffer gives a sample-exact mapping from context time to take index.
+  function startCapture() {
+    const a = ctx();
+    S.src = a.createMediaStreamSource(S.stream);
+    S.proc = a.createScriptProcessor(4096, 1, 1);
+    S.chunks = []; S.capT0 = null;
+    S.proc.onaudioprocess = (e) => {
+      if (S.capT0 == null) S.capT0 = (Number.isFinite(e.playbackTime) ? e.playbackTime : a.currentTime) - 4096 / a.sampleRate;
+      const d = e.inputBuffer.getChannelData(0);
+      S.chunks.push(new Float32Array(d));
+      let pk = 0; for (let i = 0; i < d.length; i += 8) { const v = Math.abs(d[i]); if (v > pk) pk = v; }
+      meter(pk);
+    };
+    const mute = a.createGain(); mute.gain.value = 0;   // the processor must reach the destination to run; it is never heard
+    S.src.connect(S.proc); S.proc.connect(mute); mute.connect(a.destination);
+  }
+  function stopCapture() {
+    try { S.proc && S.proc.disconnect(); } catch (e) {} try { S.src && S.src.disconnect(); } catch (e) {}
+    S.proc = null; S.src = null;
+    try { S.stream && S.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} S.stream = null;
+    meter(0);
+  }
+  function joined() {
+    let n = 0; S.chunks.forEach((c) => { n += c.length; });
+    const out = new Float32Array(n); let o = 0; S.chunks.forEach((c) => { out.set(c, o); o += c.length; });
+    return out;
+  }
+  // a click: a short enveloped sine (an unenveloped start is a broadband click)
+  function click(at, hi) {
+    const a = ctx(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = hi ? 1760 : 1175; o.type = 'sine';
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(hi ? 0.5 : 0.35, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0005, at + 0.06); g.gain.linearRampToValueAtTime(0, at + 0.07);
+    o.connect(g); g.connect(sink(a)); o.start(at); o.stop(at + 0.08);
+    o.onended = () => { try { o.disconnect(); g.disconnect(); } catch (e) {} };
+  }
+  function meter(pk) { const db = pk > 0 ? 20 * Math.log10(pk) : -90; $('r-meter').style.width = Math.max(0, Math.min(100, (db + 54) / 54 * 100)).toFixed(0) + '%'; }
+
+  // ── record flow ─────────────────────────────────────────────────────────────
+  let clockT = null, autoStop = null;
+  async function startRec() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast(location.protocol !== 'https:' && location.hostname !== 'localhost' ? 'The mic needs https://' : 'No microphone access in this browser', true); return; }
+    stopPlay();
+    const a = ctx();
+    try { await openMic(); } catch (e) { toast('Could not open the microphone: ' + (e.message || e), true); return; }
+    startCapture();
+    S.recording = true; S.armed = false; S.take = null; S.pitch = null;
+    $('r-rec').textContent = '■'; $('r-rec').classList.add('live'); $('r-rec').setAttribute('aria-label', 'Stop');
+    $('r-play').disabled = true; $('r-save').disabled = true;
+    if (S.mode === 'beat') {
+      const bpm = bpmVal(), bars = +$('r-bars').value || 2, beat = 60 / bpm;
+      const t0 = a.currentTime + 0.15;
+      for (let i = 0; i < 4; i++) click(t0 + i * beat, i === 0);
+      const recAt = t0 + 4 * beat, len = bars * 4 * beat;
+      for (let b = 0; b < bars; b++) for (let i = 0; i < 4; i++) click(recAt + (b * 4 + i) * beat, i === 0);   // the click keeps going through the take
+      S.recAt = recAt; S.beatLen = len;
+      S.armed = true; $('r-rec').classList.add('arm');
+      state('Count-in…');
+      clockT = setInterval(() => {
+        const now = a.currentTime;
+        if (now < recAt) { $('r-clock').textContent = Math.ceil((recAt - now) / beat) + '…'; return; }
+        if (S.armed) { S.armed = false; $('r-rec').classList.remove('arm'); state('Recording ' + bars + ' bar' + (bars > 1 ? 's' : '') + ' at ' + bpm + ' bpm'); }
+        $('r-clock').textContent = (now - recAt).toFixed(1) + ' s';
+      }, 50);
+      autoStop = setTimeout(() => stopRec(), (recAt + len - a.currentTime) * 1000 + 120);
+    } else {
+      S.recAt = a.currentTime;
+      state(S.mode === 'bed' ? 'Recording — press ■ when the bed is long enough' : S.mode === 'shot' ? 'Recording — make the sound, then press ■' : 'Recording — hold one steady note, then press ■');
+      clockT = setInterval(() => { $('r-clock').textContent = (a.currentTime - S.recAt).toFixed(1) + ' s'; }, 100);
+    }
+  }
+  function stopRec() {
+    if (!S.recording) return;
+    S.recording = false; S.armed = false;
+    clearInterval(clockT); clearTimeout(autoStop); clockT = autoStop = null;
+    const a = S.ac;
+    const all = joined(), capT0 = S.capT0 != null ? S.capT0 : S.recAt;
+    stopCapture();
+    $('r-rec').textContent = '●'; $('r-rec').classList.remove('live', 'arm'); $('r-rec').setAttribute('aria-label', 'Record');
+    let start = Math.max(0, Math.round((S.recAt - capT0) * S.sr));
+    if (S.mode === 'beat') {
+      // the exact bar length from the downbeat; a take stopped early keeps whole bars
+      const want = Math.round(S.beatLen * S.sr), got = all.length - start;
+      if (got < want * 0.5) { state('Too short — stopped before the first bar ended'); toast('Stopped before a whole bar was recorded', true); return; }
+      let keep = want;
+      if (got < want) { const beat = Math.round(60 / bpmVal() * 4 * S.sr); keep = Math.max(beat, Math.floor(got / beat) * beat); S.beatLen = keep / S.sr; }
+      S.take = all.subarray(start, start + keep).slice();
+      S.t0 = 0; S.t1 = S.take.length / S.sr;
+    } else {
+      S.take = all.subarray(start).slice();
+      if (!S.take.length) { state('Nothing captured'); return; }
+      const tr = autoTrim(S.take, S.sr, S.mode);
+      S.t0 = tr[0]; S.t1 = tr[1];
+    }
+    if (S.mode === 'tuned') S.pitch = detectPitch(S.take, S.sr, S.t0, S.t1);
+    $('r-empty').hidden = true;
+    drawWave(); syncTrim(); updateStats();
+    $('r-play').disabled = false; $('r-save').disabled = false;
+    if (!$('r-name').value) $('r-name').value = defaultName();
+    state('Take ready — trim, listen, Save');
+    $('r-clock').textContent = (S.take.length / S.sr).toFixed(1) + ' s';
+  }
+  function bpmVal() { const v = +$('r-bpm').value; return Number.isFinite(v) && v >= 40 && v <= 240 ? v : 100; }
+  function state(s) { $('r-state').textContent = s; }
+
+  // ── trimming ────────────────────────────────────────────────────────────────
+  // silence at -45 dB; a one-shot keeps 5 ms before its onset, a bed/tuned take 30 ms
+  function autoTrim(d, sr, mode) {
+    const thr = 0.0056, pre = mode === 'shot' ? 0.005 : 0.03;
+    let i0 = 0; while (i0 < d.length && Math.abs(d[i0]) < thr) i0++;
+    let i1 = d.length - 1; while (i1 > i0 && Math.abs(d[i1]) < thr) i1--;
+    if (i0 >= i1) return [0, d.length / sr];
+    let t0 = Math.max(0, i0 / sr - pre), t1 = Math.min(d.length / sr, i1 / sr + (mode === 'shot' ? 0.08 : 0.05));
+    if (mode === 'shot' && t1 - t0 > 4) t1 = t0 + 4;      // a hit is not four seconds
+    if (mode === 'tuned') {                              // a sung note: skip the scoop, keep the body
+      const len = t1 - t0; if (len > 0.6) t0 += Math.min(0.25, len * 0.15);
+      if (t1 - t0 > 6) t1 = t0 + 6;
+    }
+    return [t0, t1];
+  }
+  function selection() { return S.take ? S.take.subarray(Math.round(S.t0 * S.sr), Math.round(S.t1 * S.sr)) : null; }
+  // the rendered sample: trimmed, edge-faded, and for a bed the seam crossfaded
+  // (the last X ms are laid over the first X ms with equal-power gains and the
+  // end shortened by X, so pass N's end flows into pass N+1's start)
+  function render() {
+    const sel = selection(); if (!sel || sel.length < 64) return null;
+    const sr = S.sr; let out = new Float32Array(sel);
+    const fi = Math.min(out.length >> 2, Math.round(sr * (S.mode === 'shot' ? 0.002 : S.mode === 'beat' ? 0.003 : 0.01)));
+    const fo = Math.min(out.length >> 2, Math.round(sr * (S.mode === 'shot' ? 0.02 : S.mode === 'beat' ? 0.004 : 0.02)));
+    if (S.mode === 'bed') {
+      const xf = Math.min(Math.round((+$('r-xf').value || 0) / 1000 * sr), out.length >> 1);
+      if (xf > 0) {
+        const n = out.length - xf, mixed = new Float32Array(n);
+        mixed.set(out.subarray(0, n));
+        for (let i = 0; i < xf; i++) { const t = i / xf, gi = Math.sin(t * Math.PI / 2), go = Math.cos(t * Math.PI / 2); mixed[i] = out[i] * gi + out[n + i] * go; }
+        out = mixed;
+        return out;   // the seam does the fading; a fade at the edges would put a dip in every pass
+      }
+    }
+    for (let i = 0; i < fi; i++) out[i] *= i / fi;
+    for (let i = 0; i < fo; i++) out[out.length - 1 - i] *= i / fo;
+    // a tuned pad keeps its attack; its tail is faded a little longer so the app's loop finder has a clean body
+    return out;
+  }
+  function wavBlob(f32, sr) {
+    const n = f32.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0, o = 44; i < n; i++, o += 2) { const s = Math.max(-1, Math.min(1, f32[i])); v.setInt16(o, s < 0 ? s * 32768 : s * 32767, true); }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+
+  // ── pitch: autocorrelation over the middle of the selection, parabolic refine ─
+  function detectPitch(d, sr, t0, t1) {
+    const a = Math.round(t0 * sr), b = Math.round(t1 * sr), len = b - a;
+    if (len < 2048) return null;
+    const size = Math.min(16384, len), start = a + ((len - size) >> 1), buf = d.subarray(start, start + size);
+    let rms = 0; for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i]; rms = Math.sqrt(rms / buf.length);
+    if (rms < 0.004) return null;
+    const MIN_F = 50, MAX_F = 1600, maxLag = Math.min(buf.length - 1, Math.floor(sr / MIN_F)), minLag = Math.max(2, Math.floor(sr / MAX_F));
+    const corr = new Float32Array(maxLag + 1);
+    for (let lag = minLag; lag <= maxLag; lag++) { let c = 0; const lim = buf.length - lag; for (let i = 0; i < lim; i += 1) c += buf[i] * buf[i + lag]; corr[lag] = c; }
+    // the first strong peak after the dip (not the global max, which favours octaves down)
+    let lag0 = minLag; while (lag0 < maxLag && corr[lag0] > corr[lag0 + 1]) lag0++;
+    let best = 0, bestLag = -1; for (let lag = lag0; lag <= maxLag; lag++) if (corr[lag] > best) { best = corr[lag]; bestLag = lag; }
+    if (bestLag <= 0 || best <= 0) return null;
+    let lag = bestLag;
+    if (bestLag > minLag && bestLag < maxLag) { const p = corr[bestLag - 1], q = corr[bestLag], r = corr[bestLag + 1], den = p - 2 * q + r; if (den !== 0) lag = bestLag + 0.5 * (p - r) / den; }
+    const hz = sr / lag; if (!(hz >= MIN_F && hz <= MAX_F)) return null;
+    const midiF = 69 + 12 * Math.log2(hz / 440), midi = Math.round(midiF);
+    return { hz, midi, cents: Math.round((midiF - midi) * 100) };
+  }
+  const noteName = (m) => NOTES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+
+  // ── drawing ─────────────────────────────────────────────────────────────────
+  function drawWave() {
+    const cv = $('r-cv'), W = cv.clientWidth || 300, H = 120, dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = W * dpr; cv.height = H * dpr;
+    const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+    if (!S.take) return;
+    const d = S.take, step = Math.max(1, Math.floor(d.length / W));
+    g.fillStyle = '#9f7aea';
+    for (let x = 0; x < W; x++) {
+      let lo = 1, hi = -1; const i0 = x * step, i1 = Math.min(d.length, i0 + step);
+      for (let i = i0; i < i1; i++) { const v = d[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (i0 >= d.length) break;
+      g.fillRect(x, (1 - hi) * H / 2, 1, Math.max(1, (hi - lo) * H / 2));
+    }
+    if (S.mode === 'beat') {   // bar lines
+      const bars = Math.max(1, Math.round(S.beatLen / (60 / bpmVal() * 4)));
+      g.fillStyle = 'rgba(226,232,240,0.35)';
+      for (let b = 1; b < bars; b++) g.fillRect(Math.round(W * b / bars), 0, 1, H);
+    }
+  }
+  function syncTrim() {
+    const dur = S.take ? S.take.length / S.sr : 0, lock = S.mode === 'beat';
+    $('r-t0').disabled = lock || !S.take; $('r-t1').disabled = lock || !S.take;
+    $('r-t0').value = dur ? Math.round(S.t0 / dur * 1000) : 0; $('r-t1').value = dur ? Math.round(S.t1 / dur * 1000) : 1000;
+    $('r-t0v').textContent = S.t0.toFixed(2) + ' s'; $('r-t1v').textContent = S.t1.toFixed(2) + ' s';
+    $('r-sh0').style.width = dur ? (S.t0 / dur * 100).toFixed(2) + '%' : '0';
+    $('r-sh1').style.width = dur ? ((dur - S.t1) / dur * 100).toFixed(2) + '%' : '0';
+  }
+  function updateStats() {
+    const len = S.take ? (S.t1 - S.t0) : 0;
+    $('r-len').textContent = S.take ? len.toFixed(2) + ' s' : '—';
+    const m = S.mode;
+    $('r-s2l').textContent = m === 'beat' ? 'Tempo' : m === 'tuned' ? 'Pitch' : m === 'bed' ? 'Seam' : 'Drum';
+    $('r-s2').textContent = m === 'beat' ? (S.take ? bpmVal() + ' bpm · ' + Math.round(S.beatLen / (60 / bpmVal() * 4)) + ' bar' + (S.beatLen > 60 / bpmVal() * 4 * 1.5 ? 's' : '') : bpmVal() + ' bpm')
+      : m === 'tuned' ? (S.pitch ? noteName(S.pitch.midi) + ' ' + (S.pitch.cents >= 0 ? '+' : '') + S.pitch.cents + '¢' : (S.take ? 'no clear pitch' : '—'))
+      : m === 'bed' ? ((+$('r-xf').value || 0) ? $('r-xf').value + ' ms' : 'off') : ($('r-drum').value || 'none');
+    $('r-kind').textContent = MODES[m].kind + (m === 'tuned' && $('r-pad').classList.contains('on') ? ' · pad' : '');
+    if (m === 'tuned' && S.pitch) $('r-root').value = String(S.pitch.midi);
+  }
+  function defaultName() {
+    const m = S.mode, stamp = new Date().toTimeString().slice(0, 5).replace(':', '');
+    if (m === 'beat') return 'Loop ' + bpmVal() + ' bpm ' + stamp;
+    if (m === 'bed') return 'Bed ' + stamp;
+    if (m === 'shot') return ($('r-drum').value ? $('r-drum').value.replace(/^\w/, (c) => c.toUpperCase()) : 'Hit') + ' ' + stamp;
+    return (S.pitch ? noteName(S.pitch.midi) + ' ' : '') + 'Voice ' + stamp;
+  }
+
+  // ── audition ────────────────────────────────────────────────────────────────
+  function stopPlay() {
+    const p = S.playing; if (!p) return; S.playing = null;
+    try { const t = p.a.currentTime; p.g.gain.cancelScheduledValues(t); p.g.gain.setValueAtTime(p.g.gain.value, t); p.g.gain.linearRampToValueAtTime(0, t + 0.02); p.src.stop(t + 0.03); } catch (e) {}
+    cancelAnimationFrame(p.raf); $('r-ph').style.left = '-2px'; $('r-play').textContent = '▶';
+    document.querySelectorAll('.item .play').forEach((b) => { b.textContent = '▶'; });
+  }
+  function playBuffer(buf, opts) {
+    stopPlay();
+    const a = ctx(), src = a.createBufferSource(), g = a.createGain(); src.buffer = buf;
+    const loop = !!(opts && opts.loop); src.loop = loop;
+    if (opts && opts.rate) src.playbackRate.value = opts.rate;
+    const t = a.currentTime + 0.01, dur = buf.duration / (src.playbackRate.value || 1);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + 0.004);
+    if (!loop) { g.gain.setValueAtTime(1, t + Math.max(0.004, dur - 0.02)); g.gain.linearRampToValueAtTime(0, t + dur); src.stop(t + dur + 0.02); }
+    src.connect(g); g.connect(sink(a)); src.start(t);
+    const p = { a, src, g, t, dur, raf: 0, onEnd: opts && opts.onEnd };
+    src.onended = () => { if (S.playing === p) { S.playing = null; $('r-play').textContent = '▶'; $('r-ph').style.left = '-2px'; } try { src.disconnect(); g.disconnect(); } catch (e) {} if (p.onEnd) p.onEnd(); };
+    S.playing = p;
+    return p;
+  }
+  function f32ToBuffer(f32) { const a = ctx(), b = a.createBuffer(1, f32.length, S.sr); b.copyToChannel(f32, 0); return b; }
+  function playTake() {
+    if (S.playing) { stopPlay(); return; }
+    const out = render(); if (!out) return;
+    const loop = S.mode === 'beat' || S.mode === 'bed' || (S.mode === 'tuned' && $('r-pad').classList.contains('on'));
+    const p = playBuffer(f32ToBuffer(out), { loop });
+    $('r-play').textContent = '■';
+    const W = $('r-wave').clientWidth, dur = S.take.length / S.sr;
+    const tick = () => { if (S.playing !== p) return; const pos = (S.t0 + Math.max(0, (p.a.currentTime - p.t) % (out.length / S.sr))) / dur; $('r-ph').style.left = Math.round(pos * W) + 'px'; p.raf = requestAnimationFrame(tick); };
+    p.raf = requestAnimationFrame(tick);
+    if (loop) setTimeout(() => { if (S.playing === p) stopPlay(); }, 12000);   // a preview, not a performance
+  }
+
+  // ── storage ─────────────────────────────────────────────────────────────────
+  function openDB() {
+    return new Promise((res, rej) => {
+      let req; try { req = indexedDB.open(DB_NAME, 1); } catch (e) { return rej(e); }
+      req.onupgradeneeded = (e) => { const db = e.target.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' }); };
+      req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error);
+    });
+  }
+  async function dbAll() { const db = await openDB(); return new Promise((res) => { try { const tx = db.transaction(STORE, 'readonly'); const rq = tx.objectStore(STORE).getAll(); rq.onsuccess = () => res(rq.result || []); rq.onerror = () => res([]); } catch (e) { res([]); } }); }
+  async function dbPut(rec) { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(rec); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+  async function dbDel(id) { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).delete(id); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+  async function loadRecs() {
+    let all = []; try { all = await dbAll(); } catch (e) {}
+    S.recs = all.filter((r) => r && r.id && r.blob).map((r) => ({ id: r.id, name: r.name || r.id, kind: r.kind || 'tuned', bpm: Number.isFinite(r.bpm) ? r.bpm : null, seconds: Number.isFinite(r.seconds) ? r.seconds : null,
+      rootNote: r.rootNote || null, padLoop: !!r.padLoop, blob: r.blob, mine: /^imported-/.test(r.id) }));
+    S.recs.sort((a, b) => a.name.localeCompare(b.name));
+    S.allIds = new Set(all.map((r) => r && r.id).filter(Boolean));
+    renderList();
+  }
+  async function save() {
+    const out = render(); if (!out) { toast('Nothing to save', true); return; }
+    const name = ($('r-name').value || '').trim() || defaultName();
+    const m = S.mode, seconds = +(out.length / S.sr).toFixed(3);
+    const rec = { name, blob: wavBlob(out, S.sr), seconds };
+    if (m === 'beat') { rec.kind = 'loop'; rec.bpm = bpmVal(); }
+    else if (m === 'bed') { rec.kind = 'loop'; }
+    else if (m === 'shot') { rec.kind = 'tuned'; rec.rootNote = 'C4'; const dw = $('r-drum').value; if (dw && !new RegExp('(^|[^a-z])' + dw.split(' ')[0] + '([^a-z]|$)', 'i').test(name)) rec.name = name + ' ' + dw; }
+    else {
+      rec.kind = 'tuned';
+      const midi = +$('r-root').value || (S.pitch ? S.pitch.midi : 60);
+      rec.rootNote = noteName(midi);
+      rec.tuneCents = (S.pitch && S.pitch.midi === midi) ? S.pitch.cents : 0;
+      if ($('r-pad').classList.contains('on')) { rec.padLoop = true; rec.padAttack = 120; rec.padRelease = 400; }
+    }
+    let id = 'imported-' + (slug(rec.name) || 'recording'), k = 1; const base = id;
+    while (S.allIds && S.allIds.has(id)) id = base + '-' + (k++);
+    rec.id = id;
+    try { await dbPut(rec); } catch (e) { toast('Could not save: ' + (e.message || e), true); return; }
+    toast('Saved “' + rec.name + '” — ' + (rec.kind === 'loop' ? (rec.bpm ? rec.bpm + ' bpm loop' : 'free loop') : rec.padLoop ? 'pad at ' + rec.rootNote : rec.rootNote === 'C4' && m === 'shot' ? 'one-shot' : 'tuned at ' + rec.rootNote) + '. Reload Lessen or Bloom to see it.');
+    $('r-name').value = '';
+    await loadRecs();
+  }
+  function renderList() {
+    const box = $('r-list');
+    $('r-n').textContent = S.recs.length ? S.recs.length + ' on this device' : '';
+    if (!S.recs.length) { box.innerHTML = '<div class="empty">Nothing yet — record something above and Save.</div>'; return; }
+    box.innerHTML = S.recs.map((r, i) => {
+      const meta = r.kind === 'loop' ? (r.bpm ? 'beat loop · ' + r.bpm + ' bpm' : 'ambient loop · free') : (r.padLoop ? 'pad · ' + r.rootNote : r.rootNote && r.rootNote !== 'C4' ? 'tuned · ' + r.rootNote : 'one-shot');
+      return '<div class="item" role="listitem" data-i="' + i + '"><button type="button" class="play" aria-label="Hear ' + esc(r.name) + '">▶</button>' +
+        '<div class="nm"><b>' + esc(r.name) + '</b><small>' + esc(meta + (r.seconds ? ' · ' + r.seconds.toFixed(1) + ' s' : '')) + '</small></div>' +
+        '<button type="button" class="x" aria-label="Delete ' + esc(r.name) + '" title="Delete">×</button></div>';
+    }).join('');
+  }
+  const decoded = new Map();
+  async function playRec(r, btn) {
+    if (S.playing && S.playing.rec === r) { stopPlay(); return; }
+    let buf = decoded.get(r.id);
+    if (!buf) { try { const ab = await r.blob.arrayBuffer(); buf = await new Promise((res, rej) => ctx().decodeAudioData(ab, res, rej)); decoded.set(r.id, buf); } catch (e) { toast('Could not play that one', true); return; } }
+    const p = playBuffer(buf, { loop: r.kind === 'loop' || r.padLoop, onEnd: () => { btn.textContent = '▶'; } });
+    p.rec = r; btn.textContent = '■';
+    if (r.kind === 'loop' || r.padLoop) setTimeout(() => { if (S.playing === p) stopPlay(); }, 8000);
+  }
+  let toastT = null;
+  function toast(msg, warn) { const t = $('r-toast'); t.textContent = msg; t.classList.toggle('warn', !!warn); t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), warn ? 4500 : 3600); }
+
+  // ── wiring ──────────────────────────────────────────────────────────────────
+  function setMode(m) {
+    if (S.recording) return;
+    S.mode = m;
+    document.querySelectorAll('#r-modes .btn').forEach((b) => { const on = b.dataset.mode === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+    ['beat', 'bed', 'shot', 'tuned'].forEach((k) => { $('r-o-' + k).hidden = k !== m; });
+    $('r-mode-hint').textContent = MODES[m].kind;
+    $('r-hint').textContent = MODES[m].hint;
+    stopPlay();
+    // a take recorded in one mode is not re-cut as another: start clean
+    S.take = null; S.pitch = null; S.t0 = S.t1 = 0; $('r-empty').hidden = false; drawWave(); syncTrim(); updateStats();
+    $('r-play').disabled = true; $('r-save').disabled = true; $('r-clock').textContent = '0.0 s'; state('Press ● to record');
+  }
+  $('r-modes').addEventListener('click', (ev) => { const b = ev.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
+  $('r-rec').addEventListener('click', () => { if (S.recording) stopRec(); else startRec(); });
+  $('r-play').addEventListener('click', playTake);
+  $('r-save').addEventListener('click', save);
+  $('r-t0').addEventListener('input', () => { const dur = S.take.length / S.sr; S.t0 = Math.min(+$('r-t0').value / 1000 * dur, S.t1 - 0.01); if (S.mode === 'tuned') S.pitch = detectPitch(S.take, S.sr, S.t0, S.t1); syncTrim(); updateStats(); });
+  $('r-t1').addEventListener('input', () => { const dur = S.take.length / S.sr; S.t1 = Math.max(+$('r-t1').value / 1000 * dur, S.t0 + 0.01); if (S.mode === 'tuned') S.pitch = detectPitch(S.take, S.sr, S.t0, S.t1); syncTrim(); updateStats(); });
+  $('r-xf').addEventListener('change', updateStats); $('r-drum').addEventListener('change', updateStats);
+  $('r-pad').addEventListener('click', () => { const on = !$('r-pad').classList.contains('on'); $('r-pad').classList.toggle('on', on); $('r-pad').setAttribute('aria-pressed', String(on)); updateStats(); });
+  $('r-root').addEventListener('change', updateStats);
+  $('r-bpm').addEventListener('change', () => { $('r-bpm').value = String(bpmVal()); updateStats(); });
+  // tap tempo: the mean of the last taps, forgotten after 2 s
+  let taps = [];
+  $('r-tap').addEventListener('click', () => {
+    const now = performance.now(); if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+    taps.push(now); if (taps.length > 8) taps.shift();
+    if (taps.length >= 2) { const iv = (taps[taps.length - 1] - taps[0]) / (taps.length - 1); $('r-bpm').value = String(Math.round(60000 / iv)); updateStats(); }
+    click(ctx().currentTime + 0.005, false);
+  });
+  $('r-list').addEventListener('click', (ev) => {
+    const row = ev.target.closest('.item'); if (!row) return; const r = S.recs[+row.dataset.i]; if (!r) return;
+    if (ev.target.closest('.play')) { playRec(r, ev.target.closest('.play')); return; }
+    if (ev.target.closest('.x')) {
+      if (!confirm('Delete “' + r.name + '”? Pieces using it fall back to a sine.')) return;
+      dbDel(r.id).then(() => { decoded.delete(r.id); loadRecs(); toast('Deleted'); }, () => toast('Could not delete', true));
+    }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { stopPlay(); if (S.recording) stopRec(); } });
+  window.addEventListener('resize', drawWave);
+
+  // ── boot ────────────────────────────────────────────────────────────────────
+  (function boot() {
+    const root = $('r-root'); let h = '';
+    for (let m = 36; m <= 84; m++) h += '<option value="' + m + '"' + (m === 60 ? ' selected' : '') + '>' + noteName(m) + '</option>';
+    root.innerHTML = h;
+    setMode('beat');
+    loadRecs();
+    try { window.__rec = S; window.__recFns = { render, detectPitch, autoTrim, startRec, stopRec, save, setMode }; } catch (e) {}
+  })();
+})();
+</script>
+</body>
+</html>

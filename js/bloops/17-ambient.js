@@ -4092,7 +4092,8 @@
       else { if (!Number.isFinite(cfg.reverb.size)) cfg.reverb.size = d.reverb.size; if (!Number.isFinite(cfg.reverb.damp)) cfg.reverb.damp = d.reverb.damp; }
       // Reverb CHARACTER (per-area space): synthesized-IR variant. Default 'lush'
       // = the original algorithm (additive; absent in old projects → unchanged).
-      if (['lush','room','hall','cavern','plate','spring','gated','air'].indexOf(cfg.reverb.type) < 0) cfg.reverb.type = 'lush';
+      // + the PRO characters (2026-12-05, frequency-dependent decay — 03 `_makeProIR`); additive.
+      if (['lush','room','hall','cavern','plate','spring','gated','air','pro-hall','pro-plate','pro-room','pro-chamber'].indexOf(cfg.reverb.type) < 0) cfg.reverb.type = 'lush';
       ['bed','motif','texture','beat'].forEach(layer => {
         if (!cfg[layer] || typeof cfg[layer] !== 'object') cfg[layer] = { ...d[layer] };
       });
@@ -10143,7 +10144,11 @@
           } else if (ps[pi].key) ps[pi].key.scale = String(selK.value || 'major');
           _ambPeRender();   // the scale select only exists once a root is set
         });
-        document.addEventListener('pointerdown', (e) => { if (_ambProgEd && host.style.display !== 'none' && !host.contains(e.target) && !(e.target.closest && (e.target.closest('#ambient-prog-edit') || e.target.closest('.ctx-menu')))) _ambPeClose(); }, true);
+        document.addEventListener('pointerdown', (e) => { if (_ambProgEd && host.style.display !== 'none' && !host.contains(e.target) && !(e.target.closest && (e.target.closest('#ambient-prog-edit') || e.target.closest('.ctx-menu') || e.target.closest('.ui-dialog-ov')))) _ambPeClose(); }, true);
+        // ↑ THE CONFIRM / PROMPT DIALOGS TOO (2026-11-26, user: "it's not deleting"): they are
+        //   in-page overlays outside the editor, so tapping OK closed the editor first and
+        //   every `_ambProgEd !== ed` guard then dropped the answer: Delete, Rename and the
+        //   other confirmed actions silently did nothing.
         document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _ambProgEd) _ambPeClose(); });
       }
       _ambPeRender();
@@ -18242,15 +18247,25 @@
       return 'Grid voice';
     }
     function _ambGridVoiceOption() { return { value: '', label: _ambGridVoiceLabel() }; }
-    function _ambToneOptions() {
+    // INSTRUMENTS ONLY (2026-10-27): a pitched layer's Tone list carries sampled VOICES —
+    // never a clip (a library file, an import, a spoken render); those are the Sample
+    // layer's, see `sampleIsClip`. `cur` keeps the tone a layer already plays even when
+    // it is a clip, flagged, so an older project never has its sound rewritten.
+    function _ambToneOptions(cur) {
       const out = [];
+      let seen = false;
       try {
         if (typeof getAllSoundOptions === 'function') {
           getAllSoundOptions().forEach(o => {
             if (typeof o.value === 'string' && o.value.startsWith('sample:')) {
               const info = (typeof sampleSamplers !== 'undefined') ? sampleSamplers.get(o.value.slice(7)) : null;
               if (info && info.drumKit) return; // drums belong to Beat
+              if (info && typeof sampleIsClip === 'function' && sampleIsClip(info)) {
+                if (cur && o.value === cur) { out.push({ value: o.value, label: o.label + ' — a recording (a Sample layer plays these)' }); seen = true; }
+                return;
+              }
             }
+            if (cur && o.value === cur) seen = true;
             out.push(o);
           });
         }
@@ -18298,7 +18313,7 @@
     }
     // Which option list a layer's Tone select should offer.
     function _ambToneOptionsFor(type, cur) {
-      return (type === 'drone') ? _ambSustainToneOptions(cur) : _ambToneOptions();
+      return (type === 'drone') ? _ambSustainToneOptions(cur) : _ambToneOptions(cur);
     }
     // Re-populate this engine's per-layer Tone dropdowns from the current voice
     // list (so newly-created ensembles / imported samples appear without a full
@@ -32759,13 +32774,17 @@
     // start immediately, in exact step with the playhead"). Those editors have been open and
     // auditioning, so the context runs and the samples are in: the only thing a "cold" press
     // would wait for is the idle clock, and a warm-up there cost ~0.3 s plus a 0.35 s cold
-    // lead. Instant skips both when nothing is genuinely missing (context running, every
-    // referenced sample loaded) and anchors the first tick a frame after the press; anything
-    // genuinely cold still takes the normal warm-up.
+    // lead. Instant NEVER takes the warm-up panel: it starts the generator on the press and
+    // anchors the first tick a frame after it. The one thing a cold page still gets is the
+    // first tick's cold LEAD FLOOR (0.35 s, voice pool empty) — the music and every playhead
+    // anchor to that same moment, so they stay in step; the panel path instead measured the
+    // generator starting 1.1 s after the press (a bar at 120 bpm is 2 s) whenever ANY layer in
+    // the area referenced a sample not yet loaded — nothing to do with the layer being edited.
+    // A sample that is still loading is silent that once (its own documented rule).
     function _ambPlayPress(E, opts) {
       if (E.timer) { _ambStopGenerator(E); return; }
       if (E._warming) return;
-      if (opts && opts.instant && !_ambSoundsCold(E)) { E._instantStart = true; _ambStartGenerator(E); return; }
+      if (opts && opts.instant) { E._instantStart = true; _ambStartGenerator(E); return; }
       if (!_ambNeedsWarm(E)) { _ambStartGenerator(E); return; }
       E._warming = true;
       const panel = _ambWarmPanel();
@@ -32808,7 +32827,8 @@
       // is empty and the paths are de-JITed, so every layer's first voices cost
       // milliseconds each to construct. Flagged here (before the build below eats
       // the clock) so the first tick can give them room — see the lead floor.
-      E._coldStart = !E._instantStart && (!_ambEverPlayed || ((E._pressAt - _ambLastStopAt) > _AMB_COLD_IDLE_SEC));
+      // (cold is cold — an instant press keeps the floor, it only skips the panel)
+      E._coldStart = !_ambEverPlayed || ((E._pressAt - _ambLastStopAt) > _AMB_COLD_IDLE_SEC);
       _ambEverPlayed = true;
       try { if (typeof Tone !== 'undefined' && Tone.start) Tone.start(); } catch (e) {}
       if (E.timer) return;
@@ -43745,6 +43765,181 @@
         commit();
       });
     }
+    // ── THE PROGRESSION BUILDER, MOUNTABLE (2026-11-26, user: "this shouldn't be
+    // its own modal; it should be in the same Add part modal like the built-in
+    // parameters"). One builder, three ways — ⚄ Roll · ✎ Chord by chord ·
+    // ⌨ Numerals — drawn INTO a host element. ＋ Add part mounts it inline under
+    // Build my own (its Name, Key and Add button drive it); the standalone
+    // Create progression dialog mounts the same builder in its own overlay, so
+    // the two can never drift into two versions of one tool.
+    //   keyOf()  → { root, scale } in DISPLAYED space (the key the user sees)
+    //   onChange → called whenever what `chords()` would return changes
+    // Returns { chords(), name(), refresh(), way() }.
+    function _pgMount(host, E, keyOf, opt) {
+      opt = opt || {};
+      const esc = (s) => String(s == null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+      const isDia = (sc) => (typeof SCALES !== 'undefined' && Array.isArray(SCALES[sc]) && SCALES[sc].length === 7);
+      const capW = (w) => String(w).charAt(0).toUpperCase() + String(w).slice(1);
+      const K = () => {
+        let k = null; try { k = keyOf(); } catch (e) {}
+        const root = (k && Number.isFinite(+k.root)) ? (((+k.root | 0) % 12) + 12) % 12 : 0;
+        const scale = (k && k.scale) || 'major';
+        const eff = isDia(scale) ? scale : 'major';
+        return { root, scale, eff, txt: (_AMB_CHROM[root] || 'C') + ' ' + capW(eff) };
+      };
+      const st = { way: opt.way || 'roll', total: 4, uniq: 3, rolled: [], built: [], root: null, qi: -1, qj: -1, inv: 0, roman: '', romanCh: null };
+      const changed = () => { try { if (opt.onChange) opt.onChange(); } catch (e) {} };
+      const roll = () => {
+        const k = K();
+        let cfg0 = {}; try { cfg0 = E.getCfg() || {}; } catch (e) {}
+        const kc = Object.assign({}, cfg0, { keyOn: false, keyFollow: false, keyRoot: k.root, keyScale: k.eff, prog: null });
+        st.rolled = _ambGenProgChords(kc, st.total, st.uniq);
+      };
+      const parseRoman = () => {
+        const k = K();
+        st.romanCh = st.roman.trim() ? (_ambParseRomanProg(st.roman, k.root, k.scale) || null) : null;
+      };
+      const chordOf = () => {
+        if (st.root == null || st.qi < 0) return null;
+        const q = _AMB_CHAR_GROUPS[st.qi][1][st.qj];
+        const c = _ambCharInvert(st.root, q[1], st.inv);
+        const slash = st.inv > 0 ? (_AMB_CHROM[st.root] + q[0] + '/' + _AMB_CHROM[c.root]) : (_AMB_CHROM[st.root] + q[0]);
+        return { root: c.root, intervals: c.intervals, _nm: slash };
+      };
+      const chip = (ch, i, k, rm) => '<span class="pg-chip' + (rm ? ' pg-bchip' : '') + '"' + (rm ? ' data-i="' + i + '" title="Drag to reorder"' : '') + '>' +
+        '<b>' + esc(_ambPeRoman(ch, k.root, k.eff) || (i + 1)) + '</b><small>' + esc(ch._nm || _ambChordShort(ch)) + '</small>' +
+        (rm ? '<button type="button" class="pg-bx" data-rm="' + i + '" aria-label="Remove">✕</button>' : '') + '</span>';
+      const paneRoll = (k) =>
+        '<div class="pg-key">diatonic to <b>' + esc(k.txt) + '</b>, starting on the tonic</div>' +
+        '<div class="pg-steppers">' +
+          '<div class="pg-stepper"><span class="pg-lab">Length</span><button type="button" class="pg-dec" data-k="total" aria-label="Fewer chords">−</button><span class="pg-val">' + st.total + '</span><button type="button" class="pg-inc" data-k="total" aria-label="More chords">+</button><span class="pg-sub">chords in the cycle</span></div>' +
+          '<div class="pg-stepper"><span class="pg-lab">Unique</span><button type="button" class="pg-dec" data-k="uniq" aria-label="Fewer distinct chords">−</button><span class="pg-val">' + st.uniq + '</span><button type="button" class="pg-inc" data-k="uniq" aria-label="More distinct chords">+</button><span class="pg-sub">distinct chords</span></div>' +
+        '</div>' +
+        '<div class="pg-preview" aria-label="Preview">' + st.rolled.map((c, i) => chip(c, i, k, false)).join('') + '</div>' +
+        '<button type="button" class="pg-reroll" title="Roll a different progression with these counts">↻ Reroll</button>';
+      const paneBuild = (k) => {
+        const roots = _AMB_CHROM.map((nm, pc) => '<button type="button" class="pg-root' + (st.root === pc ? ' sel' : '') + (_ambPeInScale(pc, k.root, k.eff) ? ' r-in' : ' r-out') +
+          '" data-root="' + pc + '" title="' + esc(nm) + (_ambPeInScale(pc, k.root, k.eff) ? ' — in ' + esc(k.txt) : ' — outside the key') + '">' + esc(nm) + '</button>').join('');
+        const chars = _AMB_CHAR_GROUPS.map((grp, gi) => '<div class="pg-chargrp"><span class="pg-charlab">' + esc(grp[0]) + '</span><div class="pg-charrow">' +
+          grp[1].map((q, qj) => {
+            const inKey = st.root != null && _ambCharInKey(st.root, q[1], k.root, k.eff);
+            return '<button type="button" class="pg-char' + (st.qi === gi && st.qj === qj ? ' sel' : '') + (st.root == null ? '' : (inKey ? ' c-in' : ' c-out')) +
+              '" data-qi="' + gi + '" data-qj="' + qj + '" title="' + (st.root == null ? 'Pick a root first' : (inKey ? 'Diatonic to ' + esc(k.txt) : 'Borrowed — uses notes outside ' + esc(k.txt))) + '">' + esc(q[0]) + '</button>';
+          }).join('') + '</div></div>').join('');
+        const q = (st.qi >= 0) ? _AMB_CHAR_GROUPS[st.qi][1][st.qj] : null;
+        const nInv = q ? Math.min(4, q[1].length) : 1;
+        const invs = ['Root', '1st', '2nd', '3rd'].slice(0, nInv).map((t, i) => '<button type="button" class="pg-inv' + (st.inv === i ? ' sel' : '') + '" data-inv="' + i + '"' + (q ? '' : ' disabled') + '>' + t + '</button>').join('');
+        const pend = chordOf();
+        return '<div class="pg-key">in <b>' + esc(k.txt) + '</b> — green is in the key, amber is borrowed</div>' +
+          '<div class="pg-sec"><span class="pg-seclab">Root</span><div class="pg-roots">' + roots + '</div></div>' +
+          '<div class="pg-sec"><span class="pg-seclab">Character</span><div class="pg-chars">' + chars + '</div></div>' +
+          '<div class="pg-sec"><span class="pg-seclab">Inversion</span><div class="pg-invs">' + invs + '</div></div>' +
+          '<div class="pg-addrow"><span class="pg-pending">' + esc(pend ? pend._nm : (st.root == null ? 'Pick a root and a character' : 'Now pick a character')) + '</span>' +
+            '<button type="button" class="pg-add"' + (pend ? '' : ' disabled') + '>＋ Add chord</button></div>' +
+          '<div class="pg-built" aria-label="Progression so far">' + (st.built.length ? st.built.map((c, i) => chip(c, i, k, true)).join('')
+            : '<span class="pg-bempty">No chords yet — pick a root, a character, then ＋ Add chord.</span>') + '</div>' +
+          (st.built.length > 1 ? '<div class="pg-builthint">Drag the chords to reorder them.</div>' : '');
+      };
+      const paneRoman = (k) =>
+        '<div class="pg-key">numerals in <b>' + esc(k.txt) + '</b> — e.g. ii V I · i ♭VII ♭VI V · IVmaj7 V7 iii7 vi7</div>' +
+        '<input type="text" class="ambient-step-inp pg-roman" value="' + esc(st.roman) + '" placeholder="I vi IV V" aria-label="Progression as Roman numerals" autocomplete="off" spellcheck="false">' +
+        '<div class="pg-preview pg-romanprev" aria-label="Chords read from the numerals">' + romanPrev(k) + '</div>';
+      function romanPrev(k) {
+        if (!st.roman.trim()) return '<span class="pg-bempty">Type numerals above.</span>';
+        if (!st.romanCh) return '<span class="pg-bempty">Couldn’t read any numerals in that yet.</span>';
+        return st.romanCh.map((c, i) => chip(c, i, k, false)).join('');
+      }
+      const WAYS = [['roll', '⚄ Roll'], ['build', '✎ Chord by chord'], ['roman', '⌨ Numerals']];
+      const render = () => {
+        const k = K();
+        host.innerHTML = '<div class="pg-tabs pg-ways" role="tablist">' +
+          WAYS.map(([w, lab]) => '<button type="button" class="pg-tab' + (st.way === w ? ' on' : '') + '" data-way="' + w + '" role="tab" aria-selected="' + (st.way === w) + '">' + lab + '</button>').join('') + '</div>' +
+          '<div class="pg-pane">' + (st.way === 'roll' ? paneRoll(k) : st.way === 'build' ? paneBuild(k) : paneRoman(k)) + '</div>';
+      };
+      // ---- drag-reorder the built chords (pointer-based → touch + desktop) ----
+      // NEAREST-CENTRE, not a rect hit-test: the chips WRAP, so a drag between rows
+      // crosses dead space a containment test misses (worked wide, dead at 390px).
+      let dI = -1, dMoved = false, dX0 = 0, dY0 = 0;
+      const chipAt = (x, y) => {
+        let best = null, bd = Infinity;
+        host.querySelectorAll('.pg-bchip').forEach(el => {
+          const r = el.getBoundingClientRect();
+          const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
+          if (dx * dx + dy * dy < bd) { bd = dx * dx + dy * dy; best = el; }
+        });
+        return best;
+      };
+      host.addEventListener('pointerdown', (ev) => {
+        const c = ev.target.closest && ev.target.closest('.pg-bchip');
+        if (!c || (ev.target.closest && ev.target.closest('.pg-bx'))) return;
+        dI = parseInt(c.dataset.i, 10); dMoved = false; dX0 = ev.clientX; dY0 = ev.clientY;
+      });
+      host.addEventListener('pointermove', (ev) => {
+        if (dI < 0) return;
+        if (!dMoved && Math.hypot(ev.clientX - dX0, ev.clientY - dY0) < 6) return;
+        dMoved = true;
+        const over = chipAt(ev.clientX, ev.clientY); if (!over) return;
+        const to = parseInt(over.dataset.i, 10);
+        if (to === dI || !Number.isFinite(to)) return;
+        const [m] = st.built.splice(dI, 1); st.built.splice(to, 0, m); dI = to;
+        render(); changed();
+      });
+      host.addEventListener('pointerup', () => { dI = -1; dMoved = false; });
+      host.addEventListener('pointercancel', () => { dI = -1; dMoved = false; });
+      host.addEventListener('input', (ev) => {
+        const r = ev.target.closest && ev.target.closest('.pg-roman'); if (!r) return;
+        st.roman = r.value; parseRoman();
+        const box = host.querySelector('.pg-romanprev'); if (box) box.innerHTML = romanPrev(K());   // never re-render under the caret
+        changed();
+      });
+      host.addEventListener('click', (ev) => {
+        const t = ev.target;
+        const tab = t.closest && t.closest('.pg-tab[data-way]');
+        if (tab) { st.way = tab.dataset.way; render(); changed(); if (st.way === 'roman') { const i = host.querySelector('.pg-roman'); if (i) i.focus(); } return; }
+        const step = t.closest && t.closest('.pg-inc, .pg-dec');
+        if (step) {
+          const k = step.getAttribute('data-k'), d = step.classList.contains('pg-inc') ? 1 : -1;
+          const was = st.total + ':' + st.uniq;
+          if (k === 'total') st.total = Math.max(2, Math.min(16, st.total + d));
+          else st.uniq = Math.max(1, Math.min(7, st.uniq + d));
+          if (st.uniq > st.total) st.uniq = st.total;          // unique ≤ length
+          if (st.total + ':' + st.uniq === was) return;        // a step at its limit is a no-op
+          roll(); render(); changed(); return;
+        }
+        if (t.closest && t.closest('.pg-reroll')) { roll(); render(); changed(); return; }
+        const rb = t.closest && t.closest('.pg-root');
+        if (rb) { st.root = parseInt(rb.dataset.root, 10); render(); return; }
+        const cb = t.closest && t.closest('.pg-char');
+        if (cb) {
+          st.qi = parseInt(cb.dataset.qi, 10); st.qj = parseInt(cb.dataset.qj, 10);
+          const q = _AMB_CHAR_GROUPS[st.qi][1][st.qj]; if (st.inv >= q[1].length) st.inv = 0;
+          render(); return;
+        }
+        const ib = t.closest && t.closest('.pg-inv');
+        if (ib) { st.inv = parseInt(ib.dataset.inv, 10) || 0; render(); return; }
+        const rm = t.closest && t.closest('.pg-bx');
+        if (rm) { st.built.splice(parseInt(rm.dataset.rm, 10), 1); render(); changed(); return; }
+        if (t.closest && t.closest('.pg-add')) {
+          const c = chordOf(); if (!c) return;
+          st.built.push(c);
+          st.root = null; st.qi = -1; st.qj = -1; st.inv = 0;   // a blank panel for the next chord
+          render(); changed();
+        }
+      });
+      roll(); render();
+      return {
+        way: () => st.way,
+        // the chords this builder would add, as root + intervals (no display fields)
+        chords: () => {
+          const src = st.way === 'roll' ? st.rolled : st.way === 'build' ? st.built : (st.romanCh || []);
+          return src.length ? src.map(c => ({ root: c.root, intervals: c.intervals.slice() })) : null;
+        },
+        name: () => st.way === 'roll' ? ('Gen ' + st.total + '×' + st.uniq)
+          : st.way === 'roman' ? st.roman.trim().slice(0, 24) : _ambRandProgName(),
+        // the key moved: re-roll in it, re-read the numerals, re-colour the builder
+        refresh: () => { roll(); parseRoman(); render(); changed(); },
+      };
+    }
     function _ambAddPartModal(E, x, y) {
       _E = E;
       const cfg = E.getCfg() || {};
@@ -43827,6 +44022,7 @@
         pick = null;   // indexes belong to the lists just replaced
       };
       let lenB = 'any', query = '', pick = null;                     // pick = { src, i }
+      let how = null, builder = null;                                // Built-in ('lib') or Build my own ('own')
       buildSources(aRoot, aScale);
       const _nChords = (ch) => ch.filter(c => c && !_ambIsTransition(c)).length;
       const _lenOk = (n) => lenB === 'any' || (lenB === '2-3' ? n <= 3 : lenB === '4' ? n === 4 : lenB === '5-8' ? (n >= 5 && n <= 8) : n >= 9);
@@ -43848,14 +44044,24 @@
         // ---- CHANGES: the progression, picked here ----
         '<div class="ap2-changes ap-changes-only">' +
           '<span class="ap2-lbl">Progression</span>' +
-          '<input type="search" class="ambient-step-inp ap2-find" placeholder="Search — pop, jazz, blues, ii V I…" aria-label="Search progressions" autocomplete="off">' +
-          '<div class="ap2-chips ap2-src" role="group" aria-label="Where from"></div>' +
-          '<div class="ap2-chips ap2-len" role="group" aria-label="How many chords">' +
-            LENS.map(l => '<button type="button" class="ambient-seg' + (l[0] === 'any' ? ' active' : '') + '" data-len="' + l[0] + '">' + l[1] + '</button>').join('') + '</div>' +
-          '<div class="ap2-list" role="listbox" aria-label="Progressions"></div>' +
-          '<div class="ap2-tools">' +
-            '<button type="button" class="ambient-seg ap2-tool" data-tool="generate">✎ Build my own…</button>' +
-            '<button type="button" class="ambient-seg ap2-tool" data-tool="roman">⌨ Type numerals…</button></div>' +
+          // TWO WAYS IN, SHOWN FIRST (2026-11-26, user: "it should first show two
+          // options: built-in and build my own, 'build my own' feels buried"). The
+          // builders were dashed buttons under a long list; now each route is a
+          // choice of equal weight, and picking one shows only its own controls.
+          '<div class="ap2-how" role="group" aria-label="Where the chords come from">' +
+            '<button type="button" class="ap2-howbtn" data-how="lib" aria-pressed="false"><b>Built-in</b><span>pick from the progressions in this key</span></button>' +
+            '<button type="button" class="ap2-howbtn" data-how="own" aria-pressed="false"><b>Build my own</b><span>roll one, build it chord by chord, or type numerals</span></button>' +
+          '</div>' +
+          '<div class="ap2-pane ap2-lib" style="display:none">' +
+            '<input type="search" class="ambient-step-inp ap2-find" placeholder="Search — pop, jazz, blues, ii V I…" aria-label="Search progressions" autocomplete="off">' +
+            '<div class="ap2-chips ap2-src" role="group" aria-label="Where from"></div>' +
+            '<div class="ap2-chips ap2-len" role="group" aria-label="How many chords">' +
+              LENS.map(l => '<button type="button" class="ambient-seg' + (l[0] === 'any' ? ' active' : '') + '" data-len="' + l[0] + '">' + l[1] + '</button>').join('') + '</div>' +
+            '<div class="ap2-list" role="listbox" aria-label="Progressions"></div>' +
+          '</div>' +
+          // the builder lives HERE, not in a second modal — mounted on first use
+          '<div class="ap2-pane ap2-own" style="display:none"><div class="ap2-builder"></div></div>' +
+          '<div class="ap2-howhint ambient-hint">Pick one to start.</div>' +
         '</div>' +
         // ---- NO CHANGES: a named block of time ----
         '<div class="ap-open-only" style="display:none">' +
@@ -43907,10 +44113,18 @@
       };
       const updateNext = () => {
         if (kind === 'open') { nextBtn.disabled = false; nextBtn.textContent = 'Add part'; return; }
+        if (how === 'own') {
+          const ch = builder && builder.chords();
+          nextBtn.disabled = !ch;
+          if (!ch) { nextBtn.textContent = 'Build a progression'; return; }
+          const nm0 = (nameInp.value || '').trim();
+          nextBtn.textContent = 'Add ' + (nm0 ? ('“' + nm0 + '”') : 'part') + ' · ' + ch.length + ' chord' + (ch.length === 1 ? '' : 's') + ' · ' + _AMB_CHROM[rootSel.value | 0] + ' ' + scaleSel.value;
+          return;
+        }
         const s0 = pick && sources.find(s2 => s2.id === pick.src);
         const t = s0 && s0.list[pick.i];
         nextBtn.disabled = !t;
-        if (!t) { nextBtn.textContent = 'Pick a progression'; return; }
+        if (!t) { nextBtn.textContent = how ? 'Pick a progression' : 'Choose Built-in or Build my own'; return; }
         const nm = (nameInp.value || '').trim();
         nextBtn.textContent = 'Add ' + (nm ? ('“' + nm + '”') : 'part') + ' · ' + _AMB_CHROM[rootSel.value | 0] + ' ' + scaleSel.value;
       };
@@ -43928,7 +44142,7 @@
             '<span class="ap2-t1"><span class="ap2-rn">' + esc(rn) + '</span>' + (tag ? '<span class="ap2-tag">' + esc(tag) + '</span>' : '') +
             '<span class="ap2-cnt">' + _nChords(t.chords) + '</span></span>' +
             '<span class="ap2-ch">' + esc(preview(t.chords)) + '</span></button>';
-        }).join('') : '<div class="ap2-empty">' + (curSrc().list.length ? 'Nothing matches — clear the search or pick another length.' : (srcId === 'Mine' ? 'No saved progressions yet — build one below.' : 'None fit this key.')) + '</div>';
+        }).join('') : '<div class="ap2-empty">' + (curSrc().list.length ? 'Nothing matches — clear the search or pick another length.' : (srcId === 'Mine' ? 'No saved progressions yet — choose Build my own above.' : 'None fit this key.')) + '</div>';
         updateNext();
       };
       const sync = () => {
@@ -43941,6 +44155,7 @@
           ? ('This part moves to ' + _AMB_CHROM[rootSel.value | 0] + ' ' + scaleSel.value + ' while it plays; the others stay put. The chords below are shown in that key.')
           : '';
         renderList();
+        if (builder) builder.refresh();     // the builder rolls and colours in the sheet's key
       };
       const holdNote = ov.querySelector('.ap-holdnote');
       const setHold = (h) => {
@@ -43974,6 +44189,21 @@
         if (t === ov || (t.closest && t.closest('.ap-cancel'))) { close(); return; }
         const kb = t.closest && t.closest('.ap-kind .ambient-seg');
         if (kb) { setKind(kb.dataset.kind); return; }
+        const hw = t.closest && t.closest('.ap2-howbtn');
+        if (hw) {
+          const h = hw.dataset.how;
+          ov.querySelectorAll('.ap2-howbtn').forEach((b) => { const on = b === hw; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+          how = h;
+          ov.querySelector('.ap2-lib').style.display = h === 'lib' ? '' : 'none';
+          ov.querySelector('.ap2-own').style.display = h === 'own' ? '' : 'none';
+          const hint = ov.querySelector('.ap2-howhint'); if (hint) hint.style.display = 'none';
+          if (h === 'own' && !builder) {
+            builder = _pgMount(ov.querySelector('.ap2-builder'), E,
+              () => ({ root: rootSel.value | 0, scale: scaleSel.value }), { onChange: () => updateNext() });
+          }
+          updateNext();
+          return;
+        }
         const sb = t.closest && t.closest('.ap2-src .ambient-seg');
         if (sb) { srcId = sb.dataset.src; renderSrc(); renderList(); return; }
         const lb = t.closest && t.closest('.ap2-len .ambient-seg');
@@ -44011,6 +44241,15 @@
           try { E.getCfg(); } catch (e) {}                      // normalize + re-derive arch
           try { _ambSyncControls(E); } catch (e) {}
           try { persistWorkspace(); } catch (e) {}
+          return;
+        }
+        // BUILD MY OWN commits exactly as a built-in pick does: chords in the key the
+        // sheet shows, stored through the same path (part key, view shift and all)
+        if (how === 'own') {
+          const ch = builder && builder.chords(); if (!ch) return;
+          const nmB = (nameInp.value || '').trim() || builder.name();
+          close();
+          _ambProgApplyPick(E, nmB, ch, null, { append: true, partKey: partKeyNow(), noShift: true });
           return;
         }
         const s0 = sources.find(s2 => s2.id === pick.src), it = s0 && s0.list[pick.i];
@@ -44508,6 +44747,9 @@
       // half that has something to do on an area with no chords, so it must not share
       // that branch's answer.
       try { _ambRenderVarBar(E); } catch (e) {}
+      // the Part strip's own repair runs on the frame loop, which stops with playback,
+      // so a strip one paint hid stayed hidden while stopped. It repaints with ▤ Parts.
+      try { _ambRenderCurPart(E); } catch (e) {}
       const cfg = E.getCfg();
       // Render whenever there is anything to show — chords OR parts — and NOT
       // only when prog.on. With the on/off switch gone, gating this on the flag
@@ -48306,7 +48548,7 @@
       // hidden bar over an area that HAS changes is repainted.
       if (el.style.display === 'none') {
         const c0 = E._cfg; const pr = c0 && c0.prog;
-        if (pr && pr.on && Array.isArray(pr.chords) && pr.chords.length) { el._sig = ''; try { _ambRenderCurPart(E); } catch (e) {} }
+        if (pr && Array.isArray(pr.chords) && pr.chords.length) { el._sig = ''; try { _ambRenderCurPart(E); } catch (e) {} }
       }
       let pi = -1;
       try {
@@ -48376,7 +48618,12 @@
         cfg = E.getCfg();
         // no changes = nothing to be current — `_ambGridRanges` still answers a
         // range for a bare area, so gate on the chords actually existing
-        if (!cfg.prog || !cfg.prog.on || !(cfg.prog.chords || []).length) rgs = [];
+        // CHORDS, NOT `prog.on` (2026-11-25, user: "i don't see it" with two parts
+        // listed). The on/off switch left the panel, so an area can hold parts with
+        // changes OFF and no way to see why: ▤ Parts lists them (it gates on chords,
+        // for exactly this reason) while this strip stayed hidden. It now shows, and
+        // says changes are off with the one button that turns them back on.
+        if (!cfg.prog || !(cfg.prog.chords || []).length) rgs = [];
         else rgs = (_ambGridRanges(cfg) || []).map((rg) => {
           const pi = (rg && Number.isFinite(rg.pi)) ? (rg.pi | 0) : 0;
           let nm = 'Part ' + (pi + 1);
@@ -48404,10 +48651,17 @@
       const lp = Number.isFinite(E._partLoop) ? (E._partLoop | 0) : -1;
       let vmode = 'view';
       try { if (window._v2 && window._v2.viewMode) vmode = window._v2.viewMode(); } catch (e) {}
-      const sig = cur + '|' + lp + '|' + vmode + '|' + rgs.map(r => r.pi + ':' + r.nm).join(',');
+      const progOff = !!(cfg && cfg.prog && !cfg.prog.on);
+      const sig = cur + '|' + lp + '|' + vmode + '|' + (progOff ? 'off|' : '') + rgs.map(r => r.pi + ':' + r.nm).join(',');
       if (el._sig !== sig) {
         el._sig = sig;
         if (!rgs.length) { el.innerHTML = ''; el.style.display = 'none'; }
+        else if (progOff) {
+          el.style.display = '';
+          el.innerHTML = '<span class="ambient-curpart-lab">Part</span>' +
+            '<button type="button" class="ambient-seg ambient-curpart-progon">Turn changes on</button>' +
+            '<span class="ambient-hint ambient-curpart-hint">this area\u2019s changes are off, so its parts don\u2019t play and layers can\u2019t be given content per part</span>';
+        }
         else {
           el.style.display = '';
           // ── ONE DROPDOWN, NOT A CHIP PER PART (2026-09-18) ──────────────
@@ -48514,6 +48768,25 @@
           // engine (never persisted): a project that reloaded stuck on one part
           // is the `_soloLane` failure, and the button is loud about the state
           // so it can never be invisibly on.
+          // CHANGES BACK ON: the old Progression switch's handler, in the one place
+          // that now says they are off
+          const onb = ev.target.closest && ev.target.closest('.ambient-curpart-progon');
+          if (onb) {
+            try {
+              const cfg = E.getCfg();
+              if (cfg && cfg.prog) {
+                cfg.prog.on = true;
+                if (typeof _ambAutoSyncFreeForProg === 'function') { try { _ambAutoSyncFreeForProg(E, cfg); } catch (e) {} }
+                _ambSyncControls(E); try { _ambRefreshSrcChips(E); } catch (e) {}
+                if (typeof persistWorkspace === 'function') persistWorkspace();
+                if (E.timer) { try { _ambSyncMods(); } catch (e) {} }
+              }
+            } catch (e) {}
+            el._sig = '';
+            try { _ambRenderCurPart(E); } catch (e) {}
+            try { _ambRenderProgOverview(E); } catch (e) {}
+            return;
+          }
           const lb = ev.target.closest && ev.target.closest('.ambient-curpart-loop');
           if (lb) {
             if (Number.isFinite(E._partLoop)) {
@@ -55507,16 +55780,25 @@
     // what the entries DO changes, which is what keeps the swap safe.
     // Body-overlay rules apply — inline display !important (the view-mode hide
     // rules force-hide anything appended to <body>).
-    function _ambActionsPopover(title, actions) {
+    // opts.stack — ONE COLUMN of wide buttons (2026-10-27, user: a five-entry grid left
+    // "Spoken on its own row"; a short list reads as a list). The long lists keep the grid.
+    function _ambActionsPopover(title, actions, opts) {
       const esc = (x) => String(x).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
       const ov = document.createElement('div');
       ov.className = 'sm-overlay ambient-addpop-ov';
-      let h = '<div class="sm-modal ambient-addpop"><div class="sm-title">' + esc(title) + '</div><div class="addpop-body">';
+      let h = '<div class="sm-modal ambient-addpop' + (opts && opts.stack ? ' addpop-stacked' : '') + '"><div class="sm-title">' + esc(title) + '</div><div class="addpop-body">';
       (actions || []).forEach((a, i) => {
         if (a === 'hr') { h += '<div class="addpop-hr"></div>'; return; }
         if (!a) return;
         if (a.disabled) { h += '<div class="addpop-head">' + esc(a.label) + '</div>'; return; }
-        h += '<button type="button" class="addpop-btn' + (a.danger ? ' danger' : '') + '" data-i="' + i + '">' + esc(a.label) + '</button>';
+        // AN ICON AND A COLOUR OF ITS OWN (2026-10-21, user: "jazzed up a bit, each one a
+        // different color with an icon"). The icon is drawn by CSS from `data-icon`
+        // (`::before { content: attr(data-icon) }`) and the hue rides `--ak`, so the
+        // button's textContent stays the bare label — every probe and gate that finds
+        // these buttons does it by `textContent.trim()`.
+        const ic = a.icon ? ' data-icon="' + esc(a.icon) + '"' : '';
+        const hu = a.hue ? ' style="--ak:' + esc(a.hue) + '"' : '';
+        h += '<button type="button" class="addpop-btn' + (a.danger ? ' danger' : '') + (a.hue ? ' tinted' : '') + '" data-i="' + i + '"' + ic + hu + '>' + esc(a.label) + '</button>';
       });
       h += '</div><div class="sm-footer"><button type="button" class="sm-apply addpop-close">Close</button></div></div>';
       ov.innerHTML = h;
@@ -55852,6 +56134,13 @@
            ['part.shape.holdSteps','Hold steps',0,16],
            ['motion','Wobble',0,100],['ornament','Ornament',0,100],['slide','Slide',0,100],
            ['strumFidelity','Spread wander',0,100],['saltShare','Salt how often',0,100],
+           // ADDED 2026-12-27 (Lessen automation): the strum itself and its looseness —
+           // both top-level layer fields the emitter reads per onset, so a write is enough
+           ['strum','Strum',0,100],['strumLoose','Strum looseness',0,100],
+           // ⏸ BREATH / ✦ FLOURISH / gesture cells — read per cycle by `breathStage`
+           // and the emitter, so writing the field is the whole job (no node)
+           ['breath.amount','Breath',0,100],['flourish.amount','Flourish',0,100],
+           ['flourish.wild','Flourish size',0,100],['phrasing','Phrasing',0,100],
            // NOT HERE ON PURPOSE: `part.bars` (the per-part reconciler rewrites it on
            // every getCfg, so a ramp is silently outvoted), and `ahead` / `chg.ev` /
            // `lenSync.passes` — a view setting and two clock DEFINITIONS, where a sweep
@@ -56177,7 +56466,7 @@
       // onset, so writing the field IS the whole job. They are listed here rather than
       // left to the FX branch because that branch would re-apply the whole FX chain at
       // 40 Hz for nothing.
-      if (key.indexOf('tg.') === 0 || key.indexOf('toneSeq.') === 0) {
+      if (key.indexOf('tg.') === 0 || key.indexOf('toneSeq.') === 0 || key.indexOf('breath.') === 0 || key.indexOf('flourish.') === 0) {
         const di2 = key.indexOf('.'), grp2 = key.slice(0, di2), sub2 = key.slice(di2 + 1);
         return { min: spec[2], max: spec[3], set: function (v) {
           if (!obj[grp2] || typeof obj[grp2] !== 'object') obj[grp2] = {};
@@ -60531,205 +60820,87 @@
           }); }
         // ⚄ Generate — popover: pick Length + Unique with steppers, PREVIEW the
         // rolled chords as chips (roman numeral + name), reroll, then Apply.
+        // ⚄ Create progression — the shared builder (`_pgMount`: Roll · Chord by
+        // chord · Numerals) in its own overlay, with a Key row. ＋ Add part mounts the
+        // same builder inline instead, so this overlay is the menu's door only.
         const _pgGenerate = (aOpts) => {
           _E = E;
           const esc = (s) => String(s == null ? '' : s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
           const old = document.getElementById('pg-overlay'); if (old) old.remove();
           const cfg = E.getCfg() || {};
-          const kRoot = (typeof _ambKeyRootPc === 'function') ? _ambKeyRootPc(cfg) : 0;
-          let kScale = 'major'; try { kScale = (typeof _ambKeyScaleName === 'function') ? _ambKeyScaleName(cfg) : 'major'; } catch (e) {}
+          const pk0 = aOpts && aOpts.partKey && Number.isFinite(aOpts.partKey.root) ? aOpts.partKey : null;
+          let areaR = 0, areaS = 'major';
+          try { areaR = (typeof _ambAreaKeyRootPc === 'function') ? (_ambAreaKeyRootPc(cfg) | 0) : 0; } catch (e) {}
+          try { areaS = (typeof _ambAreaKeyScaleName === 'function') ? (_ambAreaKeyScaleName(cfg) || 'major') : 'major'; } catch (e) {}
+          let kRoot = pk0 ? (((pk0.root | 0) % 12) + 12) % 12 : ((typeof _ambKeyRootPc === 'function') ? _ambKeyRootPc(cfg) : 0);
+          let kScale = pk0 && pk0.scale ? pk0.scale : 'major';
+          if (!pk0) { try { kScale = (typeof _ambKeyScaleName === 'function') ? _ambKeyScaleName(cfg) : 'major'; } catch (e) {} }
           // The generator only works on a 7-note diatonic scale (else it falls
           // back to major) — label what it ACTUALLY uses, not the raw scale.
-          const diatonic = (typeof SCALES !== 'undefined' && Array.isArray(SCALES[kScale]) && SCALES[kScale].length === 7);
-          const kScaleEff = diatonic ? kScale : 'major';
-          const keyTxt = (_AMB_CHROM[((kRoot % 12) + 12) % 12] || 'C') + ' ' + (kScaleEff.charAt(0).toUpperCase() + kScaleEff.slice(1));
-          const state = { total: 4, uniq: 3, chords: [] };
-          const roll = () => { state.chords = _ambGenProgChords(E.getCfg() || cfg, state.total, state.uniq); };
+          const isDia = (sc) => (typeof SCALES !== 'undefined' && Array.isArray(SCALES[sc]) && SCALES[sc].length === 7);
+          const capW = (w) => String(w).charAt(0).toUpperCase() + String(w).slice(1);
+          let kScaleEff = 'major', keyTxt = '';
+          const keyCalc = () => {
+            kScaleEff = isDia(kScale) ? kScale : 'major';
+            keyTxt = (_AMB_CHROM[((kRoot % 12) + 12) % 12] || 'C') + ' ' + capW(kScaleEff);
+          };
+          keyCalc();
+          // the scales the generator can roll in: the 7-note (diatonic) ones
+          const scaleList = (() => { try { return Object.keys(SCALES).filter(isDia); } catch (e) { return ['major', 'minor']; } })();
+          const keyRowHtml = () => '<div class="pg-keyrow"><span class="pg-seclab">Key</span><span class="ap2-keysel">' +
+            '<select class="ambient-select pg-kroot" aria-label="Key root">' + _AMB_CHROM.map((nm, pc) => '<option value="' + pc + '"' + (pc === kRoot ? ' selected' : '') + '>' + esc(nm) + '</option>').join('') + '</select>' +
+            '<select class="ambient-select pg-kscale" aria-label="Key scale">' + scaleList.map((sc) => '<option value="' + esc(sc) + '"' + (sc === kScaleEff ? ' selected' : '') + '>' + esc(capW(sc)) + '</option>').join('') + '</select>' +
+            '</span><span class="pg-keysame">' + ((kRoot === areaR && kScaleEff === areaS) ? 'the area\u2019s key' : '') + '</span></div>';
+          // what Apply hands on: an added part carries the picked key as its own
+          const applyOpts = () => {
+            if (!(aOpts && aOpts.append)) return aOpts;
+            const same = kRoot === areaR && kScaleEff === areaS;
+            return Object.assign({}, aOpts, { partKey: same ? null : { root: kRoot, scale: kScaleEff } });
+          };
+          // a whole new progression sets the AREA key, when it differs
+          const applyAreaKey = () => {
+            if (aOpts && aOpts.append) return;
+            if (kRoot === areaR && kScaleEff === areaS) return;
+            try {
+              const c = E.getCfg(); if (!c) return;
+              c.keyRoot = kRoot; c.keyScale = kScaleEff;
+              if (c.keyOn && c.keyFollow !== false) c.keyFollow = false;   // stop following the workspace key
+              try { _ambSyncControls(E); } catch (e) {}
+              try { _ambRefreshSrcChips(E); } catch (e) {}
+              if (typeof persistWorkspace === 'function') persistWorkspace();
+            } catch (e) {}
+          };
           roll();
           const ov = document.createElement('div'); ov.id = 'pg-overlay'; ov.className = 'sm-overlay';
-          // BUILD state: the hand-assembled progression, plus the current picker
-          // selection. Separate from `state.chords` (the rolled one) so switching
-          // tabs never discards either.
-          const bs = { built: [], root: null, qi: -1, qj: -1, inv: 0 };
-          const chordOf = () => {
-            if (bs.root == null || bs.qi < 0) return null;
-            const q = _AMB_CHAR_GROUPS[bs.qi][1][bs.qj];
-            const c = _ambCharInvert(bs.root, q[1], bs.inv);
-            const slash = bs.inv > 0 ? (_AMB_CHROM[bs.root] + q[0] + '/' + _AMB_CHROM[c.root]) : (_AMB_CHROM[bs.root] + q[0]);
-            return { root: c.root, intervals: c.intervals, _nm: slash };
-          };
-          const rootBtns = () => _AMB_CHROM.map((nm, pc) =>
-            '<button type="button" class="pg-root' + (bs.root === pc ? ' sel' : '') + (_ambPeInScale(pc, kRoot, kScaleEff) ? ' r-in' : ' r-out') +
-            '" data-root="' + pc + '" title="' + esc(nm) + (_ambPeInScale(pc, kRoot, kScaleEff) ? ' — in ' + esc(keyTxt) : ' — outside the key') + '">' + esc(nm) + '</button>').join('');
-          const charBtns = () => _AMB_CHAR_GROUPS.map((grp, gi) =>
-            '<div class="pg-chargrp"><span class="pg-charlab">' + esc(grp[0]) + '</span><div class="pg-charrow">' +
-            grp[1].map((q, qj) => {
-              const inKey = bs.root != null && _ambCharInKey(bs.root, q[1], kRoot, kScaleEff);
-              const cls = 'pg-char' + (bs.qi === gi && bs.qj === qj ? ' sel' : '') + (bs.root == null ? '' : (inKey ? ' c-in' : ' c-out'));
-              return '<button type="button" class="' + cls + '" data-qi="' + gi + '" data-qj="' + qj + '" title="' +
-                (bs.root == null ? 'Pick a root first' : (inKey ? 'Diatonic to ' + esc(keyTxt) : 'Borrowed — uses notes outside ' + esc(keyTxt))) + '">' + esc(q[0]) + '</button>';
-            }).join('') + '</div></div>').join('');
-          const invBtns = () => {
-            const q = (bs.qi >= 0) ? _AMB_CHAR_GROUPS[bs.qi][1][bs.qj] : null;
-            const n = q ? Math.min(4, q[1].length) : 1;
-            const lab = ['Root', '1st', '2nd', '3rd'];
-            return lab.slice(0, n).map((t, i) =>
-              '<button type="button" class="pg-inv' + (bs.inv === i ? ' sel' : '') + '" data-inv="' + i + '"' + (q ? '' : ' disabled') +
-              ' title="' + (i ? 'Play it over its ' + t.toLowerCase() + ' tone — stored as a re-rooted slash chord, which is how a bass change is expressed here' : 'Root position') + '">' + t + '</button>').join('');
-          };
           ov.innerHTML = '<div class="sm-modal pg-modal">' +
             '<div class="sm-title">✎ Create progression</div>' +
-            '<div class="pg-tabs" role="tablist">' +
-              '<button type="button" class="pg-tab on" data-tab="roll">⚄ Roll one</button>' +
-              '<button type="button" class="pg-tab" data-tab="build">✎ Build by hand</button>' +
-            '</div>' +
-            '<div class="pg-pane" data-pane="build" style="display:none">' +
-              '<div class="pg-key">in <b>' + esc(keyTxt) + '</b> — green is in the key, amber is borrowed</div>' +
-              '<div class="pg-sec"><span class="pg-seclab">Root</span><div class="pg-roots">' + rootBtns() + '</div></div>' +
-              '<div class="pg-sec"><span class="pg-seclab">Character</span><div class="pg-chars">' + charBtns() + '</div></div>' +
-              '<div class="pg-sec"><span class="pg-seclab">Inversion</span><div class="pg-invs">' + invBtns() + '</div></div>' +
-              '<div class="pg-addrow"><span class="pg-pending">Pick a root and a character</span>' +
-                '<button type="button" class="pg-add" disabled>＋ Add chord</button></div>' +
-              '<div class="pg-built" aria-label="Progression so far"></div>' +
-              '<div class="pg-builthint">Drag the chords to reorder them.</div>' +
-            '</div>' +
-            '<div class="pg-pane" data-pane="roll">' +
-            '<div class="pg-key">diatonic to <b>' + esc(keyTxt) + '</b>, starting on the tonic</div>' +
-            '<div class="pg-steppers">' +
-              '<div class="pg-stepper"><span class="pg-lab">Length</span><button type="button" class="pg-dec" data-k="total">−</button><span class="pg-val pg-total-v">4</span><button type="button" class="pg-inc" data-k="total">+</button><span class="pg-sub">chords in the cycle</span></div>' +
-              '<div class="pg-stepper"><span class="pg-lab">Unique</span><button type="button" class="pg-dec" data-k="uniq">−</button><span class="pg-val pg-uniq-v">3</span><button type="button" class="pg-inc" data-k="uniq">+</button><span class="pg-sub">distinct chords</span></div>' +
-            '</div>' +
-            '<div class="pg-preview" aria-label="Preview"></div>' +
-            '</div>' +
+            keyRowHtml() +
+            '<div class="pg-mount"></div>' +
             '<div class="sm-footer pg-footer">' +
-              '<button type="button" class="pg-reroll" title="Roll a different progression with these counts">↻ Reroll</button>' +
               '<button type="button" class="sm-cancel pg-cancel">Cancel</button>' +
-              '<button type="button" class="sm-apply pg-apply">Apply</button>' +
-              '<button type="button" class="sm-apply pg-save" style="display:none">Save…</button></div></div>';
+              '<button type="button" class="sm-apply pg-apply">Apply</button></div></div>';
           document.body.appendChild(ov); ov.style.setProperty('display', 'flex', 'important');
-          const renderPreview = () => {
-            const box = ov.querySelector('.pg-preview'); if (!box) return;
-            box.innerHTML = state.chords.map((ch, i) => {
-              const rn = _ambPeRoman(ch, kRoot, kScale);
-              return '<span class="pg-chip"><b>' + esc(rn || (i + 1)) + '</b><small>' + esc(_ambChordShort(ch)) + '</small></span>';
-            }).join('');
-            ov.querySelector('.pg-total-v').textContent = state.total;
-            ov.querySelector('.pg-uniq-v').textContent = state.uniq;
-          };
-          renderPreview();
-          // ---- BUILD pane rendering ------------------------------------------
-          const renderBuild = () => {
-            const pane = ov.querySelector('.pg-pane[data-pane="build"]'); if (!pane) return;
-            pane.querySelector('.pg-roots').innerHTML = rootBtns();
-            pane.querySelector('.pg-chars').innerHTML = charBtns();
-            pane.querySelector('.pg-invs').innerHTML = invBtns();
-            const pend = chordOf();
-            pane.querySelector('.pg-pending').textContent = pend ? pend._nm : (bs.root == null ? 'Pick a root and a character' : 'Now pick a character');
-            pane.querySelector('.pg-add').disabled = !pend;
-            pane.querySelector('.pg-built').innerHTML = bs.built.length
-              ? bs.built.map((c, i) => '<span class="pg-bchip" draggable="false" data-i="' + i + '" title="Drag to reorder">' +
-                  '<b>' + esc(_ambPeRoman(c, kRoot, kScaleEff) || (i + 1)) + '</b><small>' + esc(c._nm || _ambChordShort(c)) + '</small>' +
-                  '<button type="button" class="pg-bx" data-rm="' + i + '" title="Remove">✕</button></span>').join('')
-              : '<span class="pg-bempty">No chords yet — pick a root, a character, then ＋ Add chord.</span>';
-            ov.querySelector('.pg-save').disabled = !bs.built.length;
-          };
-          const showTab = (t) => {
-            ov.querySelectorAll('.pg-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
-            ov.querySelectorAll('.pg-pane').forEach(pn => { pn.style.display = pn.dataset.pane === t ? '' : 'none'; });
-            // The footer belongs to whichever pane is showing: Roll applies its roll,
-            // Build saves what you assembled.
-            ov.querySelector('.pg-reroll').style.display = t === 'roll' ? '' : 'none';
-            ov.querySelector('.pg-apply').style.display = t === 'roll' ? '' : 'none';
-            ov.querySelector('.pg-save').style.display = t === 'roll' ? 'none' : '';
-            if (t === 'build') renderBuild();
-          };
-          // ---- drag-reorder the built chords (pointer-based → touch + desktop) --
-          let dI = -1, dMoved = false, dX0 = 0, dY0 = 0;
-          // NEAREST-CENTRE rather than a rect hit-test: the chips WRAP, so on a narrow
-          // screen a drag between rows passes through dead space between the boxes
-          // and a containment test finds nothing (worked at desktop width, silently
-          // did nothing at 390px). Distance to the closest chip always resolves.
-          const chipAt = (x, y) => {
-            let best = null, bd = Infinity;
-            ov.querySelectorAll('.pg-bchip').forEach(el => {
-              const r = el.getBoundingClientRect();
-              const dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2);
-              const d = dx * dx + dy * dy;
-              if (d < bd) { bd = d; best = el; }
-            });
-            return best;
-          };
-          ov.addEventListener('pointerdown', (ev) => {
-            const chip = ev.target.closest && ev.target.closest('.pg-bchip');
-            if (!chip || (ev.target.closest && ev.target.closest('.pg-bx'))) return;
-            dI = parseInt(chip.dataset.i, 10); dMoved = false; dX0 = ev.clientX; dY0 = ev.clientY;
+          const applyBtn = ov.querySelector('.pg-apply');
+          const mount = _pgMount(ov.querySelector('.pg-mount'), E, () => ({ root: kRoot, scale: kScale }),
+            { onChange: () => { if (applyBtn && mount) applyBtn.disabled = !mount.chords(); } });
+          applyBtn.disabled = !mount.chords();
+          // KEY ROW — the builder re-rolls / re-reads / re-colours in the picked key
+          ov.addEventListener('change', (ev) => {
+            const kr = ev.target.closest && ev.target.closest('.pg-kroot, .pg-kscale');
+            if (!kr) return;
+            if (kr.classList.contains('pg-kroot')) kRoot = (parseInt(kr.value, 10) || 0) % 12; else kScale = kr.value;
+            keyCalc();
+            const same = ov.querySelector('.pg-keysame'); if (same) same.textContent = (kRoot === areaR && kScaleEff === areaS) ? 'the area\u2019s key' : '';
+            mount.refresh();
           });
-          ov.addEventListener('pointermove', (ev) => {
-            if (dI < 0) return;
-            // Threshold on TOTAL distance, not horizontal: the chips wrap, so dragging
-            // to the row below is an almost purely VERTICAL move and an x-only test
-            // never armed it (worked at desktop width where everything sat on one row).
-            if (!dMoved && Math.hypot(ev.clientX - dX0, ev.clientY - dY0) < 6) return;
-            dMoved = true;
-            const over = chipAt(ev.clientX, ev.clientY); if (!over) return;
-            const to = parseInt(over.dataset.i, 10);
-            if (to === dI || !Number.isFinite(to)) return;
-            const [m] = bs.built.splice(dI, 1); bs.built.splice(to, 0, m); dI = to;
-            renderBuild();
-          });
-          ov.addEventListener('pointerup', () => { dI = -1; dMoved = false; });
-          ov.addEventListener('pointercancel', () => { dI = -1; dMoved = false; });
           ov.addEventListener('click', (ev) => {
-            // ---- BUILD interactions (checked before the roll handlers below) ----
-            const tab = ev.target.closest && ev.target.closest('.pg-tab');
-            if (tab) { showTab(tab.dataset.tab); return; }
-            const rb = ev.target.closest && ev.target.closest('.pg-root');
-            if (rb) { bs.root = parseInt(rb.dataset.root, 10); renderBuild(); return; }
-            const cb = ev.target.closest && ev.target.closest('.pg-char');
-            if (cb) { bs.qi = parseInt(cb.dataset.qi, 10); bs.qj = parseInt(cb.dataset.qj, 10);
-              const q = _AMB_CHAR_GROUPS[bs.qi][1][bs.qj]; if (bs.inv >= q[1].length) bs.inv = 0;
-              renderBuild(); return; }
-            const ib = ev.target.closest && ev.target.closest('.pg-inv');
-            if (ib) { bs.inv = parseInt(ib.dataset.inv, 10) || 0; renderBuild(); return; }
-            const rm = ev.target.closest && ev.target.closest('.pg-bx');
-            if (rm) { bs.built.splice(parseInt(rm.dataset.rm, 10), 1); renderBuild(); return; }
-            if (ev.target.closest && ev.target.closest('.pg-add')) {
-              const c = chordOf(); if (!c) return;
-              bs.built.push(c);
-              // Clear the selection so the next chord starts from a blank panel,
-              // which is what makes this quick to use repeatedly.
-              bs.root = null; bs.qi = -1; bs.qj = -1; bs.inv = 0;
-              renderBuild(); return;
-            }
-            if (ev.target.closest && ev.target.closest('.pg-save')) {
-              if (!bs.built.length) return;
-              uiPrompt('Name this progression', _ambRandProgName()).then((nm) => {
-              if (nm == null) return;                       // cancelled — keep the build
-              const name = String(nm).trim().slice(0, 24) || _ambRandProgName();
-              // Strip the builder's display name: a chord is root + intervals, and
-              // an underscore field would ride into the saved project.
-              const chords = bs.built.map(c => ({ root: c.root, intervals: c.intervals.slice() }));
-              try { _ambApplyGenProg(E, chords, name, aOpts); } catch (e) { console.warn('Create failed', e); }
-              if (typeof showToast === 'function') showToast('Created “' + name + '” — ' + chords.length + ' chords.');
-              try { ov.remove(); } catch (e) {}
-              });
-              return;
-            }
-            if (ev.target === ov || ev.target.closest('.pg-cancel')) { try { ov.remove(); } catch (e) {} return; }
-            const step = ev.target.closest('.pg-inc, .pg-dec');
-            if (step) {
-              const k = step.getAttribute('data-k'), d = step.classList.contains('pg-inc') ? 1 : -1;
-              if (k === 'total') state.total = Math.max(2, Math.min(16, state.total + d));
-              else state.uniq = Math.max(1, Math.min(7, state.uniq + d));
-              if (state.uniq > state.total) state.uniq = state.total;   // unique ≤ length
-              roll(); renderPreview(); return;
-            }
-            if (ev.target.closest('.pg-reroll')) { roll(); renderPreview(); return; }
-            if (ev.target.closest('.pg-apply')) {
-              try { _ambApplyGenProg(E, state.chords, 'Gen ' + state.total + '×' + state.uniq, aOpts); } catch (e) { console.warn('Generate failed', e); }
-              if (typeof showToast === 'function') showToast('Applied — ' + state.chords.length + ' chords.');
-              try { ov.remove(); } catch (e) {}
-            }
+            if (ev.target === ov || (ev.target.closest && ev.target.closest('.pg-cancel'))) { try { ov.remove(); } catch (e) {} return; }
+            if (!(ev.target.closest && ev.target.closest('.pg-apply'))) return;
+            const chords = mount.chords(); if (!chords) return;
+            const name = mount.name() || _ambRandProgName();
+            try { _ambApplyGenProg(E, chords, name, applyOpts()); applyAreaKey(); } catch (e) { console.warn('Create failed', e); }
+            if (typeof showToast === 'function') showToast('Created “' + name + '” — ' + chords.length + ' chords.');
+            try { ov.remove(); } catch (e) {}
           });
         };
         // ACTION REGISTRY — the outer row now carries only on/off · picker · Edit.
@@ -61405,7 +61576,10 @@
           // the model can be tried on real material instead of from scratch.
           // ROLL OR PATTERN IS THE LAYER'S TYPE (2026-10-05): chosen here, changed
           // later only with the card's ⋯ ▸ ⇄ Convert.
-          ['', [['v2', 'Roll'], ['v2pat', 'Pattern'], ['v2beat', 'Beat'], ['v2samp', 'Sample'], ['v2speak', 'Spoken']]],   // 'v2from' (From a layer…) hidden 2026-10-09 — the importer stays in the code
+          // …EACH WITH ITS OWN GLYPH AND HUE (2026-10-21): the glyphs are the ones the cards
+          // and editors already wear (⌗ Roll, ▦ Pattern, ♦ Beat, ◐ Sample, 🗣 Spoken), the
+          // hues the house palette's.
+          ['', [['v2', 'Roll', '\u2317', '#b794f4'], ['v2pat', 'Pattern', '\u25a6', '#2dd4bf'], ['v2beat', 'Beat', '\u2666', '#f0a35e'], ['v2samp', 'Sample', '\u25d0', '#e9559f'], ['v2speak', 'Spoken', '\ud83d\udde3', '#16b6e8']]],   // 'v2from' (From a layer…) hidden 2026-10-09 — the importer stays in the code
           // THE v1 TYPES ARE HIDDEN (2026-10-09, user: "we can hide these v1 options now") —
           // every one of them has a v2 home: Bed/Texture/Motif/Riff/Arp/Bass are Roll-layer
           // styles, Beat/Sample/Spoken are layer types above, and "From a layer…" converts a
@@ -61427,7 +61601,7 @@
             // style grid; "Keep it empty" is the old Empty, ✕ removes the layer again.
             // ⊟ A BEAT LAYER is a type too (2026-10-09): made empty, then opened on Generate as a
             // drum kit — one set of hits per drum — instead of asking Notes or Beat inside it
-            if (type === 'v2' || type === 'v2pat' || type === 'v2beat' || type === 'v2samp' || type === 'v2speak') { actions.push({ label: name, fn: () => setTimeout(() => {
+            if (type === 'v2' || type === 'v2pat' || type === 'v2beat' || type === 'v2samp' || type === 'v2speak') { actions.push({ label: name, icon: it[2], hue: it[3], fn: () => setTimeout(() => {
               let L0 = null;
               try { L0 = window._v2.addDefault(E); } catch (e) {}
               // a PATTERN layer is the same layer made in the other form
@@ -61576,7 +61750,7 @@
             });
           } });
         }
-        _ambActionsPopover('Add a layer', actions);
+        _ambActionsPopover('Add a layer', actions, { stack: true });
       });
       // Delete (✕) on each built-in layer head → remove it (settings retained).
       ['bed', 'motif', 'texture', 'beat'].forEach(l => {

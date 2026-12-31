@@ -1156,6 +1156,7 @@ try { if (/[?&]diag=0\b/.test(location.search)) localStorage.removeItem('sbDiag'
   <script src="js/bloops/22-midi.js?v=DEPLOYVER"></script>
   <script src="js/bloops/23-bloom-harness.js?v=DEPLOYVER"></script>
   <script src="js/bloops/24-bloom-coldtest.js?v=DEPLOYVER"></script>
+  <script src="js/bloops/25-bloom-v3.js?v=DEPLOYVER"></script>
 
   <!-- ===================== Serialbox view ============================== -->
   <!-- Hidden by default; the Serialbox tab in the top bar reveals it via
@@ -1223,9 +1224,12 @@ try { if (/[?&]diag=0\b/.test(location.search)) localStorage.removeItem('sbDiag'
           </div>
 
           <div class="cache-btn-container" style="display:none;">
-            <button id="cache-btn" class="btn btn-cache"></button>
-            <button id="cache-playlist-btn" class="btn btn-cache">Playlist from cache</button>
-            <button id="clear-cache-btn" class="btn btn-cache" title="Clear all cached audio — fixes 'wrong song plays' from a stale cache. Tracks re-download on next play.">🗑 Clear cache</button>
+            <!-- DOWNLOADS (2026-11-03): every playlist row has its own ⬇ button;
+                 this one is the macro over them — "Download all" for the current
+                 playlist, "Remove all" once everything is on the device. (The
+                 pre-2026-07 cache-btn / cache-playlist-btn / clear-cache-btn
+                 trio had no listener left in app.js; this replaces it.) -->
+            <button id="offline-btn" class="btn btn-cache" title="Download every track of this playlist to this device — the same as tapping ⬇ on each.">📥 Download all</button>
             <button id="add-to-track-btn" class="btn btn-cache" title="Add the current track to the Make track editor as a new stereo track and save it as a sequencer chip">Add To Track</button>
           </div>
 

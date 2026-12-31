@@ -1074,12 +1074,77 @@
     // _revIRKey reuse already worked that way); a fresh page still rolls a
     // fresh stochastic IR. Tiny cap — shapes change rarely.
     const _reverbIRCache = new Map();
+    // PRO characters (2026-12-05) — FREQUENCY-DEPENDENT DECAY, the thing a single
+    // noise-times-exponential IR lacks: in a real space the lows ring longest and
+    // the highs die first (a plate keeps its top). Seven octave bands of
+    // decorrelated noise, each under its own RT60, behind a per-space pre-delay and
+    // early-reflection pattern. Same controls as every character: Size = the mid-band
+    // RT60, Tone = how long the highs last. Additive — the eight classic characters
+    // are untouched.
+    function _makeProIR(decaySec, toneNorm, ty, sr, ac) {
+      const P = {
+        'pro-hall':    { pre: 0.022, er: [14, 0.008, 0.090, 0.5], rt: [1.45, 1.3, 1.15, 1, 0.8, 0.6, 0.42], build: 0.03, scale: 1.0 },
+        'pro-chamber': { pre: 0.012, er: [12, 0.004, 0.050, 0.55], rt: [1.25, 1.15, 1.05, 1, 0.82, 0.62, 0.45], build: 0.015, scale: 0.7 },
+        'pro-room':    { pre: 0.004, er: [10, 0.002, 0.030, 0.65], rt: [1.2, 1.1, 1, 1, 0.85, 0.7, 0.5], build: 0.006, scale: 0.35 },
+        'pro-plate':   { pre: 0, er: null, rt: [0.8, 0.9, 1, 1, 0.98, 0.92, 0.82], build: 0.001, scale: 0.85 },
+      }[ty];
+      if (!P) return null;
+      const rtMid = Math.max(0.2, decaySec * P.scale);
+      const hiKeep = 0.6 + 0.8 * Math.max(0, Math.min(1, toneNorm));
+      const centers = [125, 250, 500, 1000, 2000, 4000, 8000];
+      const rts = P.rt.map((m, i) => rtMid * m * (i >= 4 ? Math.pow(hiKeep, (i - 3) / 2) : 1));
+      // A PHONE CAPS THE TAIL at 4.5 s (2026-12-10, "sound degradation on phone, glitchiness"):
+      // a convolver's cost grows with the IR, and a 12 s stereo hall is far more than an
+      // iPhone keeps up with next to the voices. The cut is faded below, so it is a shorter
+      // tail, not a step. Desktop keeps the full length.
+      const phone = /iPhone|iPad|Android/.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+      const tailCap = phone ? 4.5 : 12;
+      const len = Math.max(1, Math.floor((P.pre + Math.min(tailCap, Math.max(...rts)) + 0.05) * sr));
+      const preN = Math.floor(P.pre * sr), buildN = Math.max(1, Math.floor(P.build * sr));
+      const buf = ac.createBuffer(2, len, sr);
+      let peak = 0;
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        const noise = new Float32Array(len);
+        for (let i = preN; i < len; i++) noise[i] = Math.random() * 2 - 1;
+        centers.forEach((fc, b) => {
+          if (fc >= sr * 0.45) return;
+          // RBJ band-pass, ~octave wide
+          const w0 = 2 * Math.PI * fc / sr, al = Math.sin(w0) / (2 * 1.4), a0 = 1 + al;
+          const b0 = al / a0, b2 = -al / a0, a1 = -2 * Math.cos(w0) / a0, a2 = (1 - al) / a0;
+          // the decay as a running product, not an exp() per sample — this runs on the
+          // main thread, and a phone stalled long enough to glitch the music
+          const dk = Math.exp(-6.9 / (rts[b] * sr));
+          let x1 = 0, x2 = 0, y1 = 0, y2 = 0, env = 1;
+          for (let i = preN; i < len; i++) {
+            const x = noise[i], y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+            x2 = x1; x1 = x; y2 = y1; y1 = y;
+            d[i] += y * env; env *= dk;
+          }
+        });
+        for (let i = preN; i < Math.min(len, preN + buildN); i++) d[i] *= (i - preN) / buildN;   // onset build
+        if (P.er) {   // early reflections: sparse, decaying, sign-alternating, different per ear
+          const [n, t0, t1, amp] = P.er;
+          for (let r = 0; r < n; r++) {
+            const at = Math.floor((P.pre + t0 + Math.random() * (t1 - t0)) * sr);
+            if (at < len) d[at] += amp * (1 - 0.6 * r / n) * (Math.random() * 0.5 + 0.5) * (r % 2 ? -1 : 1);
+          }
+        }
+        for (let i = 0; i < len; i++) { const av = d[i] < 0 ? -d[i] : d[i]; if (av > peak) peak = av; }
+      }
+      if (peak > 0) { const g = 0.9 / peak; for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < len; i++) d[i] *= g; } }
+      // a capped tail fades over its last 0.4 s instead of stopping dead
+      const fadeN = Math.min(len >> 1, Math.floor(0.4 * sr));
+      if (phone && Math.max(...rts) > tailCap) for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < fadeN; i++) d[len - 1 - i] *= i / fadeN; }
+      return buf;
+    }
     function _makeReverbIR(decaySec, toneNorm, type) {
       const ac = Tone.getContext().rawContext;
       const sr = ac.sampleRate || 44100;
       const _irKey = sr + '/' + (+decaySec).toFixed(2) + '/' + (+toneNorm).toFixed(2) + '/' + (type || 'lush');
       { const hit = _reverbIRCache.get(_irKey); if (hit) return hit; }
       const ty = type || 'lush';
+      if (ty.indexOf('pro-') === 0) { const pro = _makeProIR(decaySec, toneNorm, ty, sr, ac); if (pro) { if (_reverbIRCache.size > 4) { try { _reverbIRCache.delete(_reverbIRCache.keys().next().value); } catch (e) {} } _reverbIRCache.set(_irKey, pro); return pro; } }
       // Per-character shape parameters.
       let decMul = 1, buildSec = 0.008, cutMul = 1, hp = 0, flutterHz = 0, chirp = 0, ring = 0, progDamp = 0, gateHold = 0, taps = null;
       if (ty === 'room')   { decMul = 0.35; buildSec = 0.004; progDamp = 0.5; taps = { n: 6, span: 0.028, amp: 0.7 }; }

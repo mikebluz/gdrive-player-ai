@@ -116,8 +116,8 @@ try { if (/[?&]diag=0\b/.test(location.search)) localStorage.removeItem('sbDiag'
   <title>Player — Mike Luz</title>
   <!-- styles.css owns the base player chrome; bloops.css adds the
        #serialbox-view layout rules (gated on body.view-serialbox). -->
-  <link rel="stylesheet" href="css/styles.css" />
-  <link rel="stylesheet" href="css/bloops.css" />
+  <link rel="stylesheet" href="css/styles.css?v=DEPLOYVER" />
+  <link rel="stylesheet" href="css/bloops.css?v=DEPLOYVER" />
   <script src="js/config.js"></script>
   <!-- Cross-page OAuth persistence — loaded before app.js so SharedAuth
        is available when GoogleDriveAPI.initialize() looks for a cached
@@ -254,11 +254,11 @@ try { if (/[?&]diag=0\b/.test(location.search)) localStorage.removeItem('sbDiag'
           </div>
 
           <div class="cache-btn-container" style="display:none;">
-            <!-- OFFLINE (2026-07-16): the per-track cache UI is gone. One switch
-                 saves THE WHOLE CURRENT PLAYLIST to this device; loading a
-                 different playlist deletes the old copy (one playlist offline
-                 at a time, never stale). -->
-            <button id="offline-btn" class="btn btn-cache" title="Save every track in this playlist on this device for offline playback. Only one playlist is kept offline — loading a different playlist replaces it.">📥 Make available offline</button>
+            <!-- DOWNLOADS (2026-11-03): every playlist row has its own ⬇ button;
+                 this one is the macro over them — "Download all" for the current
+                 playlist, "Remove all" once everything is on the device. The
+                 app-local Downloaded playlist lists what is here (app.js). -->
+            <button id="offline-btn" class="btn btn-cache" title="Download every track of this playlist to this device — the same as tapping ⬇ on each.">📥 Download all</button>
             <!-- Add-to-Track is a Bloops bridge; hidden on the standalone page
                  since there's no Bloops on this page to receive the import. -->
             <button id="add-to-track-btn" class="btn btn-cache" style="display:none;" title="Add the current track to the Make track editor as a new stereo track and save it as a sequencer chip">Add To Track</button>

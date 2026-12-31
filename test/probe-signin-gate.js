@@ -70,6 +70,7 @@ async function openPage(browser, path, { native = false, cached = false } = {}) 
     try {
       localStorage.removeItem('mw_drive_auth_v1');
       localStorage.removeItem('gdrivePlayerOffline');
+      localStorage.removeItem('gdrivePlayerDownloads');
       if (native) localStorage.setItem('bloopsNativeShell', '1');
       else localStorage.removeItem('bloopsNativeShell');
       if (cached) localStorage.setItem('gdrivePlayerLastPlaylist', JSON.stringify(CACHED));

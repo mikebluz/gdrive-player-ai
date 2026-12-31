@@ -66,6 +66,17 @@
   `_ambMakeSrc`) or it silently degrades to sine.
 
 ### Bloom: the arrangement clock
+- **No `L.chg` at all is STILL, not "every 4 passes".** `chgAt` returns no clock without a `chg`. Its
+  `ev: 4` default applies only INSIDE an existing one, and an emptied `chg` is normalized away. Bloom V3's
+  Evolves (`chg.ev`/`chg.am` → undefined) therefore plays as Still while its hint says "new notes every 4
+  passes". Write `ev` explicitly. (Code reading, 2026-12-01; Bloom V3 is not fixed yet.)
+- **The project snapshot copies the live tempo into the SELECTED area** (`_ambSyncActiveAreaGlobals`,
+  called from `buildProjectSnapshot`, which runs 250 ms after any `setBpm`). With areas in Sequence, the
+  playing area is not the selected one, so its tempo gets stamped onto the selected area. Measured in
+  Lessen: A came back at B's 139 bpm on every pass after the first. Lessen no-ops the save; Bloops itself
+  likely has the same bug with per-area tempos in Sequence, but it has not been checked there.
+
+- **`prog.on` has no switch any more** (the Progression toggle left the panel, its handler stays). An area can hold chords with changes OFF and nothing shows it. Gate a surface on CHORDS, as ▤ Parts does, never on `prog.on` alone. The Part strip did, and read as "missing" (2026-11-25). It now offers "Turn changes on". It also hides by design while ▤ Parts is open.
 
 - **A round visits a part `plays × grid columns` times** (`_ambArrGridSeq`). Once a part has its own
   pass grid the count is `grid.cols` and `plays` must stay 1 — setting both played a 3-pass part 9
@@ -409,6 +420,28 @@
   is the player's, not the layer's. The axis set is 6, not 10 — `part.rhythm.rateVar` is inside the
   `ls` macro, so it is not a separate axis. `test/probe-taste.js`.
 
+- **Rewriting a PLAYING progression: only slots already played, and never the cycle's total.** The
+  chord clock (`_ambProgStepAt`) is a pure function of time over the chord lengths, and onsets read
+  their chord when they are scheduled, so a slot written after it played is heard next time round,
+  seamlessly. Changing a length moves every later boundary and jumps the clock unless the PLAYED slots'
+  sum is kept (Lessen's Improvise trades lengths among the slots before the last, on entering the last).
+
+- **Any `L.chg` (Flux / Changes) ROTATES a euclid by a seeded amount — even when rhythm is not one of
+  its stages.** `rhyShift` (18-layer-v2) runs on the HOLD seed too, so a layer whose Changes only touch
+  pitch still plays its pattern off the beat (measured: a four-on-the-floor bass at +¼ and +½ beat, half
+  notes on 2 and 4). The only exemption is `rhythm.vary > 0`; Lessen pins its bass figures with `vary: 1`.
+- **v2 Spread width was MONO until 2026-12-27**: the v2 emitter never gave a note a pan in Spread mode
+  (v1's `_ambLayerPan` per-note draw was missing), so the strip's width gate widened a centred signal. Now
+  seeded per note in `emit`; a stereo fix that "does nothing" — check `params.pan` reaching playNote (arg 2).
+- **An ordinary layer's cycle window carries `pi: -1`, not an absent `pi`** — test `cur.part` for "per-part
+  window", never `Number.isFinite(pi)` (that silently disabled the verbatim replay for every layer).
+- **"Same notes every pass" needs more than a held take**: materials seed phrase plans and dice off the ABSOLUTE
+  cycle start (and v1's velVar/humanize use the shared stream). `E._v2Verbatim` replays the first unit instead.
+- **✦ Flourish REPEATS each note of the onset** (every chord tone, same pitch, ×2–5) — heard as one key
+  hammered. `flourish.walk: 1` (additive) runs the top note through the scale instead and holds the chord.
+- **`_v2.capture` records whatever stages are ON** — capture a Develop motif with ⏸/✦/gestures still set and
+  the bursts are baked into `part.notes`, replaying even with Bursts off. Set the phrasing aside to capture.
+
 ### Bloom: emit, capture, freeze / Write
 
 - **`window._ambEmitKey` is stamped by the CAPTURE-SINK TEE inside `playNote`**, not by emitters — a
@@ -549,6 +582,10 @@
 - **Area sequence length (`_ambAreaDurSec`):** an area with an arrangement lasts one ROUND of it (`_ambArrRoundSec`, which walks the changes until `_ambIterIndexAt(…,'round')` ticks). It must not use `cfg.bars`. Using `cfg.bars` handed a 26-bar song to the next area after 4 bars, reported as "everything but beat cuts out". To diagnose "layers stop after a pass", check whether the v2 tick's `cfg.layers` changed (an area switch) before suspecting the emitter.
 
 ### Bloom: the v2 layer model (`cfg.layers`, `js/bloops/18-layer-v2.js`)
+
+- **Per-part records FOLLOW unless made their own** (2026-11-25). A record still equal to the RAW snapshot `L.partAll`, or to the leader copy it was handed (`_flw`), plays the leader's content (`L.plead`), fitted to its part. The match ignores `bars`, `take`, `takeb`, `harmonize`, `key`, `_flw` and `_own`. That copy is set in the normalize reconciler's `FOLLOW` WeakMap, which `partRecordAt` reads. Compare against `L.partAll`, never `iceOf`: `iceOf` substitutes a content record when the snapshot is empty, and that is exactly the bind-at-birth case that left part 2 silent. New layers no longer bind per part at birth (`NEW_LAYERS_PER_PART`).
+
+- **A whole take sitting the same odd distance off the grid is the phrase-start slide (`fitStart`), and AREA Humanize drives it** (`cfg.startVary` through `_ambEffStart`) even with the layer's own Start at 0, so the Generate preview's wobble marks (layer fields only) never flag it. Since 2026-11-25 the slide moves by whole grid cells (`cellSec`, mirroring Generate's `spbOf`), and `snapEnds` rounds an on-grid note's length to whole cells. Recorded parts and off-grid starts keep their lengths.
 
 - **♯ Tweaks is gone (2026-10-06) — look for its rows elsewhere.** Layer-wide Feel / Ratchet /
   Odds / Size / Spread / per-pass dice are ✦ Generate tiles (Feel + the basic dice also in its
@@ -2266,6 +2303,45 @@ is the interface. v2 decides only "what notes, when" — everything downstream o
   1. The step grid lit its LAST column for the length of the pre-roll ("the playhead starts on the
   last step for a split second", measured at step 15 of 16 fifty milliseconds out). Guard every
   playhead on `now >= startAt` — the roll's own sweep always did; the step grid did not.
+- **A DRAWN GRID IS STRAIGHT UNLESS IT SAYS `straight: false` (2026-10-20, from the user's own
+  workspace, read out of Chrome's leveldb).** "Pressing ▶ in the editor: a bar of nothing, then not
+  what I wrote" was `notesForRaw0`'s START draw — `_ambEffStart` cascades to the AREA's `startVary`
+  (the Groove panel's Humanize macro), and with that probability, seeded on the TAKE so identical
+  on every play, it slides the WHOLE pass late by a random share of the room after its last onset
+  (measured +15.5 steps = 2.3 s on a 4-bar grid); `_ambEffRest` adds the area Density as rests on
+  top (two of eight notes gone). The playhead never goes through the note pipeline, so the picture
+  stayed honest while the sound slid. Only `rhythm.straight` escaped both, nothing the editor writes
+  set it, and the guard tested the STORED flag. Now: absent on a drawn grid = straight, the Generate
+  sheet's Loose writes an explicit `false`, the editor marks what it writes straight, a straight
+  grid keeps only the layer's OWN Rests, and the open editor forces it (LITERAL). To find this
+  class: read `bloops-workspace` out of the browser's leveldb (`scratchpad/ldb.py`-style: own
+  Snappy decoder, block index, newest sequence wins) and load it headless with
+  `evaluateOnNewDocument(localStorage.setItem)` — a `setItem` after load is overwritten by the
+  page's own debounced persist. Then call `notesFor` pure, once per store, with the area Groove
+  bypassed as the control.
+- **THE PLAYHEAD'S GUARD IS THE WINDOW'S OWN START, NOT `startAt` (2026-10-20, measured after a day
+  of guessing).** ▶ fast-forwards the one clock to the part you are on by moving EVERY anchor into
+  the past, so `now >= startAt` holds from the press; `heldWindowAt` then answers the part ABOUT to
+  sound, `now - cs` is NEGATIVE, and `f % 1; if (f < 0) f += 1` lit the LAST steps of the cycle —
+  measured: step 29 at 0.08 s after the press, 31 next, the first note 0.3 s later on step 0; with a
+  count-in, a whole bar of it. Reported as "the playhead starts, then after a bar the sound starts,
+  and it is not what I wrote" — the steps it lit were the PREVIOUS pass's. `now < cs` → nothing lit,
+  in `cyclePosNow` AND `stepsPlayhead`. A fresh-layer probe with no arrangement can never see this
+  (no fast-forward); the repro needs parts with the strip on a later part, driven through the UI.
+- **AN OPEN EDITOR OWNS WHAT ITS LAYER PLAYS (`withLiteral` / `editorOwns`, 2026-10-19).** "▶ plays
+  something other than what I wrote" has at least TWELVE honest causes on a layer whose grid is
+  correct: a Schedule phrase or banked take standing in for the pass (`schedLayer`, the freeze gate),
+  ▦ When skipping pass 1, ⏸ breath / ✦ flourish / ↔ answer / crossfade over the notes (✺ Novelty
+  WRITES breath without asking), chord and section masks, ✺ couple/drift moving the onsets,
+  `rhythm.vary` thinning rows per take, harmony remap and inversion over absolute rows, a whole-song
+  lattice opening mid-cycle after ▶'s fast-forward to the edited part, and the picture itself asking
+  at `cycleStart: 0` (the top of the song's chords, not the part's — `chordAnchor`). A fresh-layer
+  probe has NONE of them and measures "correct" four ways while the user's song is wrong: to catch
+  this class, poison each store on the list and assert the editor's ▶ still schedules the rows.
+  With an editor open, `emit` plays the layer literally — the rows, the pinned take, step 1 on
+  `_firstHeardAt` — and nothing on that list applies; close the editor and the arrangement's rules
+  return. The editors' ▶ also never takes the warm-up panel (`_ambPlayPress {instant}` is
+  unconditional; a cold page keeps the 0.35 s lead floor, which every playhead shares).
 - **DRIVE THE REAL PAINTER IN A PROBE, NEVER A COPY OF ITS ARITHMETIC.** probe-pattern recomputed the
   step from `cycleWindowAt` and so measured its own copy: it passed while the grid on screen flashed,
   and it could not see the fix that followed. `window._v2VizFrame(E)` runs the actual frame — stamp

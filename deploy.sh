@@ -82,7 +82,7 @@ echo "📦 Staging files..."
 # img/ is REQUIRED by index.html — it holds the pixel-art wallpaper, the live
 # photo and the handwritten wordmark. Without it the desktop ships as a flat
 # green field with three broken images.
-cp -r index.html bloops.html player.html artwork.html game.html tracks.html notepad.html chords.html saw.html css js img audio banner.jpg me2026.jpg samples artwork vendor "$STAGE_DIR/"
+cp -r index.html bloops.html player.html artwork.html game.html tracks.html notepad.html chords.html changes.html saw.html bloom-versions.html lessen.html kits.html rec.html css js img audio banner.jpg me2026.jpg samples artwork vendor "$STAGE_DIR/"
 # Caching policy (HTML revalidates every load; versioned assets cache long) —
 # without it, phones cache stale HTML pointing at old ?v= assets and boot dies.
 cp .htaccess "$STAGE_DIR/"
@@ -107,7 +107,7 @@ echo "🏷️  Cache-busting asset URLs with v=$DEPLOY_VER"
 # there is no external asset URL to cache-bust, and every stamped file is
 # rewritten and force-uploaded on EVERY deploy whether it changed or not. It is
 # mirrored by size like any other page.
-for f in index.html bloops.html player.html artwork.html game.html tracks.html js/bloops/03b-core-voices.js; do
+for f in index.html bloops.html player.html artwork.html game.html tracks.html lessen.html js/bloops/03b-core-voices.js; do
   if [[ -f "$STAGE_DIR/$f" ]]; then
     sed "s/?v=DEPLOYVER/?v=$DEPLOY_VER/g" "$STAGE_DIR/$f" > "$STAGE_DIR/$f.tmp" && mv "$STAGE_DIR/$f.tmp" "$STAGE_DIR/$f"
   fi
@@ -221,6 +221,7 @@ put -O "$REMOTE_DIR"           "$STAGE_DIR/player.html"
 put -O "$REMOTE_DIR"           "$STAGE_DIR/artwork.html"
 put -O "$REMOTE_DIR"           "$STAGE_DIR/game.html"
 put -O "$REMOTE_DIR"           "$STAGE_DIR/tracks.html"
+put -O "$REMOTE_DIR"           "$STAGE_DIR/lessen.html"
 put -O "$REMOTE_DIR/js/bloops" "$STAGE_DIR/js/bloops/03b-core-voices.js"
 # RETIRED PAGES. The mirror above is --reverse WITHOUT --delete, so deleting a
 # file from the repo never removes it from the server — it just stops being

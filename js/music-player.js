@@ -5,7 +5,7 @@ const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAI
 class MusicPlayer {
     // Bump on every deploy so the "diag ready · build …" line proves whether
     // the browser loaded the fresh script or a cached old one.
-    static BUILD = '20260708e';
+    static BUILD = '20261103a';
 
     constructor(gDrive, blobCache = null) {
         this.gDrive = gDrive;
@@ -15,6 +15,13 @@ class MusicPlayer {
         this.isPlaying = false;
         this.volume = 0.7;
         this._prefetchCache = new Map(); // trackId -> Blob
+        // A PREFETCH STILL DOWNLOADING (2026-11-01, user: "stops moving onto next track —
+        // next track start hangs"): `prefetchTrack` only recorded a FINISHED blob, so a
+        // track that ended while its successor was still coming down started a SECOND
+        // download of the same file — from a locked phone with no audio playing, which iOS
+        // suspends within seconds. The in-flight promise is kept so `play()` waits for the
+        // download already under way instead.
+        this._prefetchInflight = new Map(); // trackId -> Promise<Blob|null>
         this._blob = null;    // raw Blob for the currently loaded track
         this._blobUrl = null; // object URL for _blob, set as audio.src
         this._blobTrackId = null; // id of the track _blobUrl belongs to — asserted
@@ -62,7 +69,7 @@ class MusicPlayer {
 
     bindEvents() {
         // Control buttons
-        this.playPauseBtn.addEventListener('click', () => this.togglePlayPause());
+        this.playPauseBtn.addEventListener('click', () => { this._lifeMark('button:toggle'); this.togglePlayPause(); });
         this.prevBtn.addEventListener('click', () => this.previousTrack());
         this.nextBtn.addEventListener('click', () => this.nextTrack());
 
@@ -82,10 +89,134 @@ class MusicPlayer {
 
         // Keyboard controls
         document.addEventListener('keydown', (e) => this.handleKeyboardControls(e));
+
+        // ── THE LIFELINE (2026-10-27, user: "playback keeps cutting off for seemingly no
+        // reason" in the shell) ──────────────────────────────────────────────────
+        // The Player has no flight log and the phone is not watched, so every cut-off
+        // was a theory. This records, in localStorage, a heartbeat while playing and
+        // every element and page event with its context — and on the NEXT boot says
+        // what ended the last session: a pause nobody asked for (an iOS interruption,
+        // the session taken by another app), an element error/stall, or a heartbeat
+        // that simply stops with no event after it, which is the web content process
+        // being killed and the page reloaded (memory — whole-file blobs). Always on,
+        // ~1 KB; read it with ?diag=1 (the panel) or localStorage.sbLifeline.
+        this._lifelineInit();
+    }
+
+    // ── lifeline ─────────────────────────────────────────────────────────────
+    _lifelineInit() {
+        this._life = { marks: [] };
+        const ev = (what, extra) => this._lifeMark(what, extra);
+        ['pause', 'play', 'playing', 'ended', 'error', 'stalled', 'suspend', 'waiting', 'abort', 'emptied'].forEach((k) =>
+            this.audio.addEventListener(k, () => ev(k, k === 'error' ? { code: this.audio.error && this.audio.error.code } : null)));
+        document.addEventListener('visibilitychange', () => ev('vis:' + document.visibilityState));
+        window.addEventListener('pagehide', () => ev('pagehide'));
+        window.addEventListener('pageshow', () => ev('pageshow'));
+        document.addEventListener('freeze', () => ev('freeze'));
+        document.addEventListener('resume', () => ev('resume'));
+        this._lifeReport();   // what ended the LAST session, before this one writes over it
+        this._lifeSave();
+    }
+    _lifeCtx() {
+        const a = this.audio;
+        return { t: Date.now(), id: this.currentTrack ? this._short(this.currentTrack.id) : '', pos: Math.round(a.currentTime || 0),
+            hid: document.visibilityState !== 'visible', rs: a.readyState, ns: a.networkState, play: !a.paused && !a.ended };
+    }
+    _lifeMark(what, extra) {
+        try {
+            // a pause the Player itself issued (button, keyboard, lock screen, a track change) is
+            // marked as such; an unmarked pause came from the phone
+            if (what === 'pause' && this._lifeIntent && Date.now() - this._lifeIntent.t < 1500) what = 'pause:' + this._lifeIntent.why;
+            const m = Object.assign({ e: what }, this._lifeCtx(), extra || {});
+            this._life.marks.push(m); if (this._life.marks.length > 40) this._life.marks.shift();
+            this._lifeSave();
+        } catch (e) {}
+    }
+    _lifeIntend(why) { this._lifeIntent = { why, t: Date.now() }; }
+    _lifeBeat() {
+        // once every 5 s while sounding — the thing a killed process cannot write
+        const now = Date.now();
+        if (this._lifeBeatAt && now - this._lifeBeatAt < 5000) return;
+        this._lifeBeatAt = now; this._life.beat = this._lifeCtx(); this._lifeSave();
+    }
+    _lifeSave() {
+        let json = '';
+        try { json = JSON.stringify(Object.assign({ build: MusicPlayer.BUILD, v: 1 }, this._life)); localStorage.setItem('sbLifeline', json); } catch (e) {}
+        // …AND TO THE APP'S DOCUMENTS on the shell (2026-11-01): a phone's web-view
+        // localStorage cannot be harvested, Documents/player-lifeline.json can — the same
+        // path the Bloops flight log uses. Throttled to one write a second.
+        try {
+            const FS = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+            if (!FS || !json) return;
+            const now = Date.now();
+            if (this._lifeFsAt && now - this._lifeFsAt < 1000) { if (!this._lifeFsT) this._lifeFsT = setTimeout(() => { this._lifeFsT = null; this._lifeSave(); }, 1100); return; }
+            this._lifeFsAt = now;
+            FS.writeFile({ path: 'player-lifeline.json', directory: 'DOCUMENTS', encoding: 'utf8', data: json }).catch(() => {});
+        } catch (e) {}
+    }
+    // THE KEEP-ALIVE: a looping silent element that holds the audio session (and so the
+    // web process) while the real element has nothing to play yet — only on the shell,
+    // where a silent gap is a suspension. Stopped the moment the real element plays.
+    _keepAlive(on) {
+        try {
+            if (!window.BLOOPS_NATIVE) return;
+            if (on) {
+                if (this._ka) return;
+                // a REAL two seconds of silence (SILENT_WAV's data chunk is empty — an
+                // unlock blip, nothing a loop can hold onto), built once
+                if (!MusicPlayer._silence2s) {
+                    const sr = 8000, n = sr * 2, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+                    const str = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+                    str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true);
+                    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+                    str(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44);
+                    MusicPlayer._silence2s = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+                }
+                const a = new Audio(MusicPlayer._silence2s); a.loop = true; a.volume = 0.01;
+                this._ka = a; a.play().catch(() => {});
+                if (!this._kaStop) { this._kaStop = () => this._keepAlive(false); this.audio.addEventListener('playing', this._kaStop); }
+                this._kaTimer = setTimeout(() => this._keepAlive(false), 90000);   // never forever
+            } else if (this._ka) {
+                try { this._ka.pause(); this._ka.src = ''; } catch (e) {}
+                this._ka = null; clearTimeout(this._kaTimer); this._kaTimer = null;
+            }
+        } catch (e) {}
+    }
+    _lifeReport() {
+        let prev = null; try { prev = JSON.parse(localStorage.getItem('sbLifeline') || 'null'); } catch (e) { prev = null; }
+        if (!prev || !prev.beat) return;
+        const beat = prev.beat, marks = prev.marks || [];
+        const after = marks.filter((m) => m.t >= beat.t - 500);
+        const last = marks[marks.length - 1];
+        const ago = (t) => Math.round((Date.now() - t) / 1000) + ' s ago';
+        const where = (beat.id ? beat.id + ' at ' + this.formatTime(beat.pos) : 'a track') + (beat.hid ? ', screen off/app hidden' : '');
+        let verdict = null, warn = true;
+        if (beat.play) {
+            const clean = after.find((m) => /^(ended|pause:)/.test(m.e) || m.e === 'pagehide');
+            const unasked = after.find((m) => m.e === 'pause');
+            // a pause the Player issued because a COMMAND arrived with the screen off is
+            // not a thumb on a button: a headphone, an ear sensor, a Bluetooth route drop
+            const remote = after.find((m) => m.e === 'remote:pause' && m.hid);
+            const err = after.find((m) => /^(error|stalled|abort|emptied)$/.test(m.e));
+            if (err) verdict = 'the element reported ' + err.e + (err.code ? ' (code ' + err.code + ')' : '') + ' — ' + where;
+            else if (unasked) verdict = 'the phone paused it (an interruption, or the audio session taken by another app) — ' + where;
+            else if (remote) verdict = 'a pause command arrived with the screen off (headphones, ear detection, or a Bluetooth route change) — ' + where;
+            else if (!clean) verdict = 'the page was restarted mid-playback — no event after the last heartbeat: the web process was killed (memory) — ' + where;
+            else warn = false;
+        }
+        this._lifeVerdict = verdict;
+        try { localStorage.setItem('sbLifelinePrev', JSON.stringify(prev)); } catch (e) {}
+        if (!verdict) return;
+        this._diag('LAST SESSION: ' + verdict + ' (' + ago(beat.t) + ')', warn);
+        // …and said once on screen, because the diag panel is opt-in and this is the one
+        // thing the next report needs
+        // DEFERRED: this runs inside the constructor, before app.js has attached its listener
+        setTimeout(() => { try { document.dispatchEvent(new CustomEvent('playerLifelineVerdict', { detail: { verdict, beat, last } })); } catch (e) {} }, 0);
     }
 
     loadTrack(track) {
         if (!track) return;
+        this._lifeIntend('load');
 
         // New load generation — invalidates any in-flight play() for a prior track.
         this._loadSeq++;
@@ -106,7 +237,9 @@ class MusicPlayer {
         this._hasPlayed = false;
 
         this.trackTitle.textContent = track.name || 'Unknown Track';
-        this.trackArtist.textContent = this.defaultArtist || this.extractArtistFromName(track.name) || 'Unknown Artist';
+        // A track may carry its own artist (the Downloaded playlist mixes folders,
+        // so each row remembers the folder's artist); the folder-wide default is next.
+        this.trackArtist.textContent = track.artist || this.defaultArtist || this.extractArtistFromName(track.name) || 'Unknown Artist';
 
         this.resetProgress();
         this.enableControls();
@@ -152,10 +285,14 @@ class MusicPlayer {
         const ms = ('mediaSession' in navigator) ? navigator.mediaSession : null;
         if (!ms || !ms.setActionHandler) return;
         const set = (name, fn) => { try { ms.setActionHandler(name, fn); } catch (e) {} };
-        set('play', () => { this.play(); });
-        set('pause', () => { this.pause(); });
-        set('previoustrack', () => { this.previousTrack(); });
-        set('nexttrack', () => { this.nextTrack(); });
+        // Every command is MARKED before it acts (lifeline `remote:*`): with the
+        // screen off these handlers are the only way into pause()/play(), and a
+        // harvested `pause:user` could not say whether a thumb, a headphone, an
+        // ear sensor or a Bluetooth route drop had sent it (2026-11-03).
+        set('play', () => { this._lifeMark('remote:play'); this.play(); });
+        set('pause', () => { this._lifeMark('remote:pause'); this.pause(); });
+        set('previoustrack', () => { this._lifeMark('remote:prev'); this.previousTrack(); });
+        set('nexttrack', () => { this._lifeMark('remote:next'); this.nextTrack(); });
         // The scrubber. `seekto` is what makes the position bar draggable rather
         // than a readout; `fastSeek` is the cheap path when the browser offers it.
         set('seekto', (d) => {
@@ -166,7 +303,7 @@ class MusicPlayer {
             this.audio.currentTime = t;
             this.mediaSessionPos();
         });
-        set('stop', () => { this.stop(); });
+        set('stop', () => { this._lifeMark('remote:stop'); this.stop(); });
     }
 
     // WHAT THE PHONE SHOWS. Title and artist are read back off the card so the
@@ -254,6 +391,13 @@ class MusicPlayer {
 
     async prefetchTrack(track) {
         if (!track || this._prefetchCache.has(track.id)) return 'skipped';
+        if (this._prefetchInflight.has(track.id)) return 'skipped';
+        let settle = null;
+        this._prefetchInflight.set(track.id, new Promise((r) => { settle = r; }));
+        try { return await this._prefetchTrack0(track); }
+        finally { this._prefetchInflight.delete(track.id); try { settle(this._prefetchCache.get(track.id) || null); } catch (e) {} }
+    }
+    async _prefetchTrack0(track) {
         try {
             // Load from persistent blob cache if available — avoids network round-trip
             if (this.blobCache) {
@@ -285,8 +429,9 @@ class MusicPlayer {
             }
             this._prefetchCache.set(track.id, blob);
             this._diag('prefetch(fetch) ' + this._short(track.id) + ' ' + Math.round(blob.size / 1024) + 'KB');
-            // (No incidental persistence: only "Make available offline" writes
-            // the persistent store, so it holds exactly the saved playlist.)
+            // (No incidental persistence: only a download — a row's ⬇ or the
+            // "Download all" macro — writes the persistent store, so it holds
+            // exactly the Downloaded playlist.)
             document.dispatchEvent(new CustomEvent('prefetchCacheUpdated'));
             this._probeBlobDuration(blob, track.id);
             return 'fetched';
@@ -532,6 +677,15 @@ class MusicPlayer {
             if (!this._blobUrl || this._blobTrackId !== wantId) {
                 if (this._blobUrl) { try { URL.revokeObjectURL(this._blobUrl); } catch {} this._blobUrl = null; }
                 let prefetchedBlob = this._prefetchCache.get(wantId);
+                // …or the one still downloading: wait for it (under the keep-alive below)
+                // rather than fetching the same bytes a second time
+                if (!prefetchedBlob && this._prefetchInflight.has(wantId)) {
+                    this._keepAlive(true);
+                    this._lifeMark('next:inflight');
+                    try { prefetchedBlob = await this._prefetchInflight.get(wantId); } catch (e) { prefetchedBlob = null; }
+                    if (superseded()) { this._keepAlive(false); return; }
+                    if (prefetchedBlob) this._prefetchCache.set(wantId, prefetchedBlob);
+                }
                 if (prefetchedBlob && !this._verifyBlob(this.currentTrack, prefetchedBlob, 'play/prefetch')) {
                     this._prefetchCache.delete(wantId);   // wrong bytes — drop and fall through to a fresh source
                     prefetchedBlob = null;
@@ -551,6 +705,12 @@ class MusicPlayer {
                     // synchronously while the gesture chain is still intact, before any
                     // await breaks it (blobCache.getBlob, fetch, refreshToken, etc.).
                     new Audio(SILENT_WAV).play().catch(() => {});
+                    // …and on the shell KEEP THE SESSION ALIVE across the whole load: a
+                    // looping silent element, stopped when the real one starts (`playing`).
+                    // With no audio sounding, a locked phone suspends the web process and
+                    // the fetch below never returns — the "next track start hangs" report.
+                    this._keepAlive(true);
+                    this._lifeMark('next:load');
 
                     let persistedBlob = this.blobCache
                         ? await this.blobCache.getBlob(this.currentTrack.id)
@@ -663,8 +823,10 @@ class MusicPlayer {
                 // are fooled by same-bitrate same-length songs; a hash is not).
                 this._diagContentCheck(wantId, this._blob);
             }
+            this._lifeMark('play:' + src);
             await this.audio.play();
         } catch (error) {
+            this._keepAlive(false);
             console.error('Error playing audio:', error);
             this.playPauseBtn.disabled = false;
             this.playPauseBtn.textContent = '▶️';
@@ -674,10 +836,12 @@ class MusicPlayer {
     }
 
     pause() {
+        this._lifeIntend('user');
         this.audio.pause();
     }
 
     stop() {
+        this._lifeIntend('stop');
         this.audio.pause();
         this.audio.currentTime = 0;
         this.isPlaying = false;
@@ -748,6 +912,7 @@ class MusicPlayer {
 
     onTimeUpdate() {
         if (!this.audio.duration) return;
+        try { this._lifeBeat(); } catch (e) {}
         const percentage = (this.audio.currentTime / this.audio.duration) * 100;
         this.progressFill.style.width = `${percentage}%`;
         this.progressSlider.value = percentage;
@@ -853,6 +1018,7 @@ class MusicPlayer {
         switch (event.code) {
             case 'Space':
                 event.preventDefault();
+                this._lifeMark('key:toggle');
                 this.togglePlayPause();
                 break;
             case 'ArrowLeft':

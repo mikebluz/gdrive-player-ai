@@ -231,6 +231,26 @@
   // the SONG'S bar in seconds whatever part meter is in force — the clock's
   // own unit, for anything that measures windows on the arrangement clock
   function songBarSec(cfg) { const sv = _mCtx; _mCtx = null; try { return barSec(cfg); } finally { _mCtx = sv; } }
+  // ⏸ VERBATIM (2026-12-27, Lessen's Variation ▸ Off — `E._v2Verbatim`): every pass of a
+  // layer plays the notes of its FIRST pass. The repeating unit is the smallest whole
+  // number of the layer's cycles that is also whole chord cycles (≤ 64 bars), so a 1-bar
+  // bass still follows its changes — pass k reads the cycle at the same place in the
+  // first unit and is shifted to now. Uniform lattices only; absent flag = unchanged.
+  function verbatimSrc(E, cfg, st, cs, cw) {
+    if (!E || !E._v2Verbatim || !st || !(cw > 0) || !Number.isFinite(st.startAt)) return null;
+    const bs = barSec(cfg);
+    const ch = (cfg && cfg.prog && cfg.prog.on !== false && Array.isArray(cfg.prog.chords)) ? cfg.prog.chords : [];
+    const bpc = (cfg && cfg.barsPerChord > 0) ? cfg.barsPerChord : 2;
+    const progSec = ch.reduce((t, c) => t + (c && c.bars > 0 ? c.bars : bpc), 0) * bs;
+    let M = 1;
+    if (progSec > 0) {
+      M = 0;
+      for (let m = 1; m <= 64 && m * cw <= 64 * bs + 1e-6; m++) { const r = (m * cw) / progSec; if (Math.abs(r - Math.round(r)) < 1e-3 && Math.round(r) >= 1) { M = m; break; } }
+      if (!M) return null;   // no common unit within 64 bars — play as before
+    }
+    const k = Math.round((cs - st.startAt) / cw), k0 = ((k % M) + M) % M;
+    return { cs0: st.startAt + k0 * cw, k0, d: (k - k0) * cw };
+  }
   function barQ() {
     if (_mCtx) return _mCtx.num * 4 / _mCtx.den;
     try { if (typeof meterQuarters === 'function') { const q = meterQuarters(); if (q > 0) return q; } } catch (e) {}
@@ -666,6 +686,37 @@
       // Object.assign, not a rebuilt literal: this file has twice lost a note
       // field to a named-field copy on a path exactly like this one.
       return am === 1 ? n : Object.assign({}, n, { acc: Math.round(am * 1000) / 1000 });
+    });
+  }
+  // ── 𝄐 METRIC WEIGHT (2026-12-25) — where in the bar a note falls decides how
+  // hard it lands: the downbeat strongest, the bar's other strong beat a little,
+  // the remaining beats as written, an off-beat eighth lighter and the finer
+  // subdivisions lighter still. `L.metric` 0–100, ABSENT BY DEFAULT — no field,
+  // no stamp, byte-identical. Read on the STRAIGHT grid (it runs before
+  // `timingStage`, so swing and humanize do not move a note out of its weight),
+  // in the meter's own beats (`meterBeats`). Stamped as `n.met`, applied at the
+  // emitter after accent — both shape the same note.
+  function metricStage(L, ctx, ns) {
+    const m = Math.max(0, Math.min(100, (L && L.metric) | 0)) / 100;
+    if (!(m > 0) || !ns || !ns.length || !ctx) return ns;
+    const p = L.part || {}, bars = Math.max(0.125, +p.bars || 1);
+    const cyc = Math.max(0.05, +ctx.cycleSec || 2), cs = +ctx.cycleStart || 0, bq = barQ();
+    const beats = meterBeats();
+    // the bar's second strong beat: the one starting nearest its middle (beat 3 in 4/4)
+    let mid = -1, acc = 0, best = 1e9;
+    beats.forEach((b, k) => { if (k > 0 && Math.abs(acc - bq / 2) < best) { best = Math.abs(acc - bq / 2); mid = k; } acc += b; });
+    return ns.map((n) => {
+      if (!n || !Number.isFinite(n.at) || n.ghost) return n;
+      let barPos = ((n.at - cs) / cyc) * bars; barPos -= Math.floor(barPos + 1e-6);
+      const q = barPos * bq;
+      const k = meterBeatIndex(Math.round(q * 1000) / 1000);
+      let w;
+      if (k === 0) w = 1 + 0.22 * m;                    // the downbeat
+      else if (k === mid) w = 1 + 0.08 * m;             // the other strong beat
+      else if (k > 0) w = 1;                            // a beat
+      else if (Math.abs(q * 2 - Math.round(q * 2)) < 0.02) w = 1 - 0.15 * m;   // an off-beat eighth
+      else w = 1 - 0.25 * m;                            // finer
+      return w === 1 ? n : Object.assign({}, n, { met: Math.round(w * 1000) / 1000 });
     });
   }
   function accentAmt(L) {
@@ -1395,7 +1446,10 @@
       q.amount = clamp(q.amount | 0, 0, 100);
       q.wild = clamp(Number.isFinite(q.wild) ? (q.wild | 0) : 50, 0, 100);
       q.where = (BREATH_WHERE.indexOf(q.where) >= 0) ? q.where : '';
-      if (!q.amount && q.wild === 50 && !q.where) delete L.flourish;
+      // `walk` (2026-12-27, Lessen): the burst RUNS through the scale instead of
+      // repeating the note. Absent = the repeat, byte-identical.
+      if (q.walk) q.walk = 1; else delete q.walk;
+      if (!q.amount && q.wild === 50 && !q.where && !q.walk) delete L.flourish;
     } else delete L.flourish;
     // ⇅ MIX — this layer's own floor/ceiling for the live mix, and what its fader has
     // ever been set to (which ⤓ From my mixing turns into the first). Both additive.
@@ -1411,6 +1465,41 @@
       if (q.hi < q.lo) { const t = q.lo; q.lo = q.hi; q.hi = t; }
       if (q.lo === q.hi) delete L.mixSeen;          // one value is not a range
     } else delete L.mixSeen;
+    // ⚖ ROLE RULES (Bloom V3, 2026-11-25) — `L.guard`, ADDITIVE and ABSENT BY
+    // DEFAULT: no object = the stage returns the notes untouched (byte-identical).
+    // Fields: lo/hi (MIDI register, at least an octave apart), land (first hit of
+    // a chord change on a chord tone), step (max leap in semitones), kick (drop
+    // onsets on another layer's kick), share (thin out under a shared bar budget).
+    // Anything off is not stored; an object with nothing on is deleted.
+    if (L.guard && typeof L.guard === 'object') {
+      const g = L.guard, o = {};
+      if (Number.isFinite(g.lo) && Number.isFinite(g.hi)) {
+        let lo = clamp(Math.round(g.lo), 12, 120), hi = clamp(Math.round(g.hi), 12, 120);
+        if (hi < lo) { const t = lo; lo = hi; hi = t; }
+        if (hi - lo < 12) hi = Math.min(120, lo + 12), lo = hi - 12;
+        o.lo = lo; o.hi = hi;
+      }
+      if (g.land) o.land = 1;
+      if (Number.isFinite(g.step) && g.step > 0) o.step = clamp(Math.round(g.step), 1, 12);
+      if (g.kick) o.kick = 1;
+      if (g.share) o.share = 1;
+      if (Object.keys(o).length) L.guard = o; else delete L.guard;
+    } else if (L.guard !== undefined) delete L.guard;
+    // BLOOM V3's own state — slider positions, role, FX character amounts. Read
+    // only by 25-bloom-v3.js; the engine never consults it (what plays is the
+    // fields the sliders wrote). Absent by default; an empty object is deleted.
+    if (L.v3 && typeof L.v3 === 'object') {
+      const v = L.v3, o = {};
+      ['busy', 'loose', 'wander'].forEach((k) => { if (Number.isFinite(v[k])) o[k] = clamp(Math.round(v[k]), 0, 100); });
+      if (typeof v.role === 'string' && /^[a-z]{2,8}$/.test(v.role)) o.role = v.role;
+      if (v.fx && typeof v.fx === 'object') {
+        const fx = {};
+        Object.keys(v.fx).forEach((k) => { if (/^[a-z]{2,8}$/.test(k) && Number.isFinite(v.fx[k])) fx[k] = clamp(Math.round(v.fx[k]), 0, 100); });
+        if (Object.keys(fx).length) o.fx = fx;
+      }
+      if (typeof v.fxSel === 'string' && o.fx && o.fx[v.fxSel] != null) o.fxSel = v.fxSel;
+      if (Object.keys(o).length) L.v3 = o; else delete L.v3;
+    } else if (L.v3 !== undefined) delete L.v3;
     L.restProb = clamp(Number.isFinite(L.restProb) ? L.restProb : 0, 0, 100);
     L.ghosts = clamp(Number.isFinite(L.ghosts) ? L.ghosts : 0, 0, 100);
     L.lenVary = clamp(Number.isFinite(L.lenVary) ? L.lenVary : 0, 0, 100);
@@ -1482,6 +1571,10 @@
     if (L.strum !== undefined) {
       if (Number.isFinite(L.strum) && L.strum > 0) L.strum = clamp(L.strum, 0, 100); else delete L.strum;
     }
+    // ≈ STRUM LOOSENESS (2026-12-27, Lessen): uneven spacing inside a strum. Absent = even.
+    if (L.strumLoose !== undefined) {
+      if (Number.isFinite(L.strumLoose) && L.strumLoose > 0) L.strumLoose = clamp(L.strumLoose, 0, 100); else delete L.strumLoose;
+    }
     // ↓ DESCENDING — a flag, stored only when set, so absent means ascending
     // and an untouched project carries nothing new.
     if (L.strumDown) L.strumDown = 1; else delete L.strumDown;
@@ -1489,7 +1582,7 @@
       if (Number.isFinite(L.strumFidelity) && L.strumFidelity > 0) L.strumFidelity = clamp(L.strumFidelity, 0, 100);
       else delete L.strumFidelity;
     }
-    ['swing', 'accent'].forEach((k) => {
+    ['swing', 'accent', 'metric'].forEach((k) => {   // 𝄐 metric weight: absent = none (see metricStage)
       if (L[k] === undefined) return;
       if (Number.isFinite(L[k]) && L[k]) L[k] = clamp(L[k], 0, 100); else delete L[k];
     });
@@ -1691,6 +1784,16 @@
     if (typeof ins.speechVoice !== 'string') ins.speechVoice = '';
     if (typeof ins.text !== 'string') ins.text = '';
     if (typeof ins.kit !== 'string' || !ins.kit) ins.kit = 'synth';   // 'synth' = the generated kit
+    // 🥁 A KIT PER LANE (2026-12-27, Lessen): `laneKits[lane]` plays that drum from
+    // another kit ('synth' = this layer's generated voice for it). Absent / null =
+    // the layer's own kit, byte-identical; an all-null list is dropped.
+    if (ins.laneKits != null) {
+      if (!Array.isArray(ins.laneKits)) delete ins.laneKits;
+      else {
+        ins.laneKits = ins.laneKits.slice(0, 8).map((k) => (typeof k === 'string' && k) ? k : null);
+        if (!ins.laneKits.some(Boolean)) delete ins.laneKits;
+      }
+    }
     if (typeof ins.tone !== 'string') ins.tone = '';
     delete ins.level;                                     // migrated to the shared treatment above
     ins.register = clamp((ins.register | 0) || 4, 1, 8);
@@ -1789,8 +1892,14 @@
       // hit lands `offset` of a step later. Absent = on the steps, byte for byte.
       if (Number.isFinite(r.offset) && r.offset > 1e-6 && r.offset < 1 - 1e-6) r.offset = Math.round(r.offset * 1e4) / 1e4; else delete r.offset;
       // ▦ STRAIGHT: a drawn Step grid that plays exactly as written — no Rate
-      // var, Length vary or Start on it. Absent = loose, as every drawn part was.
-      if (r.straight === true && r.kind === 'drawn') { /* keep */ } else delete r.straight;
+      // var, Length vary, Start or area-density rests on it. THREE-VALUED on a
+      // drawn grid (2026-10-20): `true` straight, `false` loose (the Generate
+      // sheet's explicit choice), ABSENT = STRAIGHT — a grid someone drew plays as
+      // drawn unless they asked for wobble. It used to mean loose, so the area
+      // Groove's Humanize (= `startVary`) slid a hand-written pattern a random
+      // bar late and Density thinned it, on every play, with nothing on the
+      // card saying so (the user's "Easy", measured: +15.5 steps, two notes gone).
+      if ((r.straight === true || r.straight === false) && r.kind === 'drawn') { /* keep */ } else delete r.straight;
       // ⇥ how far YOU shifted it (steps, UI bookkeeping for the readout and Reset —
       // rotate/offset already carry the effect). Absent = not shifted.
       if (Number.isFinite(r.shift) && Math.abs(r.shift) > 1e-6) r.shift = Math.round(r.shift * 4) / 4; else delete r.shift;
@@ -1965,6 +2074,16 @@
           if (v.m) e2.m = 1;
           if (v.s) e2.s = 1;
           if (v.r) e2.r = 1;
+          // 🥁 THE DRUM'S OWN MIX AND ENVELOPE (2026-12-27, Lessen: "true per-drum
+          // editing"): v level % (100 = as is), p pan −100…100, and a / d / su / rl —
+          // attack ms, decay ms, sustain %, release ms for a SAMPLE lane (absent = the
+          // kit's own). Each stored only when it says something.
+          if (Number.isFinite(v.v) && (v.v | 0) !== 100) e2.v = clamp(v.v | 0, 0, 200);
+          if (Number.isFinite(v.p) && (v.p | 0) !== 0) e2.p = clamp(v.p | 0, -100, 100);
+          if (Number.isFinite(v.a)) e2.a = clamp(v.a | 0, 0, 2000);
+          if (Number.isFinite(v.d)) e2.d = clamp(v.d | 0, 5, 4000);
+          if (Number.isFinite(v.su)) e2.su = clamp(v.su | 0, 0, 100);
+          if (Number.isFinite(v.rl)) e2.rl = clamp(v.rl | 0, 5, 4000);
           if (Object.keys(e2).length) keepL[String(li)] = e2;
         });
         if (Object.keys(keepL).length) r.laneFx = keepL; else delete r.laneFx;
@@ -2075,7 +2194,10 @@
       if (t.walkMode !== 'step' && t.walkMode !== 'scatter') delete t.walkMode;
       //   lineUp  — ⚇ Mix's line plays an octave above its chords (absent: it
       //             does; an explicit 0 keeps it in the same register)
+      //           -1 / -2 (2026-12-27, Lessen's "flip hands"): the line one or two octaves
+      //           BELOW its chords — a bass line under them. Only ever stored when chosen.
       if (t.lineUp === 0 || t.lineUp === '0' || t.lineUp === false) t.lineUp = 0;
+      else if (+t.lineUp === -1 || +t.lineUp === -2) t.lineUp = +t.lineUp;
       else if (t.lineUp) t.lineUp = 1; else delete t.lineUp;
       //   motif   — a line repeats its first bar as A A B A: 'bar' repeats the
       //             rhythm AND the notes, 'notes' keeps each bar's own rhythm
@@ -3682,6 +3804,9 @@
       part = Object.assign({}, part, { pitch: Object.assign({}, t0, { voices: need }) });
     }
     const out = pitchesBase(part, E, cfg, at, reg, ctxSeed, idx, mem, L);
+    // A DRAWN GRID UNDER ITS OPEN EDITOR IS ABSOLUTE: the rows ARE the notes, so
+    // no drift, harmony remap or inversion may move them (LITERAL, see `withLiteral`)
+    if (LITERAL && (part.pitch || {}).kind === 'grid') return out;
     // PITCH VARY — v1's octave drift: with that chance the whole onset lifts or
     // drops an octave. LINE kinds only (a chord drifting apart is a voicing
     // change, not a drift); seeded on the onset so a take replays; 0 = no draw.
@@ -3721,7 +3846,9 @@
       // ONLY THINS. `vary`'s asymmetry is deliberate everywhere else ("it thins
       // more than it thickens"); here thickening has nothing to thicken WITH,
       // since a row that holds no note at a step has no pitch to offer.
-      const vr = clamp((part.rhythm && part.rhythm.vary) | 0, 0, 100);
+      // …and NOT AT ALL under the grid's open editor (LITERAL): a thinned row is
+      // a note you drew and did not hear.
+      const vr = LITERAL ? 0 : clamp((part.rhythm && part.rhythm.vary) | 0, 0, 100);
       const keep = (vr > 0)
         ? gr.filter((g) => vRnd((ctxSeed | 0) ^ ((g.midi | 0) * 7919), 61) >= vr * 0.40 / 100)
         : gr;
@@ -4006,7 +4133,7 @@
       // THE LINE SITS ABOVE THE CHORDS (`lineUp`, absent = the same register,
       // which is what every part made before this keeps). Accompaniment and
       // melody in one register is what made the two smear into each other.
-      const lreg = (!asChord && t.lineUp !== 0) ? (reg | 0) + 1 : reg;
+      const lreg = asChord || t.lineUp === 0 ? reg : (reg | 0) + (t.lineUp < 0 ? t.lineUp : 1);   // -1 / -2: the line under the chords
       // THE CHORD CHOKE MUST LEAVE THE LINE ALONE. It is scoped by the PART's
       // pitch kind, and ⚇ Mix counts as a chord part — so a line note landing
       // near a change was cut to a 60 ms stub ("making some events very small").
@@ -4493,6 +4620,36 @@
     const sv = EDIT_PIN; EDIT_PIN = true;
     try { return fn(); } finally { EDIT_PIN = sv; }
   }
+  // ── THE LITERAL PIN — AN OPEN EDITOR OWNS WHAT ITS LAYER PLAYS ──────────
+  // (2026-10-19, user: "▶ should play exactly what is written in the grid … in
+  // exact step with the playhead".) With the ▦ Pattern or ⌗ Roll editor open on a
+  // layer, the transport plays THAT layer's written notes and nothing else: no
+  // phrase or bank substitution for the pass, no ▦ When skipping a pass, no
+  // ⏸ breath / ✦ flourish / ↔ answer / crossfade over the notes, no chord or
+  // section mask, no ✺ couple / drift timing offset, no row thinning, harmony
+  // remap or inversion over a drawn grid, and the take the picture shows. Every
+  // one of those is a thing the grid cannot draw, which is how "it plays
+  // something other than what I wrote" is arrived at — v1's `_bloomGridEdit`
+  // rule ("the grid owns what a composing layer plays"), carried to v2.
+  // A MODULE FLAG for the same reason TAKE_PIN and EDIT_PIN are: the pitch
+  // stage is deep under `emit`, and the pin has to be in force around it.
+  let LITERAL = false;
+  function withLiteral(fn) {
+    const sv = LITERAL; LITERAL = true;
+    try { return fn(); } finally { LITERAL = sv; }
+  }
+  // Is an editor open on this layer? Both editors publish their layer id on
+  // `window._v2` (the two-IIFE rule: this half cannot see `P` or `FULL`).
+  function editorOwns(L) {
+    try {
+      const v = window._v2; if (!v || !L) return false;
+      const id = L.id | 0;
+      const pe = (typeof v._patternEditorState === 'function') ? v._patternEditorState() : null;
+      if (pe && (pe.id | 0) === id) return true;
+      const fe = (typeof v._fullEditorId === 'function') ? v._fullEditorId() : null;
+      return Number.isFinite(fe) && (fe | 0) === id;
+    } catch (e) { return false; }
+  }
 
   // WHICH RECORD IS SOUNDING AT A GIVEN MOMENT — the per-part swap, as ONE
   // function. It was inline in `notesFor`, so anything else that needed to know
@@ -4527,6 +4684,65 @@
     const hit = recs.find((x) => recHasContent(x[1]));
     return hit ? hit[1] : (ice || (L && L.part) || null);
   }
+  // ── FOLLOWING PARTS (2026-11-25, user: "it's very unclear how content
+  // generation is supposed to work when parts already exist") ────────────────
+  // A per-part record nobody has made its own FOLLOWS: it plays the LEADER's
+  // content (the part most recently made its own), fitted to its own part's
+  // length and chords. Before this, every other part kept a frozen copy of the
+  // layer as it was when Per part went on, and for a layer bound at birth that
+  // was an EMPTY copy: Generate filled part 1 and part 2 stayed silent.
+  //   follows = its record still equals the snapshot (`L.partAll`, compared RAW:
+  //             `iceOf` substitutes a content record when the snapshot is empty),
+  //             or equals the leader copy it was handed (`_flw`), and it is not
+  //             marked its own (`_own`, set by "This part only").
+  //   leader  = `L.plead`, refreshed on every normalize: the edited record once
+  //             it differs from what it was handed.
+  // The ignored keys are the ones fitting and re-seeding change on their own.
+  const PSIG_SKIP = { bars: 1, take: 1, takeb: 1, harmonize: 1, key: 1, _flw: 1, _own: 1 };
+  function recSig(rec) {
+    if (!rec || typeof rec !== 'object') return '';
+    const o = {};
+    Object.keys(rec).sort().forEach((k) => { if (!PSIG_SKIP[k]) o[k] = rec[k]; });
+    try { return JSON.stringify(o); } catch (e) { return ''; }
+  }
+  function recFollows(L, rec, iceSig) {
+    if (!rec || typeof rec !== 'object' || rec._own) return false;
+    const sg = recSig(rec);
+    if (rec._flw && sg === rec._flw) return true;
+    const ice = (L && L.partAll && typeof L.partAll === 'object') ? L.partAll : null;
+    return !!ice && sg === (iceSig != null ? iceSig : recSig(ice));
+  }
+  function leaderOf(L, iceSig) {
+    if (!L || !Number.isFinite(L.partFor)) return null;
+    const lp = Number.isFinite(L.plead) ? (L.plead | 0) : (L.partFor | 0);
+    const rec = (lp === (L.partFor | 0)) ? L.part : (L.parts && L.parts[String(lp)]);
+    return (rec && recHasContent(rec) && !recFollows(L, rec, iceSig)) ? { pi: lp, rec } : null;
+  }
+  const FOLLOW = new WeakMap();     // a following record -> the fitted leader copy it plays
+  // WHAT EACH PART OF A LAYER PLAYS: the card's parts row and Generate's header.
+  function partStatesFn(E, L) {
+    const out = [];
+    try {
+      const cfg = E && E.getCfg ? E.getCfg() : null;
+      const pr = cfg && cfg.prog;
+      if (!pr || !(pr.chords || []).length || typeof _ambGridRanges !== 'function') return out;
+      const per = Number.isFinite(L && L.partFor);
+      const iceSig = per ? recSig(L.partAll) : null;
+      const ld = per ? leaderOf(L, iceSig) : null;
+      (_ambGridRanges(cfg) || []).forEach((rg) => {
+        const pi = rg.pi | 0;
+        if (!per) { out.push({ pi, st: 'all' }); return; }
+        if (pi === (L.partFor | 0)) {
+          const fol = recFollows(L, L.part, iceSig) && ld && ld.pi !== pi;
+          out.push({ pi, st: 'edit', follows: fol ? ld.pi : null, empty: !recHasContent(L.part) }); return;
+        }
+        const rec = L.parts && L.parts[String(pi)];
+        if (rec && recFollows(L, rec, iceSig) && ld && ld.pi !== pi) { out.push({ pi, st: 'follow', lead: ld.pi }); return; }
+        out.push({ pi, st: (rec ? recHasContent(rec) : recHasContent(iceOf(L))) ? 'own' : 'silent' });
+      });
+    } catch (e) {}
+    return out;
+  }
   function partRecordAt(L, E, cfg, at, pi) {
     if (!L || !L.part) return null;
     if (!(Number.isFinite(L.partFor) && (L.parts || L.partAll))) return L.part;
@@ -4539,7 +4755,7 @@
     } catch (e) {}
     if (p < 0 || p === (L.partFor | 0)) return L.part;
     const alt = L.parts && L.parts[String(p)];
-    if (alt && typeof alt === 'object') return alt;
+    if (alt && typeof alt === 'object') return FOLLOW.get(alt) || alt;
     // the floor for a part with no record yet is the ICED Everywhere record —
     // never the bench, or what a part plays would depend on which part is
     // selected for editing
@@ -4785,6 +5001,149 @@
     return out;
   }
 
+  // ── ⚖ ROLE RULES (Bloom V3) ─────────────────────────────────────────────
+  // A post-pass over a layer's finished notes. Never adds a note; only re-octaves
+  // a pitch, snaps a change's first hit to a chord tone, or drops an onset.
+  // Kit / speech / loop layers keep their pitches (a drum's pitch is its lane);
+  // only kick and share apply to them. Deterministic: dice come from the
+  // layer's seed, so a take replays.
+  const GUARD_BUDGET = 12;          // onsets a bar the sharing layers may hold together
+  const GUARD_KICK_WIN = 0.035;     // s — an onset this close to a kick is "on" it
+  function guardNotesOf(S, ctx, from, to) {
+    const out = [];
+    let st = null;
+    try { st = (ctx.E && ctx.E._v2Phase) ? ctx.E._v2Phase['v2:' + (S.id | 0)] : null; } catch (e) {}
+    let cs = from, cy = 0;
+    try { const w = cycleWindowAt(S, ctx.E, ctx.cfg, from, st); if (w) { cs = w.cs; cy = w.cyc; } } catch (e) {}
+    if (!(cy > 0)) { try { cy = Math.max(0.05, cycSecOf(S, ctx.cfg)); } catch (e) { return out; } }
+    for (let k = 0; k < ANSWER_MAX_CYCLES && cs < to; k++) {
+      let ns = null;
+      try { ns = notesFor(S, { E: ctx.E, cfg: ctx.cfg, key: 'v2:' + (S.id | 0), cycleStart: cs, cycleSec: cy }); } catch (e) { ns = null; }
+      for (let i = 0; ns && i < ns.length; i++) {
+        const n = ns[i];
+        if (n && Number.isFinite(n.at) && n.at >= from - 1e-6 && n.at < to) out.push(n);
+      }
+      const prev = cs, nx = cs + Math.max(0.05, cy);
+      try { const w2 = cycleWindowAt(S, ctx.E, ctx.cfg, nx + 1e-6, st); if (w2) { cs = w2.cs; cy = w2.cyc; } else cs = nx; } catch (e) { cs = nx; }
+      if (!(cs > prev + 1e-9)) break;
+    }
+    return out;
+  }
+  function guardStage(L, ctx, ns) {
+    const g = L.guard;
+    if (!g || !ns || !ns.length || !ctx) return ns;
+    const voice = L.instrument && L.instrument.voice;
+    const pitched = voice !== 'kit' && voice !== 'speech' && voice !== 'loop';
+    let out = ns.slice().sort((a, b) => a.at - b.at);
+    const toM = (f) => 69 + 12 * Math.log2(f / A4());
+    const toF = (m) => midiToFreq(m);
+    if (pitched && (Number.isFinite(g.lo) || g.land || g.step)) {
+      const reg = (L.instrument && Number.isFinite(L.instrument.register)) ? L.instrument.register : 4;
+      let prevM = null, prevSpan = null;
+      for (let i = 0; i < out.length; i++) {
+        const n = out[i];
+        if (!n || !(n.freq > 0)) continue;
+        // a chord sounds at one onset — its notes move together, led by the first
+        let j = i; while (j + 1 < out.length && out[j + 1] && Math.abs(out[j + 1].at - n.at) < 1e-4) j++;
+        const lead = toM(n.freq);
+        let m = Math.round(lead);
+        // land: the first hit of a new chord change sits on a chord tone
+        if (g.land && ctx.E && typeof _ambChordSpanAt === 'function') {
+          let sp = null; try { sp = _ambChordSpanAt(ctx.E, ctx.cfg, n.at); } catch (e) {}
+          const key = sp ? Math.round(sp.start * 1000) : null;
+          if (key != null && key !== prevSpan) {
+            const cs2 = chordSetAt(ctx.E, ctx.cfg, n.at, L);
+            if (cs2) m = nearestOf(cs2, reg, m);
+          }
+          prevSpan = key;
+        }
+        // step: a leap wider than the rule folds an octave toward the last note
+        if (g.step && prevM != null) {
+          while (m - prevM > g.step && Math.abs(m - 12 - prevM) < Math.abs(m - prevM)) m -= 12;
+          while (prevM - m > g.step && Math.abs(m + 12 - prevM) < Math.abs(m - prevM)) m += 12;
+        }
+        // register wins over everything: fold by octaves into lo..hi
+        if (Number.isFinite(g.lo) && Number.isFinite(g.hi)) {
+          while (m < g.lo) m += 12;
+          while (m > g.hi) m -= 12;
+        }
+        const shift = m - lead;
+        if (Math.abs(shift) > 1e-6) {
+          for (let k = i; k <= j; k++) {
+            const q = out[k]; if (!q || !(q.freq > 0)) continue;
+            let qm = toM(q.freq) + shift;
+            if (k > i && Number.isFinite(g.lo) && Number.isFinite(g.hi)) {
+              while (qm < g.lo - 0.5) qm += 12;
+              while (qm > g.hi + 12.5) qm -= 12;   // a chord may stack an octave above the line's ceiling
+            }
+            out[k] = Object.assign({}, q, { freq: toF(qm) });
+          }
+        }
+        prevM = m;
+        i = j;
+      }
+    }
+    if (!(g.kick || g.share)) return out;
+    const me = L.id | 0;
+    if (ANSWERING.has(me) || ANSWERING.size >= ANSWER_DEPTH) return out;
+    const from = +ctx.cycleStart || 0, to = from + (+ctx.cycleSec || 0);
+    if (!(to > from)) return out;
+    const list = (ctx.cfg && Array.isArray(ctx.cfg.layers)) ? ctx.cfg.layers : [];
+    ANSWERING.add(me);
+    try {
+      if (g.kick) {
+        const kicks = [];
+        for (let i = 0; i < list.length; i++) {
+          const S = list[i];
+          if (!S || (S.id | 0) === me || !S.part || !S.on) continue;
+          if (!(S.instrument && S.instrument.voice === 'kit')) continue;
+          guardNotesOf(S, ctx, from, to).forEach((n) => { if ((n.lane | 0) === 0 && !n.ghost) kicks.push(n.at); });
+        }
+        if (kicks.length) {
+          kicks.sort((a, b) => a - b);
+          const onKick = (t) => { for (let i = 0; i < kicks.length; i++) { if (kicks[i] > t + GUARD_KICK_WIN) return false; if (Math.abs(kicks[i] - t) <= GUARD_KICK_WIN) return true; } return false; };
+          // a change's first hit is the harmony arriving — it stays
+          let lastSpan = null;
+          out = out.filter((n) => {
+            let key = null;
+            try { const sp = (typeof _ambChordSpanAt === 'function' && ctx.E) ? _ambChordSpanAt(ctx.E, ctx.cfg, n.at) : null; key = sp ? Math.round(sp.start * 1000) : null; } catch (e) {}
+            const first = key != null && key !== lastSpan; lastSpan = key;
+            return first || !onKick(n.at);
+          });
+        }
+      }
+      if (g.share && out.length) {
+        // EARLIER LAYERS WIN: only the sharing layers listed before this one count
+        // against it, so two sharing layers never both thin for each other.
+        let bar = 0; try { bar = (60 / Math.max(20, (ctx.cfg && ctx.cfg.bpm) || 100)) * (typeof _ambBarQ === 'function' ? _ambBarQ() : 4); } catch (e) { bar = 2.4; }
+        if (!(bar > 0)) bar = 2.4;
+        const used = Object.create(null);
+        for (let i = 0; i < list.length; i++) {
+          const S = list[i];
+          if (!S || (S.id | 0) === me) break;
+          if (!S.on || !S.guard || !S.guard.share) continue;
+          const seen = Object.create(null);
+          guardNotesOf(S, ctx, from, to).forEach((n) => { const t = Math.round(n.at * 1000); if (seen[t]) return; seen[t] = 1; const b = Math.floor((n.at - from) / bar + 1e-6); used[b] = (used[b] || 0) + 1; });
+        }
+        const byBar = Object.create(null);
+        out.forEach((n) => { const b = Math.floor((n.at - from) / bar + 1e-6); (byBar[b] = byBar[b] || []).push(n); });
+        const keep = new Set();
+        Object.keys(byBar).forEach((b) => {
+          const notes = byBar[b];
+          const onsets = []; const seenAt = Object.create(null);
+          notes.forEach((n) => { const t = Math.round(n.at * 1000); if (!seenAt[t]) { seenAt[t] = []; onsets.push(t); } seenAt[t].push(n); });
+          const room = Math.max(1, GUARD_BUDGET - (used[b] || 0));
+          if (onsets.length <= room) { notes.forEach((n) => keep.add(n)); return; }
+          // keep the strongest: downbeat first, then beats, then the rest in order
+          const beat = bar / 4, b0 = from + b * bar;
+          const score = (t) => { const x = (t / 1000 - b0) / beat; const fr = Math.abs(x - Math.round(x)); return (Math.abs(x) < 0.02 ? 0 : 1) + (fr < 0.02 ? 0 : 2); };
+          onsets.slice().sort((a, c) => score(a) - score(c) || a - c).slice(0, room).forEach((t) => seenAt[t].forEach((n) => keep.add(n)));
+        });
+        out = out.filter((n) => keep.has(n));
+      }
+    } finally { ANSWERING.delete(me); }
+    return out;
+  }
   function answerStage(L, ctx, ns) {
     const a = L && L.part && L.part.answer;
     if (!a || !((a.src | 0) > 0) || !ns || !ns.length) return ns;
@@ -4970,10 +5329,42 @@
           const sub = slot / rate;
           if (!(sub > 0.012)) continue;                                        // never a machine-gun
           const dm = Math.max(20, Math.round(sub * 1000 * 0.9));
+          // ✦ WALK: the onset's TOP note runs the scale toward the next onset's top
+          // note (or, with nowhere to go, up or down by its own draw); the rest of a
+          // chord is held, not re-struck. Repeating every note of the onset is what
+          // made a burst sound like the same key hammered (user, 2026-12-27: "notes
+          // getting doubled or repeated in quick succession").
+          let top = -1, dir = 0, pcs = null;
+          if (f.walk) {
+            const mOf = (n) => 69 + 12 * Math.log2(n.freq / A4());
+            let hi = -Infinity, nh = -Infinity;
+            for (let z = 0; z < out.length; z++) {
+              const g = out[z]; if (!g || !(g.freq > 0)) continue;
+              if (Math.abs(g.at - t) <= 1e-3 && mOf(g) > hi) { hi = mOf(g); top = z; }
+              if (Math.abs(g.at - nxt) <= 1e-3 && mOf(g) > nh) nh = mOf(g);
+            }
+            if (top >= 0) {
+              dir = Number.isFinite(nh) && Math.round(nh) !== Math.round(hi) ? Math.sign(nh - hi) : (vRnd(seed ^ 0x5bd1e995, 401 + i * 31 + k * 13) < 0.5 ? -1 : 1);
+              try { pcs = scaleAt(ctx.E, ctx.cfg, t, L); } catch (e) { pcs = null; }
+            }
+          }
+          const stepTo = (m, n) => {
+            const r = Math.round(m); if (!n) return r;
+            const has = (x) => !pcs || pcs[((x % 12) + 12) % 12];
+            let x = r, left = Math.abs(n), d = n > 0 ? 1 : -1, guard = 0;
+            while (left > 0 && guard++ < 48) { x += d; if (has(x)) left--; }
+            return clamp(x, 0, 127);
+          };
           for (let z = 0; z < out.length; z++) {
             const g = out[z]; if (!g || Math.abs(g.at - t) > 1e-3) continue;
+            if (f.walk && top >= 0 && z !== top) continue;   // the chord under the run rings on
             if (!(g.durMs > 0) || g.durMs > dm) shorter.set(z, dm);
-            for (let j = 1; j < rate; j++) add.push(Object.assign({}, g, { at: t + j * sub, durMs: dm, oi: ++maxOi, fl: 1 }));
+            const m0 = f.walk && g.freq > 0 ? 69 + 12 * Math.log2(g.freq / A4()) : 0;
+            for (let j = 1; j < rate; j++) {
+              const extra = { at: t + j * sub, durMs: dm, oi: ++maxOi, fl: 1 };
+              if (f.walk && top >= 0) extra.freq = midiToFreq(stepTo(m0, dir * j));
+              add.push(Object.assign({}, g, extra));
+            }
           }
         }
       }
@@ -5018,15 +5409,22 @@
     // `timingStage` (swing, humanize) is what decides that.
     try {
       let ns = notesForRaw(L, ctx);
-      ns = xfStage(L, ctx, ns);
+      // LITERAL (an open editor): the written notes only — no crossfade, breath,
+      // flourish or answer laid over them. The per-step controls the editor itself
+      // writes (plays, level, ratchet), the feel and the accent stay.
+      if (!LITERAL) ns = xfStage(L, ctx, ns);
       // ⏸ / ✦ before the timing stage, so swing and humanize move the flourish's
       // notes exactly as they move the layer's own.
-      ns = breathStage(L, ctx, ns);
+      if (!LITERAL) ns = breathStage(L, ctx, ns);
       ns = stepFxStage(L, ctx, ns);
+      ns = metricStage(L, ctx, ns);   // on the straight grid, before swing moves it
       ns = timingStage(L, ctx, ns);
       ns = tightClip(L, ns);
       ns = accentStage(L, ns);
-      ns = answerStage(L, ctx, ns);
+      if (!LITERAL) ns = answerStage(L, ctx, ns);
+      // ⚖ role rules LAST: register/leap act on the final pitches, and kick room
+      // and the shared budget test where a note finally lands (as Answer does).
+      if (!LITERAL && L && L.guard) ns = guardStage(L, ctx, ns);
       return ns;
     }
     finally { try { window._ambSaltLayer = sv; } catch (e) {} }
@@ -5409,8 +5807,12 @@
       // RESTS through v1's own `_ambEffRest`, which ADDS the Area Groove
       // density macro on top of the layer's value — reading `L.restProb`
       // directly is why the groove panel's Density did nothing to a v2 layer.
-      const rest = (typeof _ambEffRest === 'function') ? (_ambEffRest(L) | 0) : (L.restProb | 0);
-      const ghost = L.ghosts | 0, lvar = L.lenVary | 0;
+      // …a drawn kit grid is STRAIGHT like a pitched one (same rule, see below):
+      // only the layer's own Rests, never the area density cascade
+      const kitStraight = LITERAL || !!(p.form === 'steps' && p.rhythm && p.rhythm.kind === 'drawn' && p.rhythm.straight !== false);
+      const rest = kitStraight ? (L.restProb | 0)
+        : (typeof _ambEffRest === 'function') ? (_ambEffRest(L) | 0) : (L.restProb | 0);
+      const ghost = L.ghosts | 0, lvar = kitStraight ? 0 : (L.lenVary | 0);
       // THE RULES IF THERE ARE ANY, the drawn grid otherwise. Two lines are the
       // whole of "drums generate now": everything below this reads `lanes` and
       // cannot tell which it got.
@@ -5647,7 +6049,7 @@
     // passed: without it those notes sat an OCTAVE below the line they belong
     // to and measured as 19-semitone leaps.
     const lineReg = (p.pitch.kind === 'mixed' && p.pitch.lineUp !== 0)
-      ? (L.instrument.register | 0) + 1 : L.instrument.register;
+      ? (L.instrument.register | 0) + (p.pitch.lineUp < 0 ? p.pitch.lineUp : 1) : L.instrument.register;
     // ABSENT = THE MUSICAL ANSWER (see the normalizer): a ⚇ Mix part places its
     // chords architecturally and steps its line unless it says otherwise.
     const mixAtEff = (p.pitch.kind === 'mixed') ? (p.pitch.mixAt || 'arch') : (p.pitch.mixAt || '');
@@ -5773,13 +6175,17 @@
     const gridDur = (cells) => Math.max(20,
       Math.round(Math.max(1, cells | 0) * gridSec * 1000 * (p.shape.lenRatio / 100)));
     const durMs = durAt(0);                               // the fallbacks below want a number
-    // RESTS through v1's own `_ambEffRest`, which ADDS the Area Groove
+    // ▦ STRAIGHT (a drawn Step grid that plays as written): no length scatter,
+      // no onset jitter, no whole-pass Start shift (below) and no area-density
+      // rests. A drawn grid is straight unless its flag says `false` (see the
+      // normalizer), and ALWAYS under its open editor (LITERAL).
+      const straight = LITERAL || !!(p.rhythm && p.rhythm.kind === 'drawn' && p.rhythm.straight !== false);
+      // RESTS through v1's own `_ambEffRest`, which ADDS the Area Groove
       // density macro on top of the layer's value — reading `L.restProb`
       // directly is why the groove panel's Density did nothing to a v2 layer.
-      const rest = (typeof _ambEffRest === 'function') ? (_ambEffRest(L) | 0) : (L.restProb | 0);
-      // ▦ STRAIGHT (a drawn Step grid set to play as written): no length scatter,
-      // no onset jitter — and no whole-pass Start shift, below
-      const straight = !!(p.rhythm && p.rhythm.kind === 'drawn' && p.rhythm.straight);
+      // …except on a straight grid, which keeps only the layer's OWN Rests.
+      const rest = straight ? (L.restProb | 0)
+        : (typeof _ambEffRest === 'function') ? (_ambEffRest(L) | 0) : (L.restProb | 0);
       const ghost = L.ghosts | 0, lvar = straight ? 0 : (L.lenVary | 0);
       const rateV = straight ? 0 : clamp((p.rhythm && p.rhythm.rateVar) | 0, 0, 100);
       // ⏱ Odds, resolved once for the loop — absent is the common case and
@@ -5814,17 +6220,59 @@
     // Now the draw is a FRACTION, and `fitStart` turns it into seconds against the room
     // actually left after the LAST onset — "anywhere it still fits", as the rule says.
     let startOff = 0;
+    // ── THE GRID CELL — the same cell the drawings rule their lines on
+    // (18-generate-v2 `spbOf`: a note value against a 4/4 bar, 16 = sixteenths),
+    // so "on the grid" means what the picture shows.
+    const cellSec = (() => {
+      try {
+        const r = p.rhythm || {}, bars = Math.max(0.125, +p.bars || 1);
+        const bq = (typeof _ambBarQ === 'function') ? (_ambBarQ() || 4) : 4;
+        let spb;
+        if (r.kind === 'fig') spb = 16;
+        else if (tilesBar(p) && r.kind === 'euclid') spb = clamp((r.steps | 0) || 16, 1, 64);
+        else if (tilesBar(p) && r.kind === 'pulse') { const n = Math.max(1, r.n | 0); spb = (16 % n === 0) ? 16 : clamp(n, 1, 64); }
+        else spb = clamp(Math.round((r.steps | 0) / bars * 4 / bq) || 16, 1, 64);
+        const c = (cyc / (bars * bq)) * 4 / spb;
+        return (c > 1e-4 && Number.isFinite(c)) ? c : 0;
+      } catch (e) { return 0; }
+    })();
+    // THE PHRASE'S START SLIDES BY WHOLE CELLS (2026-11-25, user: "note event edges
+    // need to line up exactly with the grid"). It slid by a raw fraction of the
+    // room, so every note of the take sat the same odd distance off the grid —
+    // and area Humanize (`cfg.startVary`, via `_ambEffStart`) turns it on even when
+    // the layer's own Start is 0, which is why the preview's wobble marks
+    // (layer fields only) never flagged it. Same seeded roll, floored to a cell,
+    // so the last note still fits the cycle; under one cell of room = no slide.
     const fitStart = (arr) => {
       if (!(startOff > 0) || !arr || !arr.length) return 0;
       let last = -Infinity;
       for (let z = 0; z < arr.length; z++) if (arr[z] && Number.isFinite(arr[z].at) && arr[z].at > last) last = arr[z].at;
       const room = (+ctx.cycleStart || 0) + cyc - 0.02 - last;
-      return room > 0.02 ? startOff * room : 0;
+      if (!(room > 0.02)) return 0;
+      return cellSec > 0 ? Math.floor(startOff * room / cellSec + 1e-9) * cellSec : startOff * room;
+    };
+    // A NOTE THAT STARTS ON THE GRID ENDS ON THE GRID: its length rounds to whole
+    // cells (at least one). Off-grid starts (a Statement's exact ratios, a Timing
+    // wobble) keep their length — they never claimed a cell edge.
+    const snapEnds = (arr) => {
+      if (!(cellSec > 0) || !arr) return;
+      const c0 = +ctx.cycleStart || 0;
+      for (let z = 0; z < arr.length; z++) {
+        const n = arr[z];
+        if (!n || !Number.isFinite(n.at) || !(n.durMs > 0)) continue;
+        const u = (n.at - c0) / cellSec;
+        if (Math.abs(u - Math.round(u)) > 0.02) continue;
+        const cells = Math.max(1, Math.round((n.durMs / 1000) / cellSec));
+        n.durMs = cells * cellSec * 1000;
+      }
     };
     try {
       const sv = (typeof _ambEffStart === 'function')
         ? _ambEffStart(Number.isFinite(L.startVary) ? L.startVary : undefined, ctx.cfg) : 0;
-      if (!(p.rhythm && p.rhythm.kind === 'drawn' && p.rhythm.straight) && sv > 0 && vRnd(seedBase ^ 0x5bf03635, 127) * 100 < sv) {
+      // `straight` (computed above — absent-on-a-drawn-grid means straight, and the
+      // open editor forces it), NOT the stored flag: testing `p.rhythm.straight` here
+      // is exactly how the user's hand-written grid still slid a bar (2026-10-20)
+      if (!straight && sv > 0 && vRnd(seedBase ^ 0x5bf03635, 127) * 100 < sv) {
         startOff = vRnd(seedBase ^ 0x27d4eb2f, 131);      // a FRACTION of the room — see `fitStart`
       }
     } catch (e) {}
@@ -5935,6 +6383,7 @@
       }
       out.sort((a3, b3) => a3.at - b3.at);
       { const sh = fitStart(out); if (sh > 0) for (let z2 = 0; z2 < out.length; z2++) out[z2].at += sh; }
+      snapEnds(out);
       return out;
     }
     // WHICH CHANGE EACH ONSET IS IN — only asked when a setting needs it
@@ -6375,9 +6824,17 @@
         // Only meaningful with no shuffle, and `spreadSet` clears the flag when
         // the mode is Wandering, so the two can never both apply.
         if (L.strumDown) order.reverse();
+        // ≈ LOOSENESS: each note after the first lands up to ~half a gap early or late —
+        // a hand, not a ruler. Seeded on (layer, onset time, rank) so a take replays; the
+        // order is kept. `strumLoose` absent = the even spread, byte-identical.
+        const loose = clamp((L.strumLoose | 0), 0, 100) / 100;
+        const gapS = spanSec / Math.max(1, ms.length - 1);
         for (let k = 0; k < ms.length; k++) {
           const v = order[k];
-          out.push({ at: at + (spanSec * k) / Math.max(1, ms.length - 1), freq: midiToFreq(ms[v]), durMs: dmFor(ms[v]) });
+          let off = (spanSec * k) / Math.max(1, ms.length - 1);
+          // seeded on the place IN THE CYCLE (not the absolute time), so every pass of a take is the same strum
+          if (loose > 0 && k > 0) off += (vRnd(((seedIdOf(L) * 9176) ^ Math.round((at - cs) * 1000) ^ (k * 7919)) >>> 0, 211) * 2 - 1) * 0.45 * loose * gapS;
+          out.push({ at: at + Math.max(0, off), freq: midiToFreq(ms[v]), durMs: dmFor(ms[v]) });
         }
       } else {
         // SLIP — a STOCHASTIC strum: each note of the onset is nudged a little
@@ -6518,6 +6975,7 @@
     // The phrase's START shifts the WHOLE cycle, so it is applied once here
     // rather than at each push, before anything downstream reads the times.
     { const sh = fitStart(out); if (sh > 0) for (let z = 0; z < out.length; z++) out[z].at += sh; }
+    snapEnds(out);
     // ── THE DENSITY CEILING (2026-09-17) ──────────────────────────────────
     // Every die that ADDS notes — Twist's burst, Phrasing's cell, a ghost —
     // drew on its own, so they stacked: 20 pulses came out as 35 onsets and 65
@@ -7898,7 +8356,8 @@
       if (lf && Number.isFinite(lf.t)) ltu = lf.t | 0;
     } catch (e) {}
     try {
-      if (L.instrument.kit === 'synth') {
+      const lk = (Array.isArray(L.instrument.laneKits) && L.instrument.laneKits[lane]) || L.instrument.kit;   // 🥁 a kit per lane
+      if (lk === 'synth') {
         // NOTHING BETWEEN THE PRESS AND THE SOUND on the default path: the
         // recipe builds its own envelope, so the grid arithmetic below is not
         // just unnecessary here, it is a `getCfg()` (the normalize chokepoint)
@@ -7912,7 +8371,7 @@
           const cyc = cycSecOf(L, E.getCfg && E.getCfg());
           durMs = Math.max(20, Math.round((cyc / kitStepsFn(L.part)) * 1000 * (L.part.shape.lenRatio / 100)));
         } catch (e) {}
-        playNote(midiToFreq(36 + _V2_VDRUM[lane] + ltu), { type: 'sample:' + L.instrument.kit, volume: _AMB_V2_STAGE },
+        playNote(midiToFreq(36 + _V2_VDRUM[lane] + ltu), { type: 'sample:' + lk, volume: _AMB_V2_STAGE },
           durMs, at, dest, undefined, E.laneIdx ? E.laneIdx() : undefined);
       }
     } catch (e) { return false; }
@@ -8163,8 +8622,11 @@
     // sweeps cfg.layers now); v2's own Recorded parts are `part.kind`, not a
     // freeze, so an unmapped layer never takes this branch. `_ambFreezeGate`
     // replays the installed phrase and returns true = handled.
+    // …UNLESS AN EDITOR IS OPEN ON THIS LAYER: then the grid owns what it plays
+    // (`withLiteral`), and a mapped phrase is one more thing the grid cannot draw.
+    const owned = editorOwns(L);
     try {
-      if (typeof _ambFreezeGate === 'function' && _ambFreezeGate(E, key, now, horizon)) return;
+      if (!owned && typeof _ambFreezeGate === 'function' && _ambFreezeGate(E, key, now, horizon)) return;
     } catch (e) {}
     // FREE means the layer keeps its OWN interval and does not follow the bar
     // grid — which is the whole point, so it must not be snapped to it below.
@@ -8179,9 +8641,21 @@
     if (!st) {
       // anchor on the SHARED grid every synced layer uses, never a private lead
       let s0 = Number.isFinite(E._barGridAnchor) ? E._barGridAnchor : lead;
+      // AN OPEN EDITOR HEARS ITS GRID FROM STEP 1, ON THE PRESS. ▶ fast-forwards
+      // the one clock to the part being edited, which moves `_barGridAnchor` back
+      // by that part's offset — so a whole-song layer's lattice, anchored at the
+      // top of the arrangement, can open mid-cycle with a bar of its grid already
+      // in the past: silence (or the grid's second bar) first, then step 1 a bar
+      // later, under a playhead that never showed it. While its editor is open the
+      // moment the music starts (`_firstHeardAt`, the first tick's lead) IS the
+      // layer's step 1. A per-part layer's windows are the part passes and start
+      // there already; a free layer anchors where it starts.
+      const ownedLattice = owned && !free && !(Number.isFinite(L.partFor) && (L.parts || L.partAll)) &&
+        Number.isFinite(E._firstHeardAt);
+      if (ownedLattice) s0 = E._firstHeardAt;
       // A FREE layer anchors where it starts and runs on its own clock; snapping
       // it to the shared grid would make it synced by another name.
-      if (!free) { try { if (typeof _ambUnitGridSnap === 'function') s0 = _ambUnitGridSnap(E, key, L, cfg, s0); } catch (e) {} }
+      else if (!free) { try { if (typeof _ambUnitGridSnap === 'function') s0 = _ambUnitGridSnap(E, key, L, cfg, s0); } catch (e) {} }
       st = E._v2Phase[key] = { startAt: s0, lastAt: null };
     }
     const from = Math.max(now, (st.lastAt != null) ? st.lastAt : st.startAt);
@@ -8197,7 +8671,8 @@
     // here would put every note of the layer at NaN and silence it outright.
     let _driftOff = 0;
     try {
-      if (typeof _ambDriftOffset === 'function') {
+      // (none under an open editor — the step is where the grid says it is)
+      if (!owned && typeof _ambDriftOffset === 'function') {
         const _d = _ambDriftOffset(E, key, L, cfg, cyc);
         if (Number.isFinite(_d)) _driftOff = _d;
       }
@@ -8293,10 +8768,21 @@
       // ordinary layer, the PASS number for a per-part one (which is what "this
       // iteration" means once the part is the cycle).
       let fires = true;
-      try { if (typeof _ambCondFires === 'function') fires = _ambCondFires(L.when, ci, cs); } catch (e) {}
+      try { if (!owned && typeof _ambCondFires === 'function') fires = _ambCondFires(L.when, ci, cs); } catch (e) {}
       if (!fires) { next(); continue; }
       let notes = [];
-      try { notes = notesFor(schedLayer(E, cfg, L, cur) || L, { E, cfg, key, cycleStart: cs, cycleSec: cw, pi: cpi }); } catch (e) { break; }
+      // ⏸ VERBATIM: the first unit's cycle at this place, shifted to now (see verbatimSrc)
+      const vb = (!owned && !(cur && cur.part)) ? verbatimSrc(E, cfg, st, cs, cw) : null;   // uniform lattices (`part: false`; their `pi` is -1, not absent)
+      try {
+        const ctx = { E, cfg, key, cycleStart: vb ? vb.cs0 : cs, cycleSec: cw, pi: cpi };
+        // OWNED: the layer itself (never a Schedule phrase or a banked take in its
+        // place), the take the picture shows, and the written notes only
+        notes = owned
+          ? withLiteral(() => withTake(pinOf(L), () => notesFor(L, ctx)))
+          : notesFor(schedLayer(E, cfg, L, cur) || L, ctx);
+        if (vb && vb.d) notes = notes.map((n) => (n && Number.isFinite(n.at)) ? Object.assign({}, n, { at: n.at + vb.d }) : n);
+      } catch (e) { break; }
+      const cix = vb ? vb.k0 : ci;   // the pass the per-note dice see
       // ▦ STRUM — the notes that START TOGETHER and carry a strum fan out by
       // their rank (up = low first, down = high first, random = seeded). Only
       // built when some note asks, so an unstrummed layer does no work here.
@@ -8318,22 +8804,23 @@
         if (!(n.freq > 0)) continue;
         // ▦ WHEN — this NOTE plays only on some passes (`ci` = the pass)
         if (n.when) {
-          const pc2 = ci | 0;
+          const pc2 = cix | 0;
           if ((n.when === 'first' && pc2 !== 0) || (n.when === 'notfirst' && pc2 === 0) ||
               (n.when === 'every2' && pc2 % 2 !== 0) || (n.when === 'every4' && pc2 % 4 !== 0) || (n.when === 'odd' && pc2 % 2 !== 1)) continue;
         }
         // ▦ CHANCE — a seeded roll per note per pass, so a take replays the same
         // way; on the ratchet instead, each HIT rolls (below)
         if (Number.isFinite(n.chance) && n.chOf !== 'rat' &&
-            vRnd(seedIdOf(L) ^ (((n.nidx | 0) + 1) * 7919) ^ ((ci | 0) * 104729), 131) * 100 >= n.chance) continue;
+            vRnd(seedIdOf(L) ^ (((n.nidx | 0) + 1) * 7919) ^ ((cix | 0) * 104729), 131) * 100 >= n.chance) continue;
         // CHORD MASK — how often this layer plays THIS chord. Also emitter-side
         // in v1, and per NOTE rather than per cycle because a cycle can span
         // several chords.
-        try { if (typeof _ambChordGateOK === 'function' && !_ambChordGateOK(E, L, n.at, cfg, null)) continue; } catch (e) {}
+        // (neither mask under an open editor — a masked note is a drawn note unheard)
+        try { if (!owned && typeof _ambChordGateOK === 'function' && !_ambChordGateOK(E, L, n.at, cfg, null)) continue; } catch (e) {}
         // SECTION MASK — the ⇶ Blocks rows. The matrices have listed v2 layers
         // since the campaign, so this store was EDITABLE and unread — the
         // documented stored-but-ignored failure, closed from the read side.
-        try { if (typeof _ambSectionGateOK === 'function' && !_ambSectionGateOK(E, L, n.at, cfg, null)) continue; } catch (e) {}
+        try { if (!owned && typeof _ambSectionGateOK === 'function' && !_ambSectionGateOK(E, L, n.at, cfg, null)) continue; } catch (e) {}
         // A KIT HAS TWO REALIZATIONS and they take DIFFERENT PLAYERS — the
         // documented "audit the whole family" rule: a synth kit is a recipe
         // played by `_ambPlaySynthDrum` (which builds its own params and takes a
@@ -8422,12 +8909,23 @@
           // consuming it (and which a v2 layer should never pull on at all).
           vol = Math.max(1, Math.min(127, Math.round(vol * n.acc)));
         }
+        if (Number.isFinite(n.met) && n.met > 0) vol = Math.max(1, Math.min(127, Math.round(vol * n.met)));   // 𝄐 metric weight
         if (L.instrument.voice === 'kit' && Number.isFinite(n.lane)) {
-          if (L.instrument.kit === 'synth') {
-            try { _ambPlaySynthDrum(E, dest, L, n.lane, at, vol, null, 0, 0); } catch (e) {}
+          const lk = (Array.isArray(L.instrument.laneKits) && L.instrument.laneKits[n.lane]) || L.instrument.kit;   // 🥁 a kit per lane
+          // 🥁 the drum's own level, pan and (sample) envelope — identities when absent
+          const lfx = (L.part.rhythm && L.part.rhythm.laneFx && L.part.rhythm.laneFx[String(n.lane)]) || null;
+          const lvol = lfx && Number.isFinite(lfx.v) ? Math.max(1, Math.min(127, Math.round(vol * lfx.v / 100))) : vol;
+          const lpan = lfx && Number.isFinite(lfx.p) ? lfx.p | 0 : 0;
+          if (lfx && lfx.v === 0) continue;   // a drum at level 0 is silent, not "1"
+          if (lk === 'synth') {
+            // tune reaches a synth drum too (it only ever reached the sample arm)
+            try { _ambPlaySynthDrum(E, dest, L, n.lane, at, lvol, null, lpan, lfx && Number.isFinite(lfx.t) ? lfx.t | 0 : 0); } catch (e) {}
           } else {
+            const sp = { type: 'sample:' + lk, volume: lvol };
+            if (lpan) sp.pan = lpan;
+            if (lfx) { if (Number.isFinite(lfx.a)) sp.attack = lfx.a; if (Number.isFinite(lfx.d)) sp.decay = lfx.d; if (Number.isFinite(lfx.su)) sp.sustain = lfx.su; if (Number.isFinite(lfx.rl)) sp.release = lfx.rl; }
             try {
-              playNote(n.freq, { type: 'sample:' + L.instrument.kit, volume: vol },
+              playNote(n.freq, sp,
                 n.durMs, at, dest, undefined, E.laneIdx ? E.laneIdx() : undefined);
             } catch (e) {}
           }
@@ -8482,7 +8980,7 @@
             const prev = st._slideDeg;
             if (Number.isFinite(prev)) {
               const sms = _ambSlideMs({ slide: perfOf(L, 'slide') | 0 }, prev, n.deg,
-                () => vRnd(seedIdOf(L) ^ Math.round(at * 1000), 71));
+                () => vRnd(seedIdOf(L) ^ Math.round((at - (vb ? vb.d : 0)) * 1000), 71));   // ⏸ verbatim: the first unit's time
               if (sms) { params.glideMs = Math.max(params.glideMs || 0, sms); params.glideLayer = adsrShim(L); }
             }
             st._slideDeg = n.deg;
@@ -8493,7 +8991,7 @@
         // both write `params.detune`, so this must add rather than replace).
         if ((perfOf(L, 'motion') | 0) > 0) {
           const m3 = clamp(perfOf(L, 'motion') | 0, 0, 100) / 100;
-          const d3 = Math.round((vRnd(seedIdOf(L) ^ Math.round(at * 1000), 103) * 2 - 1) * 18 * m3);
+          const d3 = Math.round((vRnd(seedIdOf(L) ^ Math.round((at - (vb ? vb.d : 0)) * 1000), 103) * 2 - 1) * 18 * m3);
           params.detune = (Number.isFinite(params.detune) ? params.detune : 0) + d3;
         }
         // A HAND-EDITED NOTE'S OWN ENVELOPE AND GLIDE. After `_ambApplyAdsr`,
@@ -8512,6 +9010,23 @@
         // ▦ PER-NOTE PAN, BEND, SOUND, EFFECTS — playNote's own per-note fields
         // (v1's step params); each only when the note states it
         if (Number.isFinite(n.pan) && n.pan !== 0) params.pan = n.pan;
+        // ↔ SPREAD WIDTH — v1's rule (`_ambLayerPan`), which this emitter never had:
+        // in Spread mode `space` is a WIDTH, and each note lands somewhere across it.
+        // Without it every v2 note was emitted dead centre, so the strip's width gate
+        // (space/100 of the side signal) widened nothing — Spread played MONO at any
+        // width (Lessen, 2026-12-27: "Spread width doesn't seem to be working"). With
+        // core strips the note goes out at FULL width and the strip scales it live,
+        // exactly as v1 does. Seeded on (layer, onset, pitch) — never the shared
+        // stream — so a take replays. A drawn per-note pan still wins; 0 = mono.
+        else if (L.panMode !== 'pan' && (L.space | 0) > 0) {
+          let full = false;
+          try { full = typeof _ambStripWidthLive === 'function' && _ambStripWidthLive(L); } catch (e) {}
+          const w = full ? 100 : clamp(L.space | 0, 0, 100);
+          // seeded on the place IN THE CYCLE, so a pass replays its positions exactly
+          const r = vRnd(((seedIdOf(L) * 9176) ^ Math.round(((n.at || 0) - (Number.isFinite(cs) ? cs : 0)) * 1000) ^ (Math.round(n.freq || 0) * 131)) >>> 0, 223);
+          const pv = Math.round((r * 2 - 1) * w);
+          if (pv !== 0) params.pan = pv;
+        }
         if (Number.isFinite(n.bend) && n.bend !== 0) params.bend = { semitones: n.bend, atFraction: Number.isFinite(n.bendAt) ? n.bendAt / 100 : 1 };
         if (typeof n.tone === 'string' && n.tone) params.type = n.tone;
         if (n.fx && typeof n.fx === 'object') {
@@ -10371,6 +10886,25 @@
             });
             L.partN = rgs.length;
             Object.keys(L.parts).forEach((k) => { if (!pis[k]) delete L.parts[k]; });
+            // FOLLOWING PARTS: refresh the leader, then hand every following record
+            // its fitted copy of the leader (see `recFollows`)
+            const iceSig = recSig(L.partAll);
+            if (!recFollows(L, L.part, iceSig) && recHasContent(L.part)) L.plead = L.partFor | 0;
+            else if (Number.isFinite(L.plead)) {
+              const lr = L.parts[String(L.plead | 0)];
+              if ((L.plead | 0) !== (L.partFor | 0) && !(lr && recHasContent(lr) && !recFollows(L, lr, iceSig))) delete L.plead;
+            }
+            const ld = leaderOf(L, iceSig);
+            if (ld) rgs.forEach((rg) => {
+              const pi = (rg && Number.isFinite(rg.pi)) ? (rg.pi | 0) : 0;
+              if (pi === (L.partFor | 0) || pi === ld.pi) return;
+              const rec = L.parts[String(pi)];
+              if (!rec || !recFollows(L, rec, iceSig)) return;
+              const f = JSON.parse(JSON.stringify(ld.rec));
+              delete f._flw; delete f._own;
+              fitTo(f, pi);
+              FOLLOW.set(rec, f);
+            });
           }
         } catch (e) {}
         if (!Object.keys(L.parts).length) delete L.parts;
@@ -10675,13 +11209,43 @@
     // parts included), and disengaging brings it BACK. Un-diverged parts play
     // their own copy, so what a part plays never depends on which one is
     // selected for editing.
+    partStates: partStatesFn,
+    // ALL PARTS: every other part follows the edited one (their own content goes)
+    partFollowAll: (E, L) => {
+      if (!L || !Number.isFinite(L.partFor)) return false;
+      if (L.part) { delete L.part._flw; delete L.part._own; }
+      // a fresh snapshot of what plays now: the copies the reconciler makes from it
+      // equal it, so they follow, and the next edit makes this part their leader
+      try { L.partAll = JSON.parse(JSON.stringify(L.part)); } catch (e) {}
+      delete L.parts; delete L.plead;
+      try { E.getCfg(); } catch (e) {}
+      return true;
+    },
+    // THIS PART ONLY: bind to `pi` if needed, and every OTHER part keeps what it
+    // plays now as its own, so editing this one changes nothing elsewhere
+    partOwnOthers: (E, L, pi) => {
+      if (!L || !L.part) return false;
+      if (!Number.isFinite(L.partFor)) window._v2.partSelect(E, L, pi | 0);   // engine half: no bare V2 here
+      try { E.getCfg(); } catch (e) {}
+      const iceSig = recSig(L.partAll), ld = leaderOf(L, iceSig);
+      Object.keys(L.parts || {}).forEach((k) => {
+        const rec = L.parts[k]; if (!rec || typeof rec !== 'object') return;
+        const f = FOLLOW.get(rec);
+        if (f && ld && recFollows(L, rec, iceSig)) L.parts[k] = Object.assign(JSON.parse(JSON.stringify(f)), { _own: 1 });
+        else rec._own = 1;
+      });
+      if (L.part) { delete L.part._flw; L.part._own = 1; }
+      L.plead = L.partFor | 0;
+      try { E.getCfg(); } catch (e) {}
+      return true;
+    },
     partSelect: (E, L, pi) => {
       if (!L || !L.part) return false;
       const clone2 = (o) => JSON.parse(JSON.stringify(o));
       if (pi == null) {
         if (!Number.isFinite(L.partFor)) return false;
         if (L.partAll && typeof L.partAll === 'object') L.part = L.partAll;
-        delete L.partAll; delete L.parts; delete L.partFor;
+        delete L.partAll; delete L.parts; delete L.partFor; delete L.plead;
         try { E.getCfg(); } catch (e) {} return true;
       }
       pi = pi | 0;
@@ -10699,10 +11263,22 @@
         try { E.getCfg(); } catch (e) {} return true;
       }
       if (!L.parts || typeof L.parts !== 'object') L.parts = {};
+      let bPi = 0; try { bPi = +_ambLenPartBars(E.getCfg(), pi) || 0; } catch (e) {}
       L.parts[String(cur)] = L.part;
       const nx = L.parts[String(pi)];
-      L.part = (nx && typeof nx === 'object' && recHasContent(nx)) ? nx
-        : clone2(iceOf(L) || L.part);
+      // A FOLLOWING PART OPENS ON THE LEADER'S CONTENT (fitted), marked with what
+      // it was handed so it keeps following until somebody edits it
+      let next = null;
+      if (nx && typeof nx === 'object' && recFollows(L, nx)) {
+        const ld = leaderOf(L);
+        if (ld && ld.pi !== pi) {
+          next = clone2(ld.rec); delete next._flw; delete next._own;
+          if (bPi > 0) next.bars = clamp((typeof _ambSnapBars === 'function') ? _ambSnapBars(bPi) : Math.round(bPi * 48) / 48, 0.125, 64);
+          next._flw = recSig(next);
+        }
+      }
+      if (!next) next = (nx && typeof nx === 'object' && recHasContent(nx)) ? nx : clone2(iceOf(L) || L.part);
+      L.part = next;
       delete L.parts[String(pi)];
       L.partFor = pi;
       try { E.getCfg(); } catch (e) {}
@@ -12985,6 +13561,13 @@
   // drag redraws on every move — so mid-drag it would hand the finger's index
   // to a different note. A drag redraws exactly as it always did.
   V2.dragging = () => !!DRAG;
+  // THE ⌗ ROLL EDITOR'S LAYER, for the emitter's `editorOwns` (the other half
+  // cannot see `FULL`); null when it is closed. The ▦ Pattern editor publishes
+  // its own through `_patternEditorState`.
+  V2._fullEditorId = () => (FULL ? (FULL.id | 0) : null);
+  // …and the part's own clock origin, so the Pattern editor's picture of a
+  // rule-driven grid asks the chords its playback will (see `chordAnchor`).
+  V2.chordAnchor = (E, cfg, L) => chordAnchor(E, cfg, L, false, 0);
   // ── WHICH BANKED TAKE IS PLAYING (2026-10-07, user: "how does user know which take
   // in bank is playing") ──────────────────────────────────────────────────────
   // While the transport runs, the pass you are HEARING (the drawing's own sounding
@@ -16179,7 +16762,16 @@
     const cs = w && Number.isFinite(w.cs) ? w.cs : null;
     const cyc = w && w.cyc > 0 ? w.cyc : null;
     if (cs == null || cyc == null) return;
-    let f = ((now - cs) / cyc) % 1; if (f < 0) f += 1;
+    // THE WINDOW'S OWN START IS THE GUARD, NOT `startAt` (2026-10-20, measured). ▶
+    // fast-forwards the clock to the part you are on by moving every anchor into the
+    // PAST, so `now >= startAt` holds from the press — and `heldWindowAt` answers the
+    // part about to sound for a moment BEFORE it begins, so `now - cs` is NEGATIVE
+    // and the `% 1` wrap put the column on the LAST steps of the cycle (measured: lit
+    // step 29, then 31, 0.08 s after the press, 0.3 s before the first note; a whole
+    // bar of it with a count-in). "The playhead starts, then the music starts, and
+    // it is not what I wrote" — because the steps it lit belonged to the PREVIOUS
+    // pass. A window that has not begun lights nothing; the negative wrap is gone.
+    const f = (now < cs) ? -1 : ((now - cs) / cyc) % 1;
     // ── NOTHING LIGHTS BEFORE THE FIRST NOTE SOUNDS ────────────────────
     // user, 2026-09-24: "playhead starts and then music starts shortly after so
     // it's out of sync".
@@ -16209,7 +16801,7 @@
     // asked `ps &&` only as a null-guard on the COMPARISON, so the one state it
     // let through was the very state it exists to catch. One rule for every
     // playhead: no anchor, or not yet reached, means nothing lit.
-    if (!ps || !Number.isFinite(ps.startAt) || now < ps.startAt) {
+    if (!ps || !Number.isFinite(ps.startAt) || now < ps.startAt || f < 0) {
       if (wrap._phStep !== null) {
         wrap._phStep = null;
         wrap.querySelectorAll('.v2-cell.playing, .v2-lanecell.playing')
@@ -16273,7 +16865,13 @@
       if (!ps || !Number.isFinite(ps.startAt) || now < ps.startAt) return null;
       const w = V2.cycleWindowAt(L, E, cfg, now, ps);
       if (!w || !Number.isFinite(w.cs) || !(w.cyc > 0)) return null;
-      let f = ((now - w.cs) / w.cyc) % 1; if (f < 0) f += 1;
+      // A WINDOW THAT HAS NOT BEGUN HAS NO POSITION (see `stepsPlayhead`): after ▶'s
+      // fast-forward `startAt` is in the past, and the held window is the part ABOUT to
+      // sound — `now - cs` negative, which the old `% 1` wrap turned into the last
+      // steps of the previous pass. Measured 2026-10-20: step 29 lit 0.08 s after the
+      // press, the first note 0.3 s later on step 0.
+      if (now < w.cs) return null;
+      const f = ((now - w.cs) / w.cyc) % 1;
       return { f, pass: Math.round(w.cs * 1000), cyc: w.cyc, pi: Number.isFinite(w.pi) ? w.pi : -1 };
     } catch (e) { return null; }
   };
@@ -18500,6 +19098,43 @@
     return (E._v2Phase && E._v2Phase[key]) || null;
   }
   // …and the progression clock with it (per-part layers resolve their pass from it).
+  // THE DRAWING SAYS WHETHER IT IS SOUNDING: data-sounds="on" while the content
+  // shown is what plays, "off" while the transport runs but this content is not
+  // heard (the reason rides in the title), absent while stopped. Written only on
+  // a change, because this runs every frame.
+  function markSounds(vz, v, why) {
+    const cur = vz.getAttribute('data-sounds') || '';
+    const t = v === 'off' ? 'Not playing \u2014 ' + (why || 'another part is playing') : '';
+    if (cur === v && (vz.getAttribute('title') || '') === t) return;
+    if (!v) { vz.removeAttribute('data-sounds'); vz.removeAttribute('title'); return; }
+    vz.setAttribute('data-sounds', v);
+    if (t) vz.setAttribute('title', t); else vz.removeAttribute('title');
+  }
+  // WHICH PART A HELD DRAWING SHOWS: a per-part layer's own part, otherwise the
+  // part the Part strip holds. -1 when the area has no parts.
+  function shownPartOf(L, E, cfg) {
+    try {
+      if (!cfg || !cfg.prog || !(cfg.prog.chords || []).length || typeof _ambGridRanges !== 'function') return -1;
+      if (Number.isFinite(L && L.partFor)) return L.partFor | 0;
+      return (typeof _ambCurPartNow === 'function') ? (_ambCurPartNow(E, cfg, _ambGridRanges(cfg) || []) | 0) : -1;
+    } catch (e) { return -1; }
+  }
+  // WHICH PART IS SOUNDING at audible time `at` — the arrangement clock first,
+  // the layer's own window as the fallback. -1 when unknown.
+  function soundingPartAt(E, cfg, at, w) {
+    try {
+      const pc = (typeof _ambPartChordAt === 'function') ? _ambPartChordAt(E, cfg, at) : null;
+      if (pc && Number.isFinite(pc.pi) && pc.pi >= 0) return pc.pi | 0;
+    } catch (e) {}
+    return (w && Number.isFinite(w.pi) && w.pi >= 0) ? (w.pi | 0) : -1;
+  }
+  function partWhy(cfg, shown, heard) {
+    let hn = 'part ' + (heard + 1);
+    try { if (typeof _ambPartLabel === 'function') hn = _ambPartLabel(cfg, heard) || hn; } catch (e) {}
+    return 'you are viewing part ' + (shown + 1) + ' while ' + hn + ' plays';
+  }
+  V2.soundingPart = (E, cfg, at) => soundingPartAt(E, cfg, Number.isFinite(at) ? at : audibleNow(), null);   // audible clock by default
+  V2.shownPart = (L, E, cfg) => shownPartOf(L, E, cfg);
   function vizFrame(E) {
     if (!E) return;
     if (typeof _ambAsAudibleArea === 'function') return _ambAsAudibleArea(E, () => vizFrame0(E));
@@ -18525,6 +19160,7 @@
           .forEach((c1) => c1.classList.remove('playing'));
         g0._phStep = null;
       });
+      host.querySelectorAll('.v2-partviz[data-sounds]').forEach((v0) => markSounds(v0, ''));
       return;
     }
     let cfg = null; try { cfg = E.getCfg(); } catch (e) {}
@@ -18547,7 +19183,41 @@
       // per cycle for a picture nobody can see. Showing it re-renders, which
       // repaints it, so there is no stale frame to come back to.
       if (vizHidden(L)) return;
-      if (V2.formOf(L) === 'steps') { try { stepsPlayhead(card, L, E, cfg, now); } catch (e) {} return; }
+      // ── IS WHAT THIS CARD SHOWS ACTUALLY PLAYING? (2026-11-25, user: "playhead
+      // should only appear on content that is actually playing … add color coding
+      // to the content itself"). Not when the layer is silenced, and not when the
+      // card holds a different part from the one sounding (✎ Edit on part 1 while
+      // part 2 plays). One answer drives BOTH the playhead and the drawing's state,
+      // for the roll and the step grid alike: the step grid used to skip the part
+      // test and swept a playhead over a part nobody was hearing.
+      // THE PART ON SCREEN MUST BE THE PART SOUNDING, for EVERY layer. The first
+      // cut asked `vizFollows`, which waves through a layer with one content
+      // everywhere, so a held part 1 swept a playhead while part 2 played
+      // (user: "playhead still showing on content that is not playing").
+      let sounds = !!L.on, why = sounds ? '' : 'this layer is silenced';
+      if (sounds) {
+        let w0 = null;
+        try { w0 = V2.cycleWindowAt(L, E, cfg, now, heardPhase(E, 'v2:' + id)); } catch (e) {}
+        try { if (w0 && !vizFollows(L, E, cfg, w0.cs, w0.pi)) sounds = false; } catch (e) {}
+        if (vizMode(L) === 'edit') {
+          const shown = shownPartOf(L, E, cfg), heard = soundingPartAt(E, cfg, now, w0);
+          if (shown >= 0 && heard >= 0 && shown !== heard) sounds = false;
+          if (!sounds) why = partWhy(cfg, shown, heard);
+        } else if (!sounds) why = 'another part is playing';
+      }
+      const vz = card.querySelector('.v2-partviz');
+      if (vz) markSounds(vz, sounds ? 'on' : 'off', why);
+      if (V2.formOf(L) === 'steps') {
+        if (sounds) { try { stepsPlayhead(card, L, E, cfg, now); } catch (e) {} }
+        else {
+          const g0 = card.querySelector('.v2-partsteps');
+          if (g0 && g0._phStep != null) {
+            g0.querySelectorAll('.v2-cell.playing, .v2-lanecell.playing').forEach((c1) => c1.classList.remove('playing'));
+            g0._phStep = null;
+          }
+        }
+        return;
+      }
       const cv = card.querySelector('.v2-vizcv');
       const ph = card.querySelector('.v2-vizph');
       if (!cv || !ph || !ph.getContext) return;
@@ -18562,6 +19232,7 @@
           ph._on = false;
         }
       };
+      if (!sounds) { clear(); return; }
       if (!geo || !st || !Number.isFinite(st.startAt) || !(cyc > 0) || now < st.startAt) { clear(); return; }
       // the same window the tick walks and the drawing drew
       let cs = 0, cycNow = cyc;
@@ -20319,7 +20990,7 @@
   function toneOptions(cur) {
     try {
       if (typeof _ambToneOptions === 'function') {
-        const list = _ambToneOptions();
+        const list = _ambToneOptions(cur);   // `cur` keeps a clip this layer already plays (flagged)
         if (Array.isArray(list) && list.length) {
           return list.map(o => '<option value="' + esc(o.value) + '"' +
             (cur === o.value ? ' selected' : '') + '>' + esc(o.label || o.value) + '</option>').join('');
@@ -21134,7 +21805,12 @@
   function cardHtml(L) {
     const vpi = (L && Number.isFinite(L.partFor) && (L.parts || L.partAll)) ? (L.partFor | 0) : -1;
     const cfgV = vpi >= 0 ? _cfgOf() : null;
-    return (cfgV && V2.withPartMeter) ? V2.withPartMeter(cfgV, vpi, () => cardHtmlRaw(L)) : cardHtmlRaw(L);
+    const html = (cfgV && V2.withPartMeter) ? V2.withPartMeter(cfgV, vpi, () => cardHtmlRaw(L)) : cardHtmlRaw(L);
+    // BLOOM V3 (25-bloom-v3.js) lays its simplified face over the same card, so
+    // every v2 control stays reachable behind it and every delegated handler
+    // still resolves the layer through `.v2-layer[data-v2id]`.
+    try { if (window._bloomV3 && window._bloomV3.on()) return window._bloomV3.decorate(L, html); } catch (e) {}
+    return html;
   }
   function cardHtmlRaw(L) {
     const i = L.instrument, p = L.part, r = p.rhythm || {}, t = p.pitch || {}, sh = p.shape || {};
@@ -25554,19 +26230,35 @@
                       ? _ambPartLabelShort(c0, L.partFor | 0) : pfull) || pfull;
                   } catch (e) { pnm = ''; pfull = ''; }
                 }
-                return '<span class="v2-pop-pair">' +
-                  '<button type="button" class="v2-pop-pp' + (pp2 ? ' on' : '') + '"' +
-                    (pp2 && typeof _ambPartAttr === 'function' ? _ambPartAttr(L.partFor | 0) : '') + ' ' +
-                    'title="' + (pp2
-                      ? esc('Per part \u2014 each arrangement part has its own content for this layer. ' +
-                          (pfull ? 'You are editing ' + pfull + ' \u2014 pick another in the Part strip above the layers. ' : '') +
-                          'Tap to go back to one content everywhere (the filed parts are dropped, it asks first).')
-                      : 'One content \u2014 this layer plays the same content in every part. Tap to give each part its own (nothing changes until a part diverges).') + '">' +
-                    (pp2 ? '\u25eb Per part' + (pnm ? ' \u00b7 ' + esc(pnm) : '') : '\u25ad Everywhere') + '</button>' +
+                // ── THE PARTS ROW (2026-11-25) — replaces the ◫ Per part pill. One chip
+                // per part saying what that part PLAYS for this layer: the same
+                // content everywhere, the part you are editing, a part that follows
+                // another, its own content, or silence. Tap a part to edit it (every
+                // layer moves to it, as the Part strip does); All parts makes every
+                // part play this content.
+                let sts = [];
+                try { if (typeof _masterEng !== 'undefined' && _masterEng && V2.partStates) sts = V2.partStates(_masterEng, L) || []; } catch (e) { sts = []; }
+                const allOn = !pp2 || (sts.length > 0 && sts.every((x) => x.st === 'edit' || x.st === 'follow'));
+                const subOf = (x) => x.st === 'all' ? 'same'
+                  : x.st === 'edit' ? (x.follows != null ? 'editing · like ' + (x.follows + 1) : (x.empty ? 'editing · empty' : 'editing'))
+                  : x.st === 'follow' ? 'like ' + (x.lead + 1)
+                  : x.st === 'own' ? 'own' : 'silent';
+                const tipOf = (x) => x.st === 'all' ? 'Plays the same content as every part. Tap to give part ' + (x.pi + 1) + ' its own and edit it.'
+                  : x.st === 'edit' ? 'You are editing part ' + (x.pi + 1) + '.'
+                  : x.st === 'follow' ? 'Plays part ' + (x.lead + 1) + '’s content, fitted to this part. Tap to edit it — it follows until you change it.'
+                  : x.st === 'own' ? 'Has content of its own. Tap to edit it.'
+                  : 'Plays nothing for this layer. Tap to edit it.';
+                return '<span class="v2-pop-pair v2-partrow">' +
+                  (sts.length ? '<button type="button" class="v2-prt v2-prt-all' + (allOn ? ' on' : '') + '" data-prt="all" aria-pressed="' + allOn + '" ' +
+                    'title="' + esc(pp2 ? 'Make every part play the content of the part you are editing' : 'One content plays in every part') + '">' +
+                    '<span class="v2-prtn">All parts</span></button>' +
+                  sts.map((x) => '<button type="button" class="v2-prt v2-prt-' + x.st + (x.st === 'edit' ? ' on' : '') + '" data-prt="' + x.pi + '"' +
+                    (typeof _ambPartAttr === 'function' ? _ambPartAttr(x.pi) : '') + ' aria-pressed="' + (x.st === 'edit') + '" title="' + esc(tipOf(x)) + '">' +
+                    '<span class="v2-prtn">' + (x.pi + 1) + '</span><span class="v2-prts">' + esc(subOf(x)) + '</span></button>').join('') : '') +
                   '<button type="button" class="v2-pop-sync" ' +
-                    'title="Match this layer\u2019s length to one pass of ' + (pp2 ? esc(pfull || 'the current part') : 'the changes') +
-                    ' \u2014 it says which part, and you choose how the notes and the bars come along">' +
-                    '\u21c4 Sync</button>' +
+                    'title="Match this layer’s length to one pass of ' + (pp2 ? esc(pfull || 'the current part') : 'the changes') +
+                    ' — it says which part, and you choose how the notes and the bars come along">' +
+                    '⇄ Sync</button>' +
                 '</span>';
               })()
             : '') +
@@ -26829,6 +27521,38 @@
         reanchorSoon(ctx.L.id);
         try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {}
       };
+      // ── BLOOM V3's WRITER ──────────────────────────────────────────────
+      // V3's macros (Busy / Loose / Wander, sound, FX characters, role rules)
+      // write SEVERAL fields per gesture. They go through this exactly as a
+      // `.v2-f` edit does — one held normalize, the gate, the live reanchor,
+      // the save — plus the live FX / pan / level pushes the input path makes.
+      // `fields` = { 'dotted.path': value }; `undefined` deletes the key.
+      V2.v3Set = (id, fields) => editHold(() => {
+        const cfg = E.getCfg();
+        const L = (cfg && Array.isArray(cfg.layers)) ? cfg.layers.find((x) => x && (x.id | 0) === (id | 0) && x.part) : null;
+        if (!L) return false;
+        Object.keys(fields || {}).forEach((f) => {
+          const v = fields[f];
+          if (v === undefined) {
+            const ks = f.split('.'), last = ks.pop();
+            const o = ks.reduce((a2, k) => (a2 == null ? a2 : a2[k]), L);
+            if (o && typeof o === 'object') delete o[last];
+          } else setPath(L, f, v);
+        });
+        const card = h.querySelector('.v2-layer[data-v2id="' + (L.id | 0) + '"]');
+        commit({ L, card });
+        const cfg2 = E.getCfg();
+        const L2 = cfg2.layers.find((x) => x && (x.id | 0) === (id | 0)) || L;
+        const key = 'v2:' + (L2.id | 0);
+        try {
+          if (typeof _ambLiveApplyOK === 'function' && _ambLiveApplyOK(E)) {
+            if (typeof _ambApplyLayerFx === 'function') _ambApplyLayerFx(key, L2);
+            if (typeof _ambApplyLayerPan === 'function') _ambApplyLayerPan(key, L2);
+          }
+          if ('level' in (fields || {}) && typeof _ambSyncLevelUI === 'function') _ambSyncLevelUI(E, key, L2.level);
+        } catch (e) {}
+        return true;
+      });
       // A `<select>` DOES NOT RELIABLY FIRE `input` EVERYWHERE. `fxPick` — the
       // only other select on this card driven by delegation — has been bound to
       // BOTH events all along, and the two selects added since (⇢ Spread order,
@@ -28701,6 +29425,33 @@
           } catch (e) {
             try { if (typeof showToast === 'function') showToast('That editor did not open \u2014 ' + ((e && e.message) || e)); } catch (x) {}
           }
+          return;
+        }
+        // THE PARTS ROW — a part chip edits that part (binding the layer per part
+        // if it was one content everywhere); All parts makes every part follow
+        const prt = t.closest && t.closest('.v2-prt');
+        if (prt) {
+          const ctx = layerOf(prt); if (!ctx) return;
+          const w = prt.getAttribute('data-prt');
+          if (w === 'all') {
+            if (!Number.isFinite(ctx.L.partFor)) return;
+            window.uiConfirm('Every part plays this content?\n\nParts with content of their own will play the part you are editing instead, fitted to their length and chords.').then((ok) => {
+              if (!ok) return;
+              const c2 = prt.isConnected ? layerOf(prt) : null; if (c2) { ctx.L = c2.L; ctx.card = c2.card; }
+              V2.partFollowAll(E, ctx.L);
+              commit(ctx); h._sig = ''; V2.render(E);
+            });
+            return;
+          }
+          const pi = w | 0;
+          if (!Number.isFinite(ctx.L.partFor)) { V2.partSelect(E, ctx.L, pi); commit(ctx); }
+          try {
+            const cpEl = document.getElementById((E.idPrefix || 'mix-bloom-') + 'curpart');
+            if (typeof _ambCurPartPick === 'function') _ambCurPartPick(E, cpEl, pi);
+          } catch (e) {}
+          try { if (V2.setViewMode && V2.viewMode && V2.viewMode() !== 'edit') V2.setViewMode('edit'); } catch (e) {}
+          try { if (typeof window._ambCurPartRefresh === 'function') window._ambCurPartRefresh(E); } catch (e) {}
+          h._sig = ''; V2.render(E);
           return;
         }
         const ppt = t.closest && t.closest('.v2-pop-pp');   // the head pill is the only door
@@ -31491,8 +32242,14 @@
       // that has no changes at all (measured: `partFor: 0` with `prog.on`
       // false). The app's own rule for when a part exists is the one used
       // here: with chords, "Part 1 IS the changes".
+      // A NEW LAYER STARTS EVERYWHERE (2026-11-25). Binding it to the current part
+      // at birth froze an EMPTY snapshot for every other part, so whatever Generate
+      // wrote next reached one part and the rest stayed silent ("content is not
+      // playing for second part"). One content plays in every part until the user
+      // asks a part to differ (the card's parts row, or Generate's "This part").
+      const NEW_LAYERS_PER_PART = false;
       const pr0 = cfg && cfg.prog;
-      const haveParts = !!(pr0 && pr0.on && (pr0.chords || []).length);
+      const haveParts = NEW_LAYERS_PER_PART && !!(pr0 && pr0.on && (pr0.chords || []).length);
       const rgs = haveParts ? partRangesOf(E).filter((x) => x && x.bars > 0) : [];
       if (L && rgs.length) {
         let pi = -1;

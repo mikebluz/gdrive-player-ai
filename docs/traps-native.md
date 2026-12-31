@@ -55,6 +55,15 @@
   it needs the phone UNLOCKED) scrolls past as a clean run. **Confirm an install by the `App installed`
   line, never by the exit code.** The same flakiness hits `devicectl`: a copy or a build often needs
   two or three attempts before the device answers.
+- **A PLAYER STOP ON THE PHONE HAS TWO LOGS, READ TOGETHER.** `Documents/player-lifeline.json` (what the
+  element and the Player did) and `Documents/session-log.json` (what CoreAudio did: interruptions WITH
+  reason, route changes, mixable switches), both harvested with `devicectl device copy`, laid side by
+  side by timestamp. In the lifeline a `pause:user` with `hid:true` is NOT a thumb — with the screen off
+  the only way into `pause()` is the lock-screen `mediaSession` handler, so it is a pause COMMAND from
+  outside (headphones, ear detection, a Bluetooth route drop — WebKit delivers `oldDeviceUnavailable` as
+  one); since 2026-11-03 a `remote:pause` mark precedes it. A bare `pause` is the phone pausing the
+  element itself (a session interruption). Neither is the web process dying — that is a heartbeat with
+  nothing after it.
 - **`pagehide` tears the media pipeline down** (mute → pause → strip src → `load()`), because a
   navigated-away page's renderer keeps draining a dead feed. It never fires on a plain background —
   that IS the keep-alive design.
@@ -232,6 +241,10 @@
   −40 dB copy was all that sounded while the ring primed ("starts very quiet, then jumps") and ran
   up to 2 s ahead of the real output. Keep the tone context's stream CONSUMED (a zero-gain path to
   the element) or WebKit suspends it at lock.
+- **The 25 Hz keep-alive is AUDIBLE as a hum on headphones, earbuds and BT speakers at −26 dB** (user
+  report 2026-12-10: "a low frequency hum … cuts out when I close the app"). It is now at −40 dB, the
+  floor measured to still pass WebKit's audible test (−74 dB failed). Never raise it again without
+  listening on headphones.
 - **THE LOCK GLITCH WAS A GAIN DUCK UPSTREAM OF THE RING, NOT THE RING (found 2026-09-28, after a day
   of tuning the ring).** `raw.onstatechange → running` snaps `maskGain` to 0 and ramps it back over
   80 ms unless `nativeArmed` — and only the MSE branch set `nativeArmed`, so once MSE went

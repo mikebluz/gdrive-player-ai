@@ -192,7 +192,7 @@
       const url = URL.createObjectURL(wavBlob);
       const urls = { 'C4': url };
       const sampler = new Tone.Sampler({ urls, release: 1 }).connect(globalSendTap);
-      sampleSamplers.set(id, { sampler, name: name || id, rootNote: 'C4', imported: true, urls });
+      sampleSamplers.set(id, { sampler, name: name || id, rootNote: 'C4', imported: true, group: 'Spoken renders', urls });
       // Persist so a frozen TEXT lane survives a reload (mirrors imported samples).
       if (typeof persistImportedSample === 'function') { try { persistImportedSample(id, name || id, wavBlob); } catch (e) {} }
       return id;

@@ -365,6 +365,7 @@
               rootNote,
               tuneCents,
               imported: true,
+              group: 'Your recordings',
               urls,
               padLoop: !!entry.padLoop,
             };

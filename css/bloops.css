@@ -12422,6 +12422,31 @@
     }
     .ambient-addpop .addpop-btn:hover { border-color: #9f7aea; color: #d6bcfa; }
     .ambient-addpop .addpop-btn:active { border-color: #b794f4; background: rgba(159,122,234,0.12); }
+    /* A TINTED entry wears its own hue (`--ak`, set inline by `_ambActionsPopover`)
+       on the border, the glyph and a faint wash, and its glyph comes from
+       `data-icon` through ::before — never as text, so textContent stays the
+       bare label the gates select by. Same pill, same size: a colour on the
+       house idiom, not new chrome. */
+    .ambient-addpop .addpop-btn.tinted {
+      gap: 8px; color: #e2e8f0;
+      border-color: color-mix(in srgb, var(--ak) 55%, #2d2d3f);
+      background: color-mix(in srgb, var(--ak) 10%, transparent);
+    }
+    .ambient-addpop .addpop-btn[data-icon]::before {
+      content: attr(data-icon); flex: none;
+      font-size: 1.05rem; line-height: 1; color: var(--ak, #a0aec0);
+      font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Apple Color Emoji', 'Segoe UI', sans-serif;
+    }
+    .ambient-addpop .addpop-btn.tinted:hover {
+      color: #fff; border-color: var(--ak);
+      background: color-mix(in srgb, var(--ak) 20%, transparent);
+    }
+    .ambient-addpop .addpop-btn.tinted:active { background: color-mix(in srgb, var(--ak) 30%, transparent); }
+    /* STACKED: one column, every button the full width, glyph then label from the left */
+    .ambient-addpop.addpop-stacked { width: min(420px, 94vw); }
+    .ambient-addpop.addpop-stacked .addpop-body { grid-template-columns: 1fr; gap: 8px; }
+    .ambient-addpop.addpop-stacked .addpop-btn { min-height: 50px; justify-content: flex-start; padding: 8px 18px; font-size: 0.95rem; }
+    .ambient-addpop.addpop-stacked .addpop-btn[data-icon]::before { width: 26px; text-align: center; font-size: 1.15rem; }
     .ambient-addpop .addpop-btn.danger {
       grid-column: 1 / -1;
       border-color: rgba(252,129,129,0.42); color: #fc8181; background: transparent;
@@ -18610,3 +18635,119 @@ button.sch-passlab:hover, button.sch-passlab.on { border-color: #4b3b78; backgro
   padding: 14px 26px; border-radius: 18px; background: rgba(15, 42, 40, 0.94); border: 2px solid #2dd4bf; color: #cffaf3;
   font: 800 2rem 'Segoe UI', sans-serif; letter-spacing: 1px; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,.5);
   white-space: nowrap; max-width: calc(100vw - 32px); box-sizing: border-box; text-align: center; }
+
+/* ── BLOOM V3 — the simplified face (25-bloom-v3.js) ───────────────────────
+   Built from the v2 card's own tokens: .ambient-seg chips, .ambient-hint text,
+   .ambient-sl sliders, the purple selection. Everything wraps; nothing scrolls
+   sideways. The v2 card body follows under "Every setting", untouched. */
+.v3-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; min-width: 0; }
+.v3-verlink { color: #b794f4; text-decoration: underline; }
+.v3-face { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; min-width: 0; }
+.v3-sec { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid #2d2d3f; border-radius: 10px; background: rgba(255,255,255,0.02); min-width: 0; }
+.v3-h { font-family: 'Segoe UI', sans-serif; font-size: 0.8rem; font-weight: 700; color: #d6d6ea; }
+.v3-sub { margin-top: 6px; }
+.v3-hrow { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.v3-roles, .v3-seg { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.v3-roles .ambient-seg, .v3-seg .ambient-seg { min-height: 34px; }
+.v3-seg .ambient-seg { flex: 1 1 0; min-width: 0; }
+.v3-mac { display: grid; grid-template-columns: 64px minmax(0, 1fr) 30px; align-items: center; column-gap: 8px; min-width: 0; }
+.v3-mac .v3-what { grid-column: 2 / 4; }
+.v3-maclab { font-family: 'Segoe UI', sans-serif; font-size: 0.75rem; font-weight: 600; color: #c9c9e0; min-width: 0; overflow-wrap: anywhere; }
+.v3-macval { font-family: 'Segoe UI', sans-serif; font-size: 0.72rem; color: #9a9ab8; text-align: right; font-variant-numeric: tabular-nums; }
+.v3-range { width: 100%; min-width: 0; }
+.v3-custom { color: #f6ad55; font-weight: 600; font-size: 0.68rem; }
+.v3-teal { color: #4fd1c5; }
+.v3-newtake { align-self: flex-start; }
+.v3-fxgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.v3-fx { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; min-height: 44px; padding: 6px 10px;
+  border: 1px solid #2d2d3f; border-radius: 10px; background: transparent; color: #c9c9e0; cursor: pointer; min-width: 0; }
+.v3-fx.on { border-color: #9f7aea; background: rgba(159,122,234,0.12); }
+.v3-fx.v3-sel { border-color: #b794f4; background: rgba(159,122,234,0.26); }
+.v3-fxname { font-family: 'Segoe UI', sans-serif; font-size: 0.75rem; font-weight: 600; }
+.v3-rule, .v3-drive { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.v3-drive { border-top: 1px solid #2d2d3f; padding-top: 6px; }
+.v3-rulet { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.v3-rulename { font-family: 'Segoe UI', sans-serif; font-size: 0.75rem; font-weight: 600; color: #d6d6ea; }
+.v3-rulesw { flex: 0 0 auto; min-width: 52px; min-height: 34px; }
+.v3-rule .ambient-step-btn { margin-left: 4px; }
+.v3-untune { flex: 0 0 auto; color: #f6ad55; border-color: #6a5320; }
+.v3-every { font-family: 'Segoe UI', sans-serif; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #6b6b8a; margin-top: 4px; }
+.v3-area { display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-bottom: 10px; border: 1px solid #2d2d3f; border-radius: 10px; min-width: 0; }
+
+/* ── THE PARTS ROW (18-layer-v2, replaces the ◫ Per part pill) ─────────────
+   One chip per part: number on top, what that part plays under it. Wraps,
+   never scrolls. The editing part wears its part hue; a following part is
+   dashed; a silent part is dim with an amber line. */
+.v2-pop-pair.v2-partrow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; flex: 1 1 100%; min-width: 0; }
+.v2-partrow .v2-prt {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-width: 44px; min-height: 40px; padding: 3px 10px; border: 1px solid #2d2d3f; border-radius: 12px;
+  background: transparent; color: #a0aec0; cursor: pointer; font-family: 'Segoe UI', sans-serif;
+}
+.v2-partrow .v2-prtn { font-size: 0.78rem; font-weight: 700; line-height: 1.1; }
+.v2-partrow .v2-prts { font-size: 0.62rem; font-weight: 600; color: #8a8aa8; line-height: 1.1; white-space: nowrap; }
+.v2-partrow .v2-prt.on { border-color: #b794f4; color: #e9d8fd; background: rgba(159, 122, 234, 0.26); }
+.v2-partrow .v2-prt.on[data-part] { border-color: var(--pt, #b794f4); color: var(--pt, #e9d8fd); }
+.v2-partrow .v2-prt.on .v2-prts { color: #d6bcfa; }
+.v2-partrow .v2-prt-follow { border-style: dashed; }
+.v2-partrow .v2-prt-silent { opacity: 0.8; border-color: #6a5320; }
+.v2-partrow .v2-prt-silent .v2-prts { color: #f6ad55; }
+.v2-partrow .v2-prt-all { padding: 3px 12px; }
+.v2-partrow .v2-pop-sync { border-radius: 12px; min-height: 40px; margin-left: auto; }
+
+/* ── IS THIS CONTENT PLAYING? (vizFrame `markSounds`, 2026-11-25) ───────────
+   While the transport runs, every layer drawing says whether what it shows is
+   what you hear. Green ("playing", the app's sounding hue) or grey + amber
+   ("not playing": another part is sounding, or the layer is silenced; the
+   reason is in the drawing's title). Nothing changes while stopped. */
+.v2-partviz[data-sounds="on"] { border-color: #2f855a; }
+.v2-partviz[data-sounds="off"] { border-color: #6a5320; }
+.v2-partviz[data-sounds="off"] > :not(.v2-thumbbadge):not(.v2-fullbtn) { filter: grayscale(0.85) brightness(0.7); }
+.v2-partviz[data-sounds]::after {
+  position: absolute; top: 4px; right: 6px; z-index: 3; pointer-events: none;
+  padding: 1px 7px; border-radius: 8px; font-family: 'Segoe UI', sans-serif; font-size: 0.62rem; font-weight: 700;
+}
+.v2-partviz[data-sounds="on"]::after { content: 'playing'; color: #68d391; background: #0f2418; border: 1px solid #2f855a; }
+.v2-partviz[data-sounds="off"]::after { content: 'not playing'; color: #f6ad55; background: #1f1808; border: 1px solid #6a5320; }
+
+/* ── CREATE PROGRESSION: the Key row (2026-11-26) and a styled Cancel ──────
+   The key picker reuses Add part's `.ap2-keysel` pair; Cancel had no style
+   in this modal and rendered as a bare browser button beside Reroll. */
+.pg-keyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; min-width: 0; }
+.pg-keyrow .pg-seclab { flex: 0 0 auto; }
+.pg-keyrow .pg-keysame { color: #718096; font-size: 0.74rem; }
+.pg-modal .sm-cancel {
+  min-height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #2d2d3f;
+  background: transparent; color: #cbd5e0; font: 600 0.86rem 'Segoe UI', sans-serif; cursor: pointer;
+}
+@media (hover: hover) { .pg-modal .sm-cancel:hover { border-color: #9f7aea; color: #fff; } }
+
+/* ── ADD A PART: Built-in | Build my own, shown first (2026-11-26) ─────────
+   Two equal choices; picking one shows only its controls. The sheet keeps ONE
+   height whichever is showing (no resizing while in use), and inside Built-in
+   only the list gives way, as before. */
+.sm-modal.ap2:has(.ap2-how) { height: min(720px, 92vh); }
+.ap2-how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ap2-howbtn, .ap2-bigtool {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 64px; padding: 10px 12px;
+  border: 1px solid #3a3a5c; border-radius: 12px; background: #1b1b30; color: #ece8f8; text-align: left; cursor: pointer; min-width: 0;
+}
+.ap2-howbtn b, .ap2-bigtool b { font: 700 0.9rem 'Segoe UI', sans-serif; }
+.ap2-howbtn span, .ap2-bigtool span { font-size: 0.72rem; color: #a9a6c7; line-height: 1.35; overflow-wrap: anywhere; }
+.ap2-howbtn.on { border-color: #b794f4; background: rgba(159, 122, 234, 0.24); }
+@media (hover: hover) { .ap2-howbtn:hover, .ap2-bigtool:hover { border-color: #9f7aea; } }
+.ap2-pane { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; }
+.ap2-pane > * { flex-shrink: 0; }
+.ap2-pane > .ap2-list { flex-shrink: 1; }
+.ap2-own { justify-content: flex-start; }
+.ap2-howhint { padding: 4px 2px; }
+
+/* ── THE SHARED PROGRESSION BUILDER (`_pgMount`) — inline in ＋ Add part and
+   inside the Create progression overlay. In the sheet it scrolls within the
+   sheet's fixed height; tab labels wrap rather than overflow at 390px. */
+.ap2-own { overflow-y: auto; }
+.ap2-builder { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pg-ways .pg-tab { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.pg-pane { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pg-pane > .pg-reroll { align-self: flex-start; min-height: 40px; }
+.pg-roman { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 16px; }

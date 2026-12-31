@@ -89,12 +89,20 @@
     if (rw) { Object.keys(rw).forEach((k) => { out[k | 0] = ((rw[k] && rw[k].c) || []).map((r) => (r[2] ? [r[0] | 0, Math.max(1, r[1] | 0), r[2] | 0] : [r[0] | 0, Math.max(1, r[1] | 0)])); }); return out; }
     const E = E0 || (P && P.E), cfg = E.getCfg(), cells = cellsOf(L);
     let cyc = 4; try { cyc = V2.cycleSec(L, cfg); } catch (e) {}
+    // AT THE PART'S OWN CLOCK, not at zero: a rule's pitch is a function of the
+    // chord at the note's onset, and `cycleStart: 0` resolved a per-part layer
+    // against the top of the whole progression — so the grid drew (and the first
+    // edit WROTE INTO ROWS) pitches its playback, which starts at the part, never
+    // plays. The card's drawing asks `chordAnchor` for exactly this reason.
+    let cs0 = 0; try { cs0 = V2.chordAnchor ? (+V2.chordAnchor(E, cfg, L) || 0) : 0; } catch (e) { cs0 = 0; }
     let ns = [];
-    try { ns = V2.withEdit(() => V2.withTake(V2.pinOf(L), () => V2.notesFor(L, { E, cfg, key: 'v2:' + L.id, cycleStart: 0, cycleSec: cyc }))) || []; } catch (e) { ns = []; }
+    try { ns = V2.withEdit(() => V2.withTake(V2.pinOf(L), () => V2.notesFor(L, { E, cfg, key: 'v2:' + L.id, cycleStart: cs0, cycleSec: cyc }))) || []; } catch (e) { ns = []; }
     ns.forEach((n) => {
-      if (!(n && n.freq > 0 && n.at >= 0 && n.at < cyc)) return;
+      if (!(n && n.freq > 0)) return;
+      const nat = n.at - cs0;
+      if (!(nat >= 0 && nat < cyc)) return;
       const m = Math.round(69 + 12 * Math.log2(n.freq / 440));
-      const st = clamp(Math.round(n.at / cyc * cells), 0, cells - 1);
+      const st = clamp(Math.round(nat / cyc * cells), 0, cells - 1);
       const ln = clamp(Math.max(1, Math.round((n.durMs || 0) / 1000 / cyc * cells)), 1, cells - st);
       const row = out[m] || (out[m] = []);
       if (!row.some((q) => st < q[0] + q[1] && q[0] < st + ln)) row.push([st, ln]);
@@ -107,7 +115,9 @@
     const runs = pitchedRuns(L), rows = {};
     Object.keys(runs).forEach((m) => { if (runs[m].length) rows[String(m)] = { c: runs[m].map((r) => r.slice()) }; });
     L.part.pitch = Object.assign({}, L.part.pitch || {}, { kind: 'grid', rows });
-    L.part.rhythm = Object.assign({}, L.part.rhythm || {}, { kind: 'drawn' });
+    // …and STRAIGHT: what is written here plays as written (the Generate sheet's
+    // Plays ▸ Loose is the way to ask for wobble)
+    L.part.rhythm = Object.assign({}, L.part.rhythm || {}, { kind: 'drawn', straight: true });
   }
   function lanesOf(L) {
     const r = L.part.rhythm || (L.part.rhythm = {});
@@ -946,7 +956,7 @@
       else {
         // an EMPTY grid, not a rule: the pattern is drawn by hand from here
         L.part.pitch = Object.assign({}, L.part.pitch || {}, { kind: 'grid', rows: {} });
-        L.part.rhythm = Object.assign({}, L.part.rhythm || {}, { kind: 'drawn', cells: [] });
+        L.part.rhythm = Object.assign({}, L.part.rhythm || {}, { kind: 'drawn', cells: [], straight: true });
         if (L.part.pitch.stepFx) delete L.part.pitch.stepFx;
       }
       // the per-step plays / level / ratchet went with the steps they belonged to
@@ -967,8 +977,50 @@
       P.say = 'Writing to Voice ' + (P.voice + 1);
       paint(); return;
     }
+    // ONE LINE OF EVIDENCE PER ▶ (2026-10-20). Three fixes for "it plays something other
+    // than the grid, a bar late" were each measured correct on a fresh layer and each came
+    // back "not fixed" — with no record of what the user's own ▶ had scheduled. This writes
+    // it: 3 s after the press, what reached `playNote` (step:midi against the layer's own
+    // anchor) beside the rows' own onsets, with the clocks, to the flight log
+    // (`_bloopsLog`, harvestable from the phone) and the console. Diagnostic only.
+    const diagPlay = (L) => {
+      try {
+        const E = P.E, id = L.id | 0, key = 'v2:' + id, press = Tone.now(), orig = window.playNote;
+        if (typeof orig !== 'function') return;
+        const got = [];
+        window.playNote = function (f, params, dur, at) {
+          try { if (got.length < 64) got.push({ m: Math.round(69 + 12 * Math.log2(f / 440)), at: +at, k: window._ambEmitKey, t: params && params.type }); } catch (e) {}
+          return orig.apply(this, arguments);
+        };
+        setTimeout(() => {
+          try { if (window.playNote !== orig) window.playNote = orig; } catch (e) {}
+          try {
+            const cfg = E.getCfg(), L2 = (cfg.layers || []).find((x) => x && (x.id | 0) === id) || L;
+            const ps = E._v2Phase && E._v2Phase[key], anchor = ps && ps.startAt;
+            const cells = cellsOf(L2), cyc = V2.cycleSec(L2, cfg), stepS = cyc / cells;
+            const rel = (t) => (Number.isFinite(t) ? +(t - press).toFixed(3) : null);
+            const stepOf = (at) => (Number.isFinite(anchor) ? +((at - anchor) / stepS).toFixed(2) : null);
+            const rows = rowsOf(L2) || {}, want = [];
+            Object.keys(rows).forEach((m) => ((rows[m] && rows[m].c) || []).forEach((r) => want.push([r[0] | 0, m | 0])));
+            want.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+            const lanes = isKit(L2) ? lanesOf(L2).map((row) => (row || []).map((v, i) => (v ? i : -1)).filter((i) => i >= 0).slice(0, 8)) : null;
+            const mine = got.filter((n) => !n.k || n.k === key);
+            let st = null; try { st = _masterBloomState(); } catch (e) {}
+            const line = '[pe-play] build=' + (window.__BLOOPS_BUILD || 'web') + ' at=' + location.pathname +
+              ' layer=' + id + ' partFor=' + L2.partFor + ' curPart=' + E._curPart + ' playIdx=' + E._playIdx + ' activeIdx=' + (st && st.activeIdx) +
+              ' cells=' + cells + ' cyc=' + (+cyc).toFixed(3) + ' bars=' + L2.part.bars + ' kind=' + ((L2.part.pitch || {}).kind) + '/' + ((L2.part.rhythm || {}).kind) +
+              ' cold=' + E._coldStart + ' countIn=' + ((typeof getCountIn === 'function') && getCountIn()) + ' loop=' + E._partLoop + ' lock=' + !!E._passLock +
+              ' press→anchor=' + rel(anchor) + ' press→start=' + rel(E._playStartAt) + ' press→firstHeard=' + rel(E._firstHeardAt) + ' timer=' + !!E.timer +
+              ' rows=' + JSON.stringify(want.slice(0, 12)) + (lanes ? ' lanes=' + JSON.stringify(lanes) : '') +
+              ' heard=' + JSON.stringify(mine.slice(0, 12).map((n) => [stepOf(n.at), n.m, rel(n.at), n.t])) + ' other=' + (got.length - mine.length);
+            if (typeof window._bloopsLog === 'function') window._bloopsLog(line); else console.log(line);
+          } catch (e) { try { console.log('[pe-play] failed ' + (e && e.message)); } catch (x) {} }
+        }, 3000);
+      } catch (e) {}
+    };
     const xport = (want) => {                           // start / stop the transport; the face flips NOW
       if (want === playingNow()) return;
+      if (want) { try { const Ld = layer(); if (Ld) diagPlay(Ld); } catch (e) {} }
       // PLAY STARTS AT THE PART BEING EDITED (2026-10-19, user: "what plays back does not
       // match what's written; nothing plays for 2 bars, then something … not what I wrote").
       // ▶ starts the arrangement at its CURRENT part, which need not be the part this editor
@@ -1124,6 +1176,7 @@
   .pe-livest{font:800 12px 'Segoe UI',sans-serif;color:#8d8ab0;min-width:0;overflow-wrap:anywhere}
   .pe-livest.rec{color:#fb7185}
   .pe-st1.pe-now{box-shadow:inset 0 0 0 2px #5eead4;filter:brightness(1.22)}
+  .pe-ov[data-sounds="off"] .pe-st1{filter:grayscale(.85) brightness(.7)}
   .pe-st1.pe-sel{outline:3px solid #fff;outline-offset:-1px;z-index:2}
   .pe-st1.pe-chance{opacity:.5;background-image:repeating-linear-gradient(135deg,rgba(0,0,0,.25) 0 4px,transparent 4px 8px)}
   .pe-step{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:#17172b;border-top:1px solid #3a3a5c}
@@ -1230,15 +1283,39 @@
   function playheadLoop() {
     const tick = () => {
       if (!P) return;
-      let i = null;
+      let i = null, heard = false;
       try {
         const cfg = P.E._cfg || P.E.getCfg();
         const L = ((cfg && cfg.layers) || []).find((x) => x && x.id === P.id);
-        if (L && V2.stepNow) i = V2.stepNow(P.E, L, cellsOf(L));
+        // NOTHING LIT WHILE ANOTHER PART SOUNDS (2026-10-20, from the recording: the
+        // transport was in a 2-bar part whose record on this layer is empty, and the
+        // column swept this part's 64-cell grid at double speed over silence). The
+        // grid on screen is THIS part's; a column only means something when it sounds.
+        // …and a SILENCED layer has no playhead either: only content actually heard
+        if (L && L.on && V2.cyclePosNow) {
+          const at = V2.cyclePosNow(P.E, L, 0.016);
+          // the part on screen must be the part sounding, for EVERY layer: a layer
+          // with one content everywhere still shows the held part's grid
+          let ok = at && (!(at.pi >= 0) || !Number.isFinite(L.partFor) || at.pi === (L.partFor | 0));
+          if (ok && V2.shownPart && V2.soundingPart) {
+            const sh = V2.shownPart(L, P.E, cfg), hp = V2.soundingPart(P.E, cfg);
+            if (sh >= 0 && hp >= 0 && sh !== hp) ok = false;
+          }
+          if (ok) {
+            heard = true;
+            const st = cellsOf(L); i = Math.min(st - 1, Math.floor(at.f * st));
+          }
+        }
 
       } catch (e) { i = null; }
       // the transport changed (here or anywhere): the ▶/■ follows it
       const pn = playingNow();
+      // THE GRID SAYS WHETHER IT IS SOUNDING (as the card's drawing does): "on"
+      // while what you are editing is heard, "off" while play runs elsewhere
+      { const snd = !pn ? '' : (heard ? 'on' : 'off');
+        if ((P.root.getAttribute('data-sounds') || '') !== snd) {
+          if (snd) P.root.setAttribute('data-sounds', snd); else P.root.removeAttribute('data-sounds');
+        } }
       if (P.xportWant != null && (pn === P.xportWant || Date.now() - (P.xportAt || 0) > 4000)) { P.xportWant = null; P._lastPlay = pn; paint(); }
       else if (P.xportWant == null && pn !== P._lastPlay) { P._lastPlay = pn; if (!pn) P.live = false; paint(); }
       if (i !== P._ph) {

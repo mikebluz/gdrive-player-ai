@@ -92,6 +92,13 @@
 - **The envelope is applied RAW to every note — no fit to the note's length.** A v2 layer's default is a pad's (0.4 s attack, 1.2 s release); on a Pattern's ~0.1 s steps each note is released at ~28% and rings under the next, which reads as "the first notes are silent, then a wash that isn't what I wrote". New Pattern layers get 5/200/80/250. Check `instrument.attack` vs the step length before debugging "plays the wrong thing".
 - **A cold press is slow on purpose** (`_ambPlayPress`: warm-up + 0.35 s cold lead after 20 s idle) — the editors' ▶ passes `{instant:true}` and pre-warms on open (`_ambPrewarm`), so only genuinely missing things (context, an unloaded sample) still wait.
 
+- **A gated-silent layer costs a phone as much as a sounding one.** Lessen's first section versions and
+  drum Fill were whole extra layers held closed on their gates; the flight log (2026-12-26) showed 10
+  active layers and the context rendering 0.75–0.85 s per second (`prod≈0.7`, underruns) — glitchy
+  playback. Vary a layer by SWAPPING ITS PART just before the bar line enters the ~1.4 s scheduling
+  window (the v2 emitter recomputes the pass every tick), never by adding a layer to mute. Diagnose by
+  harvesting the flight log: `BEAT ct` advancing < 1 s per wall second = the graph cannot keep up.
+
 ## The WASM audio engine (bloops-dsp)
 
 Bloom voices, layer strips/FX, and sample playback render in a Rust→WASM core (`dsp/`, built by `dsp/build.sh` → `js/bloops/core/bloops-dsp.wasm`) inside ONE AudioWorklet (`js/bloops/core/voice-processor.js`, bridged by `js/bloops/03b-core-voices.js`). **Default ON** — `window.bloopsCore(false)` / `window.bloopsCoreStrips(false)` are the kill switches (persisted localStorage `'0'`); the Tone node engine remains the automatic fallback (cold start, ineligible notes, slot exhaustion, pads/held notes, offline export). Rules:
@@ -117,6 +124,14 @@ Bloom voices, layer strips/FX, and sample playback render in a Rust→WASM core 
   Recipe: `test/calib-mono.js` renders Tone.Offline against the wasm in Node and reports the constant
   GAIN offset apart from the per-harmonic SHAPE error — fix the shape first, then set `GAIN[kind]`.
   A new kind gets a per-voice kill switch (`bloopsCoreMono`) and a UI A/B before it is trusted.
+- **Drum kits link to tidalcycles/Dirt-Samples on GitHub RAW, through `_kitBuildSampler`'s queue (04), two files at a
+  time with one retry.** Never put them back on jsDelivr: the repo (~174 MB) is over its GitHub size limit, so files
+  get 403s and kits play with silent pieces (every kit was partial, 2026-12-06). Never a parallel burst on GitHub raw
+  either: it answers that with 429 (the old boot fanned out ~138). The repo has NO licence, so it is linked, not hosted.
+- **A new voice must not be appended to `SOUNDS` (03) or `getAllSoundOptions` (04).** Both feed SEEDED random
+  tone draws (`09-generators-recording`, `16-grid-controls`), so one extra entry shifts every seeded pick.
+  Core kind 16 `analog` (2026-12-05: drifting saws → ZDF ladder) is therefore offered only from Lessen's own
+  list. Its kill switch is `localStorage.bloopsCoreAnalog = '0'`, and 04 has a Tone stand-in for cold and offline notes.
 - **Core-eligible Bloom notes BYPASS the deferred build queue** (`playNote` → `_playNoteNow` before
   `_vqShouldDefer`): they cost ~nothing to start, and queueing them behind node builds is what let a
   hidden page (timers throttled) drop notes. Only node voices queue.

@@ -156,7 +156,10 @@
   touch are different pipelines, and native pan / pointercancel / passive listeners exist only in the
   second. `elementFromPoint` needs the element scrolled into view. Re-query after every click (a
   re-render detaches nodes). `_masterEng`, `savedSequences`, `_bloomGridEdit` are top-level lexical
-  bindings — reachable by BARE NAME, never on `window`.
+  bindings — reachable by BARE NAME, never on `window`. **`evaluateOnNewDocument` runs in EVERY
+  frame** — including gapi's `about:blank` iframe, which shares the page's origin and localStorage —
+  so a seed that writes storage re-plants it seconds after the app consumed it (a one-shot migration
+  read as "never ran"). Guard the seed with `if (window.top !== window) return`.
 - **`grep` treats `17-ambient.js` as BINARY** — always `grep -a`, or an empty result reads as "that
   function does not exist".
 - **NEVER `git checkout <file>`/`stash`/`reset --hard` in this repo** — it routinely carries days of

@@ -448,6 +448,27 @@
 
   // ── the sheet ──────────────────────────────────────────────────────────────
   const layer = () => (G && G.E && (G.E.getCfg().layers || []).find((x) => x && x.id === G.id)) || null;
+  // ── THE PREVIEW BUTTON'S STATE — ▶ while idle, ■ while the preview plays. A
+  // preview ends by itself after its pass, so a light watch flips the button back
+  // (repainting the button only, never the sheet under the finger).
+  const pvOn = () => { try { const L = layer(); return !!(L && typeof V2.previewing === 'function' && V2.previewing(L)); } catch (e) { return false; } };
+  let PV_T = null;
+  function pvSync() {
+    const b = G && G.root && G.root.querySelector('[data-a="preview"]'); if (!b) return;
+    const on = pvOn();
+    b.textContent = on ? '■' : '▶';
+    b.setAttribute('aria-label', on ? 'Stop preview' : 'Preview');
+    b.setAttribute('aria-pressed', String(on));
+  }
+  function pvUnwatch() { if (PV_T) { clearInterval(PV_T); PV_T = null; } }
+  function pvWatch() {
+    pvUnwatch();
+    PV_T = setInterval(() => {
+      if (!G) { pvUnwatch(); return; }
+      pvSync();
+      if (!pvOn()) pvUnwatch();
+    }, 200);
+  }
   function persist() {
     const E = G.E;
     try { E.getCfg(); } catch (e) {}
@@ -724,7 +745,10 @@
   .g2{width:100%;max-width:520px;max-height:94vh;display:flex;flex-direction:column;background:#12121f;color:#ece8f8;border:1px solid #2d2d4a;border-radius:20px 20px 0 0;overflow:hidden;font-size:15px}
   @media (min-width:700px){.g2-ov{align-items:center}.g2{border-radius:20px}}
   .g2 button{font:inherit;cursor:pointer}
-  .g2-head{flex:none;display:flex;align-items:center;gap:10px;padding:14px 14px 12px 18px;border-bottom:1px solid #262640}
+  .g2-head{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 68px 12px 18px;position:relative;border-bottom:1px solid #262640}
+  .g2-ttl{flex:1 1 0;min-width:min-content}.g2-ttl>:first-child{white-space:nowrap}.g2-ttl .g2-hint{overflow-wrap:anywhere}
+  .g2-acts{display:flex;gap:10px;margin-left:auto}
+  .g2-head>[data-a="cancel"]{position:absolute;top:14px;right:14px}
   .g2-body{flex:1;overflow-y:auto;padding:14px 14px 18px;display:flex;flex-direction:column;gap:16px;overscroll-behavior:contain}
   .g2-body>*{flex-shrink:0}
   .g2-foot{flex:none;display:flex;gap:8px;padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid #262640}
@@ -884,12 +908,16 @@
     const bars = barsOf(L), nb = Math.max(1, Math.ceil(bars));
     let h = '';
     // header
-    h += '<div class="g2-head"><div style="flex-grow:1;min-width:0"><div style="font-size:20px;font-weight:700">' + (G.fresh ? 'New layer' : 'Generate') + '</div>'
+    h += '<div class="g2-head"><div class="g2-ttl"><div style="font-size:20px;font-weight:700">' + (G.fresh ? 'New layer' : 'Generate') + '</div>'
       + '<div class="g2-hint">for <b style="color:#ece8f8">' + esc(L.name || ('Layer ' + L.id)) + '</b></div></div>'
+      // 🎲 RANDOM — the layer's whole recipe rolled anew (`randomLayer`, per kind); at the
+      // top, where "just give me another one" is reached for before any stage below is read
+      + '<div class="g2-acts"><button type="button" class="g2-btn" data-a="randomkit" title="New random settings — pattern, feel, everything this sheet can set (↶ Undo brings these back)" aria-label="New random settings" style="padding:0 10px;white-space:nowrap">🎲 Random</button>'
       // ⏱ TIME — the part's Cycle · Bars · Speed (♯ Tweaks' old Time rows), over this sheet
-      + '<button type="button" class="g2-btn" data-a="time" title="Length & speed — Cycle, Bars, Speed" aria-label="Length and speed" style="padding:0 10px;white-space:nowrap">⏱ Length</button>'
+      + '<button type="button" class="g2-btn" data-a="time" title="Length & speed — Cycle, Bars, Speed" aria-label="Length and speed" style="padding:0 10px;white-space:nowrap">⏱ Length</button></div>'
       + '<button type="button" class="g2-btn" data-a="cancel" aria-label="' + (G.fresh ? 'Remove this new layer and close' : 'Cancel and close') + '" style="width:44px;padding:0">✕</button></div>';
     h += '<div class="g2-body">';
+    h += targetHTML(L);
     // ✎ KEEP IT EMPTY, AT THE TOP — above the preview roll (2026-10-16, user: "no I meant
     // the top, above the roll"): the first thing a fresh empty layer offers is the way
     // out of generating. Same conditions as the empty panel (a pitched, unstyled, new layer).
@@ -907,6 +935,23 @@
     // 0. MAKE — notes (the three stages) or a beat (its own path, one set of hits per drum)
     const kit = isKit(L);
     // (no Make row: Beat is a LAYER TYPE now, picked in ＋ Layer like Pattern — user, 2026-10-09)
+    // ◐ A SAMPLE LAYER'S RECORDING IS ITS INSTRUMENT, so it LEADS (2026-10-27, user: "the new
+    // sample layer menu doesn't make sense" — the sheet opened on a piano roll of notes, a
+    // Re-roll bar and every stage, for a recording not yet picked). Until one is picked the
+    // picture, the take bar and the stages stand down; a Whole-loop recording keeps its
+    // picture (the loop's pieces) and loses the Re-roll bar, since a loop is not rolled.
+    const samp = isSamp(L), spk = isSpeech(L), plays = ((L.instrument || {}).plays) || '';
+    const recId = samp ? (((L.instrument || {}).loopId) || '') : '';
+    const sampRow = (() => {
+      if (!samp) return '';
+      // shelf + recording on one line (they wrap on a phone), how it plays last. No "Show"
+      // row (2026-10-27, user: "don't think we need this anymore"): a Sample layer offers
+      // RECORDINGS — the drum packs belong to Beat, and the drum tag keeps them there.
+      return '<div class="g2-voices"><span class="g2-cap" style="font-size:11px">Recording</span>' + samplePickersHTML(!plays, recId, true) + '</div>'
+        + '<div class="g2-voices"><span class="g2-cap" style="font-size:11px">Plays</span>'
+        + selH('splays', plays || 'loop', playsList().map((x) => [x[0] || 'loop', x[1]]), 'How it plays').replace('style="flex:0 1 auto;', 'style="flex:1 1 140px;') + '</div>';
+    })();
+    h += sampRow;
 
     // 2. THE RESULT — the layer's real notes on a piano axis, tap a bar to re-roll it.
     // A key column on the left (one row per semitone, black keys drawn, every C named)
@@ -986,7 +1031,7 @@
         h += '<span class="g2-mk" style="left:calc(' + KEYW + 'px + (100% - ' + KEYW + 'px) * ' + hx.toFixed(4) + ');top:' + (yOf(m) - 2) + 'px;height:' + (rowH + 3) + 'px"></span>'
           + '<span class="g2-mg" style="left:calc(' + KEYW + 'px + (100% - ' + KEYW + 'px) * ' + gx.toFixed(4) + ');width:calc((100% - ' + KEYW + 'px) * ' + gw.toFixed(4) + ');top:' + (yOf(m) + rowH - 1) + 'px"></span>';
       }
-      const pos = 'left:calc(' + KEYW + 'px + (100% - ' + KEYW + 'px) * ' + x.toFixed(4) + ');width:calc((100% - ' + KEYW + 'px) * ' + w.toFixed(4) + ' - 1px);min-width:3px;top:' + (yOf(m) + 1) + 'px;height:' + (rowH - 2) + 'px;border-radius:3px;background:' + rowCol(n.row | 0, col)
+      const pos = 'left:calc(' + KEYW + 'px + (100% - ' + KEYW + 'px) * ' + x.toFixed(4) + ');width:calc((100% - ' + KEYW + 'px) * ' + w.toFixed(4) + ');min-width:3px;top:' + (yOf(m) + 1) + 'px;height:' + (rowH - 2) + 'px;box-sizing:border-box;border-radius:2px;box-shadow:inset 1px 0 0 rgba(12,12,24,.55);background:' + rowCol(n.row | 0, col)
         + (G.pick === i ? ';outline:2px solid #fff;outline-offset:1px;z-index:4' : '');
       h += info
         ? '<button type="button" class="g2-nt" data-a="note" data-i="' + i + '" aria-label="' + nameOf(m) + '" style="position:absolute;border:0;padding:0;' + pos + '"></button>'
@@ -1006,18 +1051,21 @@
           + '</div>' : '') + V2.patternThumbHtml(L) + '</div>'
       : patPrevHTML(L, ns, cyc, live, col));
     // the mode switch shares the line under the picture — its own row was mostly air
+    // A SAMPLE WITH NO RECORDING HAS NO PICTURE TO SHOW — the same fixed box, saying what
+    // to do (never a resize); a Whole loop is not rolled, so no Re-roll bar on it
+    if (samp && !recId) h = h.slice(0, hRoll0) + '<div class="g2-roll" style="height:' + rollH + 'px"><div class="g2-hint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:0 24px">Pick a recording above — it is this layer’s instrument. The picture, the hits and the notes come from it.</div></div>';
     h += '<div style="display:flex;align-items:center;gap:8px;font-size:13px;color:#a9a6c7;flex-wrap:wrap">'
-      + (live && !isPat ? '<span class="g2-seg" role="group" aria-label="Tapping the picture">'
+      + (live && !isPat && !(samp && (!recId || !plays)) ? '<span class="g2-seg" role="group" aria-label="Tapping the picture">'
         + '<button type="button" data-a="rollmode" data-k="reroll" class="' + (!info ? 'on' : '') + '" aria-pressed="' + !info + '" title="Tap a bar to re-roll it">🎲 Re-roll</button>'
         + '<button type="button" data-a="rollmode" data-k="info" class="' + (info ? 'on' : '') + '" aria-pressed="' + info + '" title="Tap a note to see what it is">ⓘ Info</button></span>' : '')
-      + '<span>' + ns.length + (isPat ? ' hits · ' : ' notes · ') + (Math.round(bars * 100) / 100) + ' bar' + (bars === 1 ? '' : 's') + (offN ? ' · <span style="color:#f5b04a">' + offN + ' off the grid</span>' : '') + '</span>'
+      + '<span>' + ((samp && !recId) ? 'no recording yet' : (ns.length + (isPat ? ' hits · ' : ' notes · ') + (Math.round(bars * 100) / 100) + ' bar' + (bars === 1 ? '' : 's') + (offN ? ' · <span style="color:#f5b04a">' + offN + ' off the grid</span>' : ''))) + '</span>'
       + (G.hist.length ? '<button type="button" class="g2-btn" data-a="undo" style="margin-left:auto;min-height:34px;font-size:13px">↶ Undo' + (G.hist.length > 1 ? ' (' + G.hist.length + ')' : '') + '</button>' : '') + '</div>';
     if (info && ns[G.pick]) h += noteInfoHTML(L, ns[G.pick], cyc, spb, nameOf, homes[G.pick]);
     // NO PICTURE OF NOTHING (2026-10-16, user: "the visualizers in both roll and pattern
     // shouldn't show until the user has done some action to generate content"): with no
     // notes and no style the preview, and its "0 notes" line, are left out — they appear
     // with the first choice that makes something.
-    if (!ns.length && !sty && !G.hist.length) h = h.slice(0, hRoll0);
+    if (!ns.length && !sty && !G.hist.length && !samp) h = h.slice(0, hRoll0);   // (a sample's box says what to do)
 
     // 1. ONE SET OF TABS, then ONE PANEL (user, 2026-10-09: stages and tabs side by
     // side were "unclear how these interact"). Hits → Style → Lengths stay in their
@@ -1035,7 +1083,6 @@
     // A NEW EMPTY LAYER STARTS ON HITS (the order we agreed: Hits → Style → Lengths).
     // Picking hits first quietly builds it as Line, so there are notes to place them
     // on; Style then decides which notes play.
-    const samp = isSamp(L), spk = isSpeech(L), plays = ((L.instrument || {}).plays) || '';
     const empty = G.fresh && !sty && !kit && !samp && !spk && !scoped();
     // FIVE FIXED SLOTS, ALWAYS (user, 2026-10-09: "stop having things dynamically resize").
     // A slot that does not apply to this layer stays in place, dimmed — the row never
@@ -1071,13 +1118,10 @@
     }
     // ◐ A SAMPLE LAYER'S RECORDING AND HOW IT PLAYS sit above the tabs, like Voices — they
     // are the instrument, and they decide which of the tabs apply
-    if (samp) {
-      const ins = L.instrument || {}, cur = ins.loopId || '', list = sampleList(!plays);
-      if (cur && !list.some((x) => x[0] === cur)) list.unshift([cur, cur]);
-      h += '<div class="g2-voices"><select class="g2-sel" data-a="srec" aria-label="Recording" style="flex:1 1 140px">' + (cur ? '' : '<option value="" selected disabled>Pick a recording…</option>')
-        + list.map(([k, nm]) => '<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(nm) + '</option>').join('') + '</select>'
-        + selH('splays', plays || 'loop', playsList().map((x) => [x[0] || 'loop', x[1]]), 'How it plays').replace('style="flex:0 1 auto;', 'style="flex:1 1 140px;') + '</div>';
-    }
+    // (the recording row now leads the sheet — see `sampRow` above the picture)
+    // NO RECORDING, NO STAGES: every tab stands down until the instrument exists
+    if (samp && !recId) NAV.forEach((n) => { n[4] = true; });
+    if (!NAV.some((n) => n[0] === G.stage && !n[4])) G.stage = (NAV.find((n) => !n[4]) || NAV[0])[0];
     h += '<div class="g2-tabs" role="tablist" style="grid-template-columns:repeat(5,minmax(0,1fr))">' + NAV.map(([k, lab, val, bdg, off]) => {
       const on = G.stage === k && !off;
       return '<button type="button" role="tab" class="g2-tab' + (on ? ' on' : '') + (off ? ' off' : '') + '" data-a="stage" data-k="' + k + '" aria-selected="' + on + '"' + (off ? ' disabled aria-disabled="true"' : '') + '>' + esc(lab)
@@ -1091,7 +1135,9 @@
       h += '<div class="g2-hint">This part plays notes written by hand. Pick a style below to hand it to generated rules — ↶ Undo or ✕ brings the written notes back.</div>';
     }
     // THE PANEL
-    if (empty) {
+    if (samp && !recId) {
+      h += '<div class="g2-hint">Pick a recording first. Then choose how it plays — whole, in slices on the hits, or as a pitched one-shot — and the stages open up.</div>';
+    } else if (empty) {
       // KEEP IT EMPTY LEADS (2026-10-16, user: "move the Keep it empty option to the top
       // and make it a different color so it's obvious") — the way OUT of generating, in
       // teal, before any of the choices that generate
@@ -1123,7 +1169,7 @@
     h += '</div>';
     // footer
     h += '<div class="g2-foot"><button type="button" class="g2-btn" data-a="take"' + (live ? '' : ' disabled') + '>🎲 New take</button>'
-      + '<button type="button" class="g2-btn" data-a="preview" aria-label="Preview" style="width:48px;padding:0">▶</button>'
+      + (() => { const on = pvOn(); return '<button type="button" class="g2-btn" data-a="preview" aria-label="' + (on ? 'Stop preview' : 'Preview') + '" aria-pressed="' + on + '" style="width:48px;padding:0">' + (on ? '■' : '▶') + '</button>'; })()
       + '<button type="button" class="g2-btn pri" data-a="done">Done</button></div>';
     if (G.dial) h += dialPopHTML(V);
     // MESSAGES FLOAT (no layout shift): one toast over the sheet, gone after a few seconds
@@ -1202,6 +1248,98 @@
     const want = patStr(k, n, rot), z = patStr(k, n, 0), ph = Math.max(0, z.indexOf('x'));
     for (let r = 0; r < n; r++) if (patStr(k, n, r + ph) === want) return r;
     return (((rot - ph) % n) + n) % n;
+  }
+  // ── 🎲 RANDOM DRUMS (2026-10-21, user: "a button at the top to just repopulate
+  // with new random settings — new pattern, etc.") ─────────────────────────
+  // Everything the sheet can set for a kit, rolled at once: each drum's own hits
+  // (`beat.lanes[i] = {p, r}` — pulses per bar on the beat's grid, rotation),
+  // the resolution, the beat's vary, swing, rests/ghosts, note length — and a new
+  // take under it. Per-drum overrides (`laneHits`) are cleared so the roll is what
+  // sounds. Tuned so a roll is a BEAT, not noise: the kick/snare/hat trio always
+  // play, the auxiliaries mostly sit out, and the feel dials stay modest.
+  // `Math.random` at UI time, never the seeded stream (the documented split).
+  function randomKit(L) {
+    const p = L.part, r = p.rhythm = Object.assign({}, p.rhythm || {});
+    const rnd = Math.random, pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+    const per = pick([16, 16, 16, 16, 8, 32]);
+    const sc = per / 16;                                   // pulses scale with the grid
+    const sp = (n) => Math.max(1, Math.round(n * sc));
+    const rot = (n) => Math.floor(rnd() * n);
+    const lanes = [
+      { p: sp(pick([2, 3, 4, 4, 4, 5, 6])), r: pick([0, 0, 0, rot(per)]) },          // Kick
+      { p: sp(pick([2, 2, 2, 3, 4])), r: pick([Math.round(4 * sc), Math.round(4 * sc), rot(per)]) }, // Snare — on the 2 and 4, mostly
+      { p: sp(pick([4, 8, 8, 8, 12, 16])), r: 0 },                                     // Hat
+      rnd() < 0.3 ? { p: sp(pick([1, 2, 2, 4])), r: rot(per) } : {},                   // Clap
+      rnd() < 0.3 ? { p: sp(pick([1, 2, 4])), r: rot(per) } : {},                      // Open hat
+      rnd() < 0.25 ? { p: sp(pick([1, 2, 3])), r: rot(per) } : {},                     // Tom
+      rnd() < 0.15 ? { p: 1, r: 0 } : {},                                              // Crash — on the 1, rarely
+      rnd() < 0.3 ? { p: sp(pick([2, 3, 5])), r: rot(per) } : {},                      // Perc
+    ];
+    r.beat = Object.assign({}, r.beat || {}, { lanes });
+    if (per === 16) delete r.beat.per; else r.beat.per = per;
+    const bv = pick([0, 0, 0, 10, 20, 35]); if (bv) r.beat.vary = bv; else delete r.beat.vary;
+    delete r.laneHits;
+    L.swing = pick([0, 0, 0, 20, 35, 50]);
+    L.restProb = pick([0, 0, 0, 8, 15]);
+    L.ghosts = pick([0, 0, 15, 30]);
+    p.shape = Object.assign({}, p.shape || {}, { lenRatio: pick([50, 60, 60, 75, 90]) });
+    try { V2.newTake(L); } catch (e) {}
+  }
+  // 🎲 RANDOM, FOR EVERY KIND OF LAYER (2026-10-21, user: "add that Random button to
+  // all layer create menus"). Each kind rolls what ITS sheet can set:
+  //   · drums — `randomKit` (hits per drum, resolution, vary, feel);
+  //   · a sample — a recording from the library and how it plays (loop / slices /
+  //     one-shot), with hits for the kinds that need them;
+  //   · a voice — who speaks it, and a new take (the words are yours);
+  //   · a pitched layer — a style through the sheet's own style door (so a fresh
+  //     layer is dressed — name, instrument — the way a tap there dresses it), then
+  //     its hits and feel, and a new take under it.
+  // Every press is one ↶ Undo. `Math.random` at UI time, never the seeded stream.
+  function randomLayer() {
+    const L0 = layer(); if (!L0) return;
+    const rnd = Math.random, pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+    const feel = (L) => {
+      L.swing = pick([0, 0, 0, 20, 35, 50]);
+      L.restProb = pick([0, 0, 0, 8, 15]);
+      L.ghosts = pick([0, 0, 15, 30]);
+      delete L.startVary;                                  // never the whole-pass slide
+    };
+    G.dial = null; G.lane = null; G.pick = -1; G.rollNote = '';
+    if (isKit(L0)) { editReal((L) => { randomKit(L); }, 'New random drums — ↶ Undo brings the old ones back.'); return; }
+    if (isSamp(L0)) {
+      editReal((L) => {
+        const ins = L.instrument = Object.assign({}, L.instrument);
+        const plays = pick(['', '', 'slices', 'shot']);
+        if (plays) ins.plays = plays; else delete ins.plays;
+        const list = sampleList(!plays);
+        const rec = list.filter(([k]) => { try { return kindOK(sampleSamplers.get(k) || {}); } catch (e) { return true; } });
+        if (list.length) ins.loopId = pick(rec.length ? rec : list)[0];   // a recording, not a drum hit, when there is one
+        if (plays === 'slices') L.slice = { n: pick([4, 8, 8, 16]), order: pick(['', '', 'rev', 'shuffle']), rev: 0, skip: 0, gate: pick([100, 100, 75, 50]) };
+        if (plays && L.part) { L.part.kind = 'live'; setHits(L, pick(['even', 'spread', 'chance'])); feel(L); }
+        try { V2.newTake(L); } catch (e) {}
+      }, 'A new random recording and way of playing — ↶ Undo brings the old one back.');
+      G.stage = 'hits'; return;
+    }
+    if (isSpeech(L0)) {
+      editReal((L) => {
+        const vs = speechVoices((L.instrument || {}).speechVoice || '').map((x) => x[0]).filter(Boolean);
+        if (vs.length) L.instrument = Object.assign({}, L.instrument, { speechVoice: pick(vs) });
+        try { V2.newTake(L); } catch (e) {}
+      }, 'A new voice and a new take — the words are yours. ↶ Undo brings the old voice back.');
+      return;
+    }
+    // PITCHED: the style door first (it dresses a fresh layer and keeps your sound rule),
+    // re-dressing on every roll so the name and instrument follow the style it landed on
+    const s = pick(STYLES.filter((x) => x.k !== 'beat'));
+    if (G.fresh) G.dressed = false;
+    const el = { tagName: 'BUTTON', closest() { return el; }, getAttribute: (n) => (n === 'data-a' ? 'style' : n === 'data-k' ? s.k : null), setAttribute() {} };
+    try { onClick({ type: 'click', target: el }); } catch (e) {}
+    editReal((L) => {
+      setHits(L, pick(['even', 'spread', 'spread', 'fig', 'chance', 'statement']));
+      feel(L);
+      L.part.shape = Object.assign({}, L.part.shape || {}, { lenRatio: pick([40, 60, 75, 90, 100]) });
+      try { V2.newTake(L); } catch (e) {}
+    }, 'Rolled ' + s.name + ' with new hits and feel — ↶ Undo (twice) brings the old layer back.');
   }
   function presetNow(L) {
     const r = (L.part || {}).rhythm || {};
@@ -1305,7 +1443,7 @@
       if (r.kind !== 'euclid' && r.kind !== 'pulse') h += '<div class="g2-hint">' + esc(sn) + '’s rhythm has no settings here.' + (pat ? '' : ' Switch to ▦ Step grid to write one.') + '</div>';
     } else {
       // ▦ STEP GRID — uniform: every hit on a step, every hit the same length
-      const loose = !r.straight;
+      const loose = (r.kind === 'drawn') ? (r.straight === false) : !r.straight;
       if (eucPresets().length) { const pz = presetNow(L); h += row('Preset', '<button type="button" class="g2-btn" data-a="dial" data-p="__euc" style="min-height:36px">' + esc(pz ? pz.name : 'Custom') + ' ▾</button>'); }
       h += row('Plays', '<span class="g2-seg" role="group" aria-label="How the step grid plays">'
         + '<button type="button" data-a="plays" data-k="straight" class="' + (!loose ? 'on' : '') + '" aria-pressed="' + !loose + '">Straight</button>'
@@ -1890,18 +2028,60 @@
     ['shot', 'Pitched one-shot', 'Each hit plays the sample from the start, tuned to the note Notes picks.']];
   function playsList() { return PLAYS; }
   function playsName(L) { return (PLAYS.find((x) => x[0] === ((L.instrument || {}).plays || '')) || PLAYS[0])[1]; }
+  // THE LIBRARY ON SHELVES (2026-10-27): the same list, grouped by each sample's `group`
+  // (set where it is registered — GM family, drum kits, the shipped folders, your
+  // imports), shelves in a fixed order so the picker reads the same every time.
+  // CLIPS ONLY (2026-10-27): the Sample layer plays recordings — library files, your
+  // imports, spoken renders — never a sampled instrument (those are a pitched layer's
+  // Tone). One rule, `sampleIsClip` in 04-instruments-samples; absent = everything.
+  const isClip = (m) => (typeof sampleIsClip === 'function') ? sampleIsClip(m) : true;
+  const GROUP_ORDER = ['Your recordings', 'Spoken renders', 'Nature', 'Drum kits', 'Keys', 'Mallets & bells', 'Organ', 'Guitar', 'Bass', 'Strings', 'Ensemble & choir', 'Brass', 'Reeds', 'Pipes & flutes', 'Synth lead', 'Synth pad', 'Synth FX', 'World', 'Percussive', 'Sound effects', 'Textures'];
+  // A SAMPLE LAYER OFFERS RECORDINGS, NEVER DRUMS (2026-10-27, user: "most of these shelves
+  // are drum banks", then "don't think we need [a Show filter] anymore"): anything the drum
+  // tag marks — a hit or a loop — is Beat's, and stays off these shelves.
+  const kindOK = (m) => !m.drum;
+  function sampleGroups(loopsOnly) {
+    const by = new Map();
+    try { if (typeof sampleSamplers !== 'undefined' && sampleSamplers.forEach) sampleSamplers.forEach((m, id) => { if (!m || !isClip(m) || (loopsOnly && m.kind !== 'loop') || !kindOK(m)) return; const g = m.group || 'Library'; if (!by.has(g)) by.set(g, []); by.get(g).push([String(id), m.name || String(id)]); }); } catch (e) {}
+    const rank = (g) => { const i = GROUP_ORDER.indexOf(g); return i >= 0 ? i : (g === 'Instruments' ? GROUP_ORDER.length + 50 : GROUP_ORDER.indexOf('Nature') + 0.5); };   // packs land right after Nature, alphabetically
+    const out = [...by.entries()].map(([g, items]) => ({ label: g, items: items.sort((a, b) => String(a[1]).localeCompare(String(b[1]))) }));
+    return out.sort((a, b) => (rank(a.label) - rank(b.label)) || a.label.localeCompare(b.label));
+  }
+  // TWO DROPDOWNS, NOT ONE (2026-10-27, user: "the subdivisions need to be their own
+  // dropdowns, it's still unwieldy"): a SHELF picker, then the recordings on that shelf.
+  // The shelf is sheet state (`G.shelf`); absent, it is the current recording's shelf,
+  // so reopening the sheet lands where the recording lives. A current id the library no
+  // longer has is shown on its own, named by its id.
+  function shelfOf(groups, cur) {
+    if (!cur) return null;
+    const g = groups.find((x) => x.items.some((it) => it[0] === cur));
+    return g ? g.label : null;
+  }
+  function samplePickersHTML(loopsOnly, cur, wide) {
+    const groups = sampleGroups(loopsOnly);
+    const curShelf = shelfOf(groups, cur);
+    const shelf = (G.shelf && groups.some((g) => g.label === G.shelf)) ? G.shelf : curShelf;
+    const onShelf = shelf ? (groups.find((g) => g.label === shelf) || { items: [] }).items : [];
+    const st = wide ? ' style="flex:1 1 140px"' : '';
+    let h = '<select class="g2-sel" data-a="srecg" aria-label="Which shelf"' + st + '>' + (shelf ? '' : '<option value="" selected disabled>Shelf…</option>')
+      + groups.map((g) => '<option value="' + esc(g.label) + '"' + (g.label === shelf ? ' selected' : '') + '>' + esc(g.label) + ' (' + g.items.length + ')</option>').join('') + '</select>';
+    h += '<select class="g2-sel" data-a="srec" aria-label="Recording"' + st + (shelf ? '' : ' disabled') + '>';
+    const onThis = onShelf.some((it) => it[0] === cur);
+    h += (cur && onThis) ? '' : '<option value="" selected disabled>' + (shelf ? 'Pick a recording…' : 'Pick a shelf first') + '</option>';
+    if (cur && !curShelf && !shelf) h += '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>';
+    h += onShelf.map(([k, nm]) => '<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(nm) + '</option>').join('') + '</select>';
+    return h;
+  }
   function sampleList(loopsOnly) {
     const out = [];
-    try { if (typeof sampleSamplers !== 'undefined' && sampleSamplers.forEach) sampleSamplers.forEach((m, id) => { if (m && (!loopsOnly || m.kind === 'loop')) out.push([String(id), m.name || String(id)]); }); } catch (e) {}
+    try { if (typeof sampleSamplers !== 'undefined' && sampleSamplers.forEach) sampleSamplers.forEach((m, id) => { if (m && isClip(m) && (!loopsOnly || m.kind === 'loop')) out.push([String(id), m.name || String(id)]); }); } catch (e) {}
     return out.sort((a, b) => String(a[1]).localeCompare(String(b[1])));
   }
   function sampleHTML(L) {
     const ins = L.instrument || {}, plays = ins.plays || '', cur = ins.loopId || '', sc = L.slice || {};
     const list = sampleList(!plays);
-    if (cur && !list.some((x) => x[0] === cur)) list.unshift([cur, cur]);
     let h = '<div class="g2-optcard">'
-      + rowH('Recording', '<select class="g2-sel" data-a="srec" aria-label="Recording">' + (cur ? '' : '<option value="" selected disabled>Pick a recording…</option>')
-        + list.map(([k, nm]) => '<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(nm) + '</option>').join('') + '</select>')
+      + rowH('Recording', samplePickersHTML(!plays, cur, false))
       + (list.length ? '' : '<span class="g2-hint" style="font-size:12px">No ' + (plays ? '' : 'loop ') + 'recordings in the library yet.</span>')
       + rowH('Plays', selH('splays', plays || 'loop', PLAYS.map((x) => [x[0] || 'loop', x[1]]), 'How it plays'))
       + '<span class="g2-hint" style="font-size:12px">' + esc((PLAYS.find((x) => x[0] === plays) || PLAYS[0])[2]) + '</span>';
@@ -2191,7 +2371,24 @@
       G.note = (c ? c.label : 'That') + ' is set for the whole part — switch to Whole part above to change it.'; paint(); return;
     }
     if (a === 'undo') { const j = G.hist.pop(); restore(j); G.note = 'Undone.'; G.rollNote = ''; paint(); return; }
-    if (a === 'preview') { try { V2.preview(E, layer()); } catch (e) {} return; }
+    // ◫ WRITE TO — all parts, or this part only
+    if (a === 'tgtall' || a === 'tgtone') {
+      const L = layer(); if (!L) return;
+      const done = () => { try { E.getCfg(); } catch (e) {} try { if (typeof persistWorkspace === 'function') persistWorkspace(); } catch (e) {} paint(); };
+      if (a === 'tgtone') { try { V2.partOwnOthers(E, L, tgtPart(L)); } catch (e) {} done(); return; }
+      if (!Number.isFinite(L.partFor)) return;
+      const go = () => { const L2 = layer(); if (!L2) return; try { V2.partFollowAll(E, L2); } catch (e) {} done(); };
+      const has = (V2.partStates(E, L) || []).some((x) => x.st === 'own');
+      if (!has) { go(); return; }
+      try { window.uiConfirm('Every part plays this content?\n\nParts with content of their own will play this instead, fitted to their length and chords.').then((ok) => { if (ok) go(); }); } catch (e) { go(); }
+      return;
+    }
+    // ▶ / ■ — one button: it starts the preview, and while the preview plays it stops it
+    if (a === 'preview') {
+      const L = layer();
+      try { if (pvOn()) V2.previewKill(E, L); else { V2.preview(E, L); pvWatch(); } } catch (e) {}
+      pvSync(); return;
+    }
     if (a === 'style' && scoped()) {
       // ◫ A STYLE FOR ONE STRETCH: the style is built on a scratch copy and its rules
       // become the stretch's own (only what differs from the part is stored)
@@ -2277,7 +2474,8 @@
         if (Math.abs(u) > 1e-6) r.shift = Math.round(u * 4) / 4; else delete r.shift; }, ''); return;
     }
     if (a === 'sunit') { G.sunit = +b.getAttribute('data-u'); paint(); return; }
-    if (a === 'plays') { const k = b.getAttribute('data-k'); edit((L) => { const r = L.part.rhythm = Object.assign({}, L.part.rhythm); if (k === 'straight') r.straight = true; else delete r.straight; }, ''); return; }
+    // Loose is an EXPLICIT `false` now — absent means straight on a drawn grid (the normalizer's rule)
+    if (a === 'plays') { const k = b.getAttribute('data-k'); edit((L) => { const r = L.part.rhythm = Object.assign({}, L.part.rhythm); r.straight = (k === 'straight'); }, ''); return; }
     if (a === 'hold') { const n = +b.getAttribute('data-n'); edit((L) => { L.part.shape = Object.assign({}, L.part.shape); if (n > 0) L.part.shape.holdSteps = n; else delete L.part.shape.holdSteps; }, ''); return; }
     if (a === 'jump' || a === 'dial') { G.dial = b.getAttribute('data-p'); G.dialV = NaN; paint(); const d = G.box.querySelector('.g2-dial, .g2-chs button'); if (d) try { d.focus({ preventScroll: true }); } catch (e) {} return; }
     if (a === 'dialx') { if (b.classList.contains('g2-scrim') && ev.target !== b) return; G.dial = null; G.dialV = NaN; paint(); return; }
@@ -2289,6 +2487,7 @@
     if (a === 'classic') {   // the classic panel, for the rows that have no tile yet — this sheet keeps what you did
       const L = layer(), E = G.E; close(false); try { if (L && V2.openGen) V2.openGen(E, L); } catch (e) {} return;
     }
+    if (a === 'randomkit') { randomLayer(); return; }
     if (a === 'time') {
       const L = layer(); if (!L) return;
       if (!V2.openTime || !V2.openTime(G.E, L, () => { if (G) paint(); })) { G.note = 'Open the layer’s card to set its length and speed.'; paint(); }
@@ -2367,6 +2566,7 @@
         applyMove(fake, v); rp[String(T.i)] = fake.part.pitch;
       }, ''); return;
     }
+    if (a === 'srecg') { G.shelf = el.value || null; paint(); return; }   // the shelf is sheet state, not the layer's
     if (a === 'srec' && el.value) { const k = el.value; edit((L) => { L.instrument = Object.assign({}, L.instrument, { loopId: k }); }, ''); return; }
     if (a === 'splays') { const k = el.value === 'loop' ? '' : el.value; edit((L) => { const ins = L.instrument = Object.assign({}, L.instrument); if (k) ins.plays = k; else delete ins.plays; if (k === 'slices' && !L.slice) L.slice = { n: 8, order: '', rev: 0, skip: 0, gate: 100 }; if (k && L.part) L.part.kind = 'live'; }, ''); G.stage = 'hits'; return; }
     if (a === 'wtext') { const v = el.value; edit((L) => { L.instrument = Object.assign({}, L.instrument, { text: v }); }, ''); return; }
@@ -2389,8 +2589,39 @@
     }
   }
 
+  // ── WHAT THIS WRITES TO (2026-11-25) — on an area with parts, the sheet says
+  // whether it writes every part or one, and switches between them. "All parts":
+  // every other part plays this content, fitted to its length and chords.
+  // "Part N only": the other parts keep what they play now as their own.
+  function tgtPart(L) {
+    if (Number.isFinite(L.partFor)) return L.partFor | 0;
+    const E = G && G.E; return (E && Number.isFinite(E._curPart)) ? (E._curPart | 0) : 0;
+  }
+  function targetHTML(L) {
+    let sts = [];
+    try { sts = (V2.partStates && G && G.E) ? (V2.partStates(G.E, L) || []) : []; } catch (e) { sts = []; }
+    if (sts.length < 2) return '';
+    const per = Number.isFinite(L.partFor);
+    const allOn = !per || sts.every((x) => x.st === 'edit' || x.st === 'follow');
+    const n = tgtPart(L) + 1;
+    const others = sts.filter((x) => x.st !== 'edit' && x.st !== 'all').map((x) => (x.pi + 1) + ' ' +
+      (x.st === 'follow' ? 'like ' + (x.lead + 1) : x.st)).join(' \u00b7 ');
+    const say = allOn
+      ? 'Writing to <b style="color:#ece8f8">all parts</b>. Each plays this, fitted to its own length and chords.'
+      : 'Writing to <b style="color:#ece8f8">part ' + n + ' only</b>.' + (others ? ' Other parts: ' + esc(others) + '.' : '');
+    return '<div class="g2-target" style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid #262640;background:#15152a">'
+      + '<div class="g2-hint" style="overflow-wrap:anywhere">' + say + '</div>'
+      + '<div class="g2-seg" role="group" aria-label="Write to" style="align-self:flex-start">'
+      + '<button type="button" data-a="tgtall" aria-pressed="' + allOn + '"' + (allOn ? ' style="background:#2c2750;color:#fff"' : '') + '>All parts</button>'
+      + '<button type="button" data-a="tgtone" aria-pressed="' + !allOn + '"' + (!allOn ? ' style="background:#2c2750;color:#fff"' : '') + '>Part ' + n + ' only</button>'
+      + '</div></div>';
+  }
   function close(cancel) {
     if (!G) return;
+    // CLOSING THE SHEET ENDS ITS PREVIEW — every way out (Done, Cancel, the scrim,
+    // a re-open) comes through here, so the preview never outlives the sheet
+    try { const Lp = layer(); if (Lp && pvOn()) V2.previewKill(G.E, Lp); } catch (e) {}
+    pvUnwatch();
     if (cancel && G.fresh) {
       // ✕ on a layer made a moment ago by ＋ Layer = "never mind": remove it, the same way
       // the card's ✕ Remove layer does (by id — the captured object may be an orphan)

@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kits &middot; Mike Luz</title>
+<!--
+  KITS — build drum kits for Lessen and Bloom out of the sample library.
+
+  A kit is twelve drums on C2–B2 (Kick, Rim, Snare, Clap, Hat, Open hat, Low tom,
+  Tom, Cowbell, Crash, High tom, Perc — the app's KIT_SLOTS order). Pick a slot,
+  tap a sample, it is in. ▶ hears any sample or the whole kit.
+
+  This page loads NONE of the Bloops engine. It reads samples/manifest.json for
+  the shipped library, and the same IndexedDB Bloops uses (`bloops-imported-samples`,
+  store `blobs`) for your recordings and your kits — a saved kit is the record
+  `{id, name, kind:'kit', slots:{C2:<sample id>,…}}` that 04-instruments-samples'
+  `loadImportedSamples` restores on every page of this origin, so it appears in
+  Lessen's Instrument list and Bloom's Beat kit picker on the next load. Kits in
+  the browser are per device; ⇪ Publish (dev server only, POST /api/kits) writes
+  the kit into samples/manifest.json so it SHIPS with the app and reaches the
+  phone on the next deploy. A manifest kit maps slots to FILES, a browser kit
+  maps them to sample IDS — the page translates when publishing.
+
+  ● RECORD INTO A SLOT: the mic is captured raw into float buffers (the same capture
+  as rec.html), the take is trimmed to its hit, named after the slot's drum (so the
+  drum filters and Kits' own Auto-fill recognise it), saved as a one-shot recording
+  in the same IndexedDB, and put straight into the selected slot.
+-->
+<style>
+  :root {
+    --bg: #0d0d18; --panel: #14141f; --line: #2d2d3f; --line-soft: #1c1c2e;
+    --text: #e2e8f0; --dim: #a0aec0; --faint: #6b6b8a; --accent: #9f7aea;
+    --accent-bg: #241f3a; --accent-text: #d6bcfa; --live: #9ae6b4; --warn: #fbb6ce;
+    --kit: #f6ad55;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bar { display: flex; align-items: baseline; gap: 12px; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px; border-bottom: 1px solid var(--line-soft); }
+  .back { color: var(--dim); text-decoration: none; font-size: 0.85rem; white-space: nowrap; display: inline-block; padding: 14px 8px 14px 0; margin: -14px 0; }
+  .back:hover { color: var(--text); }
+  .title { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; white-space: nowrap; }
+  .sub { color: var(--faint); font-size: 0.78rem; min-width: 0; overflow-wrap: anywhere; }
+  main { max-width: 640px; margin: 0 auto; padding: 14px 16px 90px; display: flex; flex-direction: column; gap: 14px; }
+  .sec { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 6px 0 -6px; font-size: 0.8rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
+  .sec span { color: var(--faint); font-size: 0.75rem; font-weight: 400; text-transform: none; letter-spacing: 0; text-align: right; min-width: 0; }
+  .hint { font-size: 0.78rem; color: #8f8fae; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+  .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row.wrap { flex-wrap: wrap; }
+  .card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+  .btn { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 0.9rem; cursor: pointer; white-space: nowrap; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { border-color: var(--accent); background: rgba(159, 122, 234, 0.18); color: #fff; font-weight: 600; }
+  .btn.sq { padding: 0; width: 44px; flex: 0 0 44px; }
+  .btn.grow { flex: 1 1 0; min-width: 0; }
+  .btn.sm { min-height: 36px; font-size: 0.8rem; padding: 0 10px; }
+  .btn.on { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .btn:disabled:hover { border-color: var(--line); }
+  .btn.rec { color: #f87171; border-color: #f87171; }
+  .btn.rec.live { background: #f87171; color: #fff; animation: kpulse 0.6s ease-in-out infinite alternate; }
+  @keyframes kpulse { from { box-shadow: 0 0 0 0 rgba(248, 113, 113, 0); } to { box-shadow: 0 0 0 6px rgba(248, 113, 113, 0.25); } }
+  .pad.rec .s { color: #f87171; }
+  .sel, .txt { min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: inherit; min-width: 0; }
+  .sel { flex: 1 1 0; appearance: none; -webkit-appearance: none; padding-right: 32px;
+         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23a0aec0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+  .txt { flex: 1 1 0; width: 100%; }
+  .txt:focus, .sel:focus { outline: none; border-color: var(--accent); }
+
+  /* YOUR KITS — one fixed-height strip, horizontally scrolling chips (the page keeps its shape) */
+  .kits { display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; height: 56px; padding: 2px; scrollbar-width: thin; }
+  .kits::-webkit-scrollbar { height: 4px; }
+  .kchip { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 6px 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: 0.85rem; cursor: pointer; max-width: 220px; }
+  .kchip.sel { border-color: var(--kit); color: #fff; background: color-mix(in srgb, var(--kit) 14%, var(--panel)); }
+  .kchip .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .kchip .lib { font-size: 0.7rem; color: var(--faint); }
+  .kchip .x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--faint); font: inherit; font-size: 1rem; cursor: pointer; flex: 0 0 32px; }
+  .kchip .x:hover { background: var(--line-soft); color: var(--warn); }
+
+  /* THE TWELVE SLOTS — fixed 3×4 grid of pads, 68px tall each */
+  .slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  @media (min-width: 560px) { .slots { grid-template-columns: repeat(4, 1fr); } }
+  .pad { position: relative; height: 68px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; cursor: pointer; text-align: left; padding: 8px 28px 8px 10px; min-width: 0; overflow: hidden; }
+  .pad .d { display: block; font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pad .s { display: block; margin-top: 4px; font-size: 0.8rem; line-height: 1.25; max-height: 2.5em; overflow: hidden; overflow-wrap: anywhere; color: var(--faint); }
+  .pad.has .s { color: var(--text); }
+  .pad.fill .s { color: var(--dim); font-style: italic; }
+  .pad.sel { border-color: var(--kit); box-shadow: inset 0 0 0 1px var(--kit); }
+  .pad.sel .d { color: var(--kit); }
+  .pad.hit { background: color-mix(in srgb, var(--kit) 22%, var(--bg)); }
+  .pad .x { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 6px; border: 0; background: transparent; color: var(--faint); font-size: 0.9rem; line-height: 24px; text-align: center; cursor: pointer; }
+  .pad .x:hover { color: var(--warn); background: var(--line-soft); }
+  .pad:not(.has) .x { visibility: hidden; }
+
+  /* THE LIBRARY — filters above a fixed-height list */
+  .filters { display: flex; flex-direction: column; gap: 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .list { height: 46vh; min-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .item { display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 6px 0 2px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
+  .item:last-child { border-bottom: 0; }
+  .item .play { width: 40px; height: 40px; flex: 0 0 40px; border: 0; border-radius: 8px; background: transparent; color: var(--dim); font: inherit; font-size: 0.95rem; cursor: pointer; }
+  .item .play:hover { color: var(--text); background: var(--line-soft); }
+  .item .play.hit { color: var(--kit); }
+  .item .pick { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; border: 0; background: transparent; color: var(--text); font: inherit; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+  .item .pick:hover { background: var(--line-soft); }
+  .item .pick .nm { font-size: 0.86rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .pick .mt { font-size: 0.72rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item.used .pick .nm::after { content: ' ·'; color: var(--kit); }
+  .item .tag { flex: 0 0 auto; font-size: 0.68rem; color: var(--faint); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+  .empty { padding: 20px 14px; color: var(--faint); font-size: 0.85rem; }
+  .count { font-variant-numeric: tabular-nums; }
+
+  .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 10px; background: #23233a; color: var(--text); border: 1px solid var(--line); font-size: 0.85rem; box-shadow: 0 6px 24px rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 100000; overflow-wrap: anywhere; }
+  .toast.show { opacity: 1; }
+  .toast.warn { border-color: var(--warn); }
+</style>
+</head>
+<body>
+  <header class="bar">
+    <a class="back" href="index.html">← Mike Luz</a>
+    <span class="title">Kits</span>
+    <span class="sub">drum kits for Lessen and Bloom</span>
+  </header>
+  <main>
+    <div class="sec"><b>Your kits</b><span id="k-kits-n"></span></div>
+    <div class="kits" id="k-kits"></div>
+
+    <div class="sec"><b>Kit</b><span>tap a slot, then tap a sample</span></div>
+    <div class="card">
+      <div class="row">
+        <input class="txt" id="k-name" type="text" placeholder="Kit name" maxlength="60" autocomplete="off">
+        <button type="button" class="btn sq rec" id="k-rec" title="Record a hit from the mic into the selected slot" aria-label="Record a hit into the selected slot">●</button>
+        <button type="button" class="btn sq" id="k-prev" title="Hear the kit" aria-label="Hear the kit">▶</button>
+      </div>
+      <div class="slots" id="k-slots"></div>
+      <div class="row wrap">
+        <button type="button" class="btn primary grow" id="k-save">Save kit</button>
+        <button type="button" class="btn sm" id="k-pub" hidden title="Write this kit into samples/manifest.json so it ships with the app">⇪ Publish</button>
+        <button type="button" class="btn sm" id="k-new">＋ New</button>
+        <button type="button" class="btn sm" id="k-clear">Clear slots</button>
+      </div>
+      <div class="hint" id="k-kit-hint">A kit is twelve drums, one per semitone from C2. Saved kits are on this device for Lessen’s Instrument list and Bloom’s Beat kit picker.</div>
+    </div>
+
+    <div class="sec"><b>Library</b><span id="k-lib-n" class="count"></span></div>
+    <div class="card filters">
+      <div class="row">
+        <select class="sel" id="k-pack" aria-label="Pack"></select>
+        <button type="button" class="btn sm" id="k-auto" title="Fill the slots from this pack by drum name (kick, snare, hat…)">✦ Auto-fill</button>
+      </div>
+      <div class="row">
+        <input class="txt" id="k-q" type="search" placeholder="Search names" autocomplete="off">
+      </div>
+      <div class="chips">
+        <button type="button" class="btn sm on" id="k-f-drum" aria-pressed="true">Drums only</button>
+        <button type="button" class="btn sm on" id="k-f-shot" aria-pressed="true">One-shots only</button>
+      </div>
+      <div class="list" id="k-list" role="list"></div>
+    </div>
+  </main>
+  <div class="toast" id="k-toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+  // The app's slot order (04-instruments-samples KIT_SLOTS / KIT_SLOT_NAMES).
+  const SLOTS = ['C2', 'C#2', 'D2', 'D#2', 'E2', 'F2', 'F#2', 'G2', 'G#2', 'A2', 'A#2', 'B2'];
+  const NAMES = ['Kick', 'Rim', 'Snare', 'Clap', 'Hat', 'Open hat', 'Low tom', 'Tom', 'Cowbell', 'Crash', 'High tom', 'Perc'];
+  const KEYS  = ['kick', 'rim', 'snare', 'clap', 'hat', 'openhat', 'lowtom', 'tom', 'cowbell', 'crash', 'hightom', 'perc'];
+  // Name matching, same rules as tools/import-samples.mjs (most specific first) …
+  const DRUM_RX = [
+    ['openhat', /(open|^oh$|(^|[^a-z])oh([^a-z]|$)|ohh)/], ['hat', /(hat|(^|[^a-z])hh([^a-z]|$)|chh|hihat)/],
+    ['kick', /(kick|kik|(^|[^a-z])bd([^a-z]|$)|bass ?drum)/], ['snare', /(snare|snr|(^|[^a-z])sd([^a-z]|$))/],
+    ['clap', /(clap|(^|[^a-z])cp([^a-z]|$))/], ['rim', /(rim|side ?stick|(^|[^a-z])rs([^a-z]|$))/],
+    ['lowtom', /((low|lo|floor).*tom|tom.*(low|lo|floor)|(^|[^a-z])lt([^a-z]|$))/], ['hightom', /((high|hi).*tom|tom.*(high|hi)|(^|[^a-z])ht([^a-z]|$))/],
+    ['tom', /(tom|(^|[^a-z])mt([^a-z]|$))/], ['crash', /(crash|ride|cym|splash|china)/],
+    ['cowbell', /(cowbell|(^|[^a-z])cb([^a-z]|$)|bell)/], ['perc', /(perc|shaker|shk|tamb|conga|bongo|cabasa|clave|block|guiro|triangle|agogo)/]];
+  // … and what stands in for a drum the pack lacks, nearest relatives first.
+  const DRUM_FILL = { kick: ['lowtom', 'tom'], rim: ['snare', 'clap', 'perc'], snare: ['clap', 'rim'], clap: ['snare', 'rim'], hat: ['openhat', 'perc', 'rim'],
+    openhat: ['hat', 'crash'], lowtom: ['tom', 'hightom', 'kick'], tom: ['lowtom', 'hightom'], cowbell: ['perc', 'rim', 'hat'], crash: ['openhat', 'hat'],
+    hightom: ['tom', 'lowtom'], perc: ['cowbell', 'rim', 'hat'] };
+  const DB_NAME = 'bloops-imported-samples', STORE = 'blobs';
+  const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  // ── state ──────────────────────────────────────────────────────────────────
+  const S = {
+    lib: [],            // [{id, name, url, pack, drum, loop, seconds, mine}]
+    byId: new Map(),
+    kits: [],           // your kits (IndexedDB) [{id, name, slots}]
+    libKits: [],        // shipped kits (manifest) [{id, name, slots(ids)}]
+    cur: { id: null, name: '', slots: {}, filled: {} },   // filled[note] = key it was filled from (auto-fill)
+    sel: 0,
+    pack: 'all', q: '', drumOnly: true, shotOnly: true,
+  };
+
+  // ── audio: one context, decoded buffers cached, every hit enveloped ─────────
+  let ac = null;
+  function ctx() {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') { try { ac.resume(); } catch (e) {} }
+    return ac;
+  }
+  const bufs = new Map();
+  async function bufferFor(url) {
+    if (bufs.has(url)) return bufs.get(url);
+    const p = fetch(url).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+      .then((ab) => new Promise((res, rej) => ctx().decodeAudioData(ab, res, rej)));
+    bufs.set(url, p);
+    p.catch(() => bufs.delete(url));
+    return p;
+  }
+  const live = new Set();
+  async function hit(url, maxSec) {
+    const a = ctx();
+    let b; try { b = await bufferFor(url); } catch (e) { toast('Could not load that sample', true); return 0; }
+    const t0 = a.currentTime + 0.005, dur = Math.min(b.duration, maxSec || 4);
+    const src = a.createBufferSource(); src.buffer = b;
+    const g = a.createGain();
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1, t0 + 0.004);
+    g.gain.setValueAtTime(1, t0 + Math.max(0.004, dur - 0.02)); g.gain.linearRampToValueAtTime(0, t0 + dur);
+    src.connect(g); g.connect(window._bloopsSpeakerSink ? window._bloopsSpeakerSink(a) : a.destination);
+    src.start(t0); src.stop(t0 + dur + 0.01);
+    const h = { src, g }; live.add(h);
+    src.onended = () => { try { src.disconnect(); g.disconnect(); } catch (e) {} live.delete(h); };
+    return dur;
+  }
+  function hush() {   // stop everything playing, with a ramp (a cut is a click)
+    const a = ac; if (!a) return;
+    live.forEach((h) => { try { const t = a.currentTime; h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(h.g.gain.value, t); h.g.gain.linearRampToValueAtTime(0, t + 0.015); h.src.stop(t + 0.02); } catch (e) {} });
+  }
+
+  // ── data ────────────────────────────────────────────────────────────────────
+  function packOf(id) {
+    const p = String(id).split('/');
+    if (p[0] === 'sounds') return p[1] ? cap(p[1]) : 'Library';
+    return p.length > 1 ? pretty(p[0]) : 'Library';
+  }
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const pretty = (s) => s.replace(/_/g, ' ').replace(/\s*-\s*/g, ' · ').replace(/\s+/g, ' ').trim();
+  function shortName(e) {   // the file's own name, pack prefix dropped
+    let n = e.name || e.id.split('/').pop();
+    return n.replace(/\.[^.]+$/, '');
+  }
+  async function loadManifest() {
+    const r = await fetch('samples/manifest.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error('manifest ' + r.status);
+    const m = await r.json();
+    (m.samples || []).forEach((s) => {
+      if (!s || !s.id || !s.file) return;
+      const e = { id: s.id, name: s.name || s.id, url: 'samples/' + encodeURI(s.file), file: s.file, pack: packOf(s.id),
+        drum: !!s.drum, loop: s.kind === 'loop', seconds: Number.isFinite(s.seconds) ? s.seconds : null, mine: false };
+      S.lib.push(e); S.byId.set(e.id, e);
+    });
+    const byFile = new Map(S.lib.map((e) => [e.file, e.id]));
+    S.libKits = (m.kits || []).filter((k) => k && k.id && k.slots).map((k) => {
+      const slots = {}; SLOTS.forEach((n) => { const f = k.slots[n]; if (f && byFile.has(f)) slots[n] = byFile.get(f); });
+      return { id: k.id, name: k.name || k.id, slots, lib: true };
+    });
+  }
+  function openDB() {
+    return new Promise((res, rej) => {
+      let req; try { req = indexedDB.open(DB_NAME, 1); } catch (e) { return rej(e); }
+      req.onupgradeneeded = (e) => { const db = e.target.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' }); };
+      req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error);
+    });
+  }
+  async function loadDB() {
+    let db; try { db = await openDB(); } catch (e) { return; }
+    const recs = await new Promise((res) => { try { const tx = db.transaction(STORE, 'readonly'); const rq = tx.objectStore(STORE).getAll(); rq.onsuccess = () => res(rq.result || []); rq.onerror = () => res([]); } catch (e) { res([]); } });
+    S.kits = [];
+    recs.forEach((r) => {
+      if (!r || !r.id) return;
+      if (r.kind === 'kit' && r.slots) { S.kits.push({ id: r.id, name: r.name || r.id, slots: Object.assign({}, r.slots) }); return; }
+      if (!r.blob) return;
+      const e = { id: r.id, name: r.name || r.id, url: URL.createObjectURL(r.blob), pack: 'Your recordings', drum: drumWord(r.id + ' ' + (r.name || '')),
+        loop: r.kind === 'loop', seconds: Number.isFinite(r.seconds) ? r.seconds : null, mine: true };
+      S.lib.push(e); S.byId.set(e.id, e);
+    });
+    S.kits.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const DRUM_WORDS = /(^|[^a-z])(kick|kik|bd|snare|snr|sd|hat|hh|hihat|clap|cp|tom|cymbal|cym|crash|ride|rim|rs|perc|percussion|shaker|cabasa|conga|bongo|cowbell|tamb|tambourine|drum|drums|808|909|break|beat)([^a-z]|$)/i;
+  const drumWord = (s) => DRUM_WORDS.test(String(s).replace(/[_\-.]+/g, ' '));
+  async function dbPut(rec) { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(rec); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+  async function dbDel(id) { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).delete(id); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+
+  // ── render ──────────────────────────────────────────────────────────────────
+  function renderKits() {
+    const box = $('k-kits');
+    const all = S.kits.map((k) => ({ ...k, lib: false })).concat(S.libKits);
+    $('k-kits-n').textContent = all.length ? (S.kits.length + ' yours' + (S.libKits.length ? ' · ' + S.libKits.length + ' shipped' : '')) : '';
+    if (!all.length) { box.innerHTML = '<div class="empty" style="padding:12px 4px">No kits yet — build one below and Save.</div>'; return; }
+    box.innerHTML = all.map((k) => '<button type="button" class="kchip' + (k.id === S.cur.id ? ' sel' : '') + '" data-id="' + esc(k.id) + '" data-lib="' + (k.lib ? 1 : 0) + '">'
+      + '<span class="n">🥁 ' + esc(k.name) + '</span>' + (k.lib ? '<span class="lib">shipped</span>' : '')
+      + (k.lib ? '' : '<span class="x" role="button" aria-label="Delete kit" title="Delete this kit">×</span>') + '</button>').join('');
+  }
+  function renderSlots() {
+    const box = $('k-slots');
+    box.innerHTML = SLOTS.map((n, i) => {
+      const id = S.cur.slots[n], e = id ? S.byId.get(id) : null, from = S.cur.filled[n];
+      const cls = 'pad' + (id ? ' has' : '') + (i === S.sel ? ' sel' : '') + (from ? ' fill' : '');
+      const lab = e ? shortName(e) : (id ? '(missing: ' + id.split('/').pop() + ')' : '—');
+      return '<button type="button" class="' + cls + '" data-i="' + i + '" title="' + esc(NAMES[i] + ' · ' + n + (e ? ' · ' + e.name : '')) + '">'
+        + '<span class="d">' + NAMES[i] + '</span><span class="s">' + esc(lab) + (from ? ' <small>(from ' + NAMES[KEYS.indexOf(from)] + ')</small>' : '') + '</span>'
+        + '<span class="x" role="button" aria-label="Clear slot" title="Clear">×</span></button>';
+    }).join('');
+    $('k-name').value = S.cur.name;
+    $('k-pub').hidden = !DEV;
+    const n = Object.keys(S.cur.slots).length;
+    $('k-kit-hint').textContent = S.cur.id
+      ? (S.cur.lib ? 'A shipped kit — Save makes your own copy on this device.' : 'Editing “' + S.cur.name + '” — Save keeps its id, so pieces using it follow.')
+      : (n ? n + ' of 12 slots filled. Save puts it in Lessen’s Instrument list and Bloom’s Beat kit picker on this device.' : 'A kit is twelve drums, one per semitone from C2. Tap a slot, then tap a sample in the library — or ● to record one into it.');
+  }
+  function packs() {
+    const set = new Map();
+    S.lib.forEach((e) => set.set(e.pack, (set.get(e.pack) || 0) + 1));
+    return [...set.entries()].sort((a, b) => (a[0] === 'Your recordings' ? -1 : b[0] === 'Your recordings' ? 1 : a[0].localeCompare(b[0])));
+  }
+  function renderPacks() {
+    const sel = $('k-pack');
+    sel.innerHTML = '<option value="all">All packs</option>' + packs().map(([p, n]) => '<option value="' + esc(p) + '">' + esc(p) + ' (' + n + ')</option>').join('');
+    sel.value = S.pack;
+    if (sel.value !== S.pack) { S.pack = 'all'; sel.value = 'all'; }
+  }
+  function filtered() {
+    const q = S.q.trim().toLowerCase();
+    return S.lib.filter((e) => (S.pack === 'all' || e.pack === S.pack) && (!S.drumOnly || e.drum) && (!S.shotOnly || !e.loop)
+      && (!q || (e.name + ' ' + e.id).toLowerCase().includes(q)))
+      .sort((a, b) => a.pack === b.pack ? a.name.localeCompare(b.name) : a.pack.localeCompare(b.pack));
+  }
+  let shown = [];
+  function renderList() {
+    shown = filtered();
+    const used = new Set(Object.values(S.cur.slots));
+    $('k-lib-n').textContent = shown.length + ' of ' + S.lib.length;
+    const box = $('k-list');
+    if (!shown.length) { box.innerHTML = '<div class="empty">Nothing matches. Loosen a filter, or pick another pack.</div>'; return; }
+    const showPack = S.pack === 'all';
+    box.innerHTML = shown.slice(0, 600).map((e, i) => '<div class="item' + (used.has(e.id) ? ' used' : '') + '" role="listitem" data-i="' + i + '">'
+      + '<button type="button" class="play" title="Hear it" aria-label="Hear ' + esc(e.name) + '">▶</button>'
+      + '<button type="button" class="pick" title="Put in the ' + NAMES[S.sel] + ' slot"><span class="nm">' + esc(shortName(e)) + '</span>'
+      + '<span class="mt">' + esc(showPack ? e.pack : '') + (e.seconds ? (showPack ? ' · ' : '') + e.seconds.toFixed(1) + ' s' : '') + '</span></button>'
+      + (e.loop ? '<span class="tag">loop</span>' : '') + '</div>').join('')
+      + (shown.length > 600 ? '<div class="empty">' + (shown.length - 600) + ' more — search to narrow.</div>' : '');
+  }
+  function renderAll() { renderKits(); renderSlots(); renderList(); }
+
+  // ── actions ─────────────────────────────────────────────────────────────────
+  function assign(i, id) {
+    const n = SLOTS[i];
+    S.cur.slots[n] = id; delete S.cur.filled[n];
+    // advance to the next empty slot so kick → snare → hat is tap, tap, tap
+    const next = SLOTS.findIndex((m, j) => j > i && !S.cur.slots[m]);
+    S.sel = next >= 0 ? next : (SLOTS.findIndex((m) => !S.cur.slots[m]) >= 0 ? SLOTS.findIndex((m) => !S.cur.slots[m]) : i);
+    renderSlots(); renderList();
+  }
+  function clearSlot(i) { delete S.cur.slots[SLOTS[i]]; delete S.cur.filled[SLOTS[i]]; S.sel = i; renderSlots(); renderList(); }
+  function newKit() { S.cur = { id: null, name: '', slots: {}, filled: {} }; S.sel = 0; renderAll(); $('k-name').focus(); }
+  function loadKit(id, lib) {
+    const k = (lib ? S.libKits : S.kits).find((x) => x.id === id); if (!k) return;
+    S.cur = { id: k.id, name: k.name, slots: Object.assign({}, k.slots), filled: {}, lib: !!lib };
+    S.sel = SLOTS.findIndex((n) => !S.cur.slots[n]); if (S.sel < 0) S.sel = 0;
+    renderAll();
+  }
+  function autoFill() {
+    const pool = shown.filter((e) => !e.loop || !S.shotOnly);
+    if (!pool.length) { toast('Nothing in the list to fill from', true); return; }
+    const base = (e) => shortName(e).toLowerCase().replace(/[_\-.]+/g, ' ');
+    const haveAny = Object.keys(S.cur.slots).length > 0;
+    const map = {}, used = new Set(Object.values(S.cur.slots));
+    KEYS.forEach((k, i) => { if (S.cur.slots[SLOTS[i]] && !S.cur.filled[SLOTS[i]]) map[k] = S.cur.slots[SLOTS[i]]; });   // hand-picked slots stay
+    DRUM_RX.forEach(([k, rx]) => {
+      if (map[k]) return;
+      const c = pool.filter((e) => !used.has(e.id) && rx.test(base(e)) && !(k === 'hat' && /open/.test(base(e))))
+        .sort((a, b) => base(a).length - base(b).length || a.name.localeCompare(b.name));
+      if (c.length) { map[k] = c[0].id; used.add(c[0].id); }
+    });
+    const found = Object.keys(map).length;
+    if (!found) { toast('No drum names (kick, snare, hat…) in this list', true); return; }
+    const filled = {};
+    KEYS.forEach((k) => { if (map[k]) return; const from = (DRUM_FILL[k] || []).find((x) => map[x] && !filled[x]); if (from) { map[k] = map[from]; filled[k] = from; } });
+    const any = KEYS.find((k) => map[k] && !filled[k]);
+    KEYS.forEach((k) => { if (!map[k] && any) { map[k] = map[any]; filled[k] = any; } });
+    S.cur.slots = {}; S.cur.filled = {};
+    KEYS.forEach((k, i) => { if (map[k]) { S.cur.slots[SLOTS[i]] = map[k]; if (filled[k]) S.cur.filled[SLOTS[i]] = filled[k]; } });
+    if (!S.cur.name && S.pack !== 'all') S.cur.name = S.pack.replace(/ · /g, ' ');
+    const gaps = Object.keys(filled).length;
+    toast((haveAny ? 'Re-filled' : 'Filled') + ' ' + (12 - gaps) + ' slots by name' + (gaps ? ', ' + gaps + ' stand-ins (italic)' : ''));
+    S.sel = 0; renderSlots(); renderList();
+  }
+  async function saveKit() {
+    const name = ($('k-name').value || '').trim();
+    if (!name) { toast('Give the kit a name first', true); $('k-name').focus(); return; }
+    if (!Object.keys(S.cur.slots).length) { toast('Fill at least one slot', true); return; }
+    // ids are STABLE: a piece stores the kit id, so an edit keeps it and only a new kit mints one
+    const id = (S.cur.id && !S.cur.lib) ? S.cur.id : ('kit-' + (slug(name) || 'kit') + '-' + Math.random().toString(36).slice(2, 7));
+    try {
+      await dbPut({ id, name, kind: 'kit', slots: Object.assign({}, S.cur.slots) });
+    } catch (e) { toast('Could not save: ' + (e && e.message || e), true); return; }
+    S.cur.id = id; S.cur.name = name; S.cur.lib = false;
+    await loadDBKitsOnly();
+    renderAll();
+    toast('Saved “' + name + '” — reload Lessen or Bloom to see it in their kit lists');
+  }
+  async function loadDBKitsOnly() {
+    let db; try { db = await openDB(); } catch (e) { return; }
+    const recs = await new Promise((res) => { try { const tx = db.transaction(STORE, 'readonly'); const rq = tx.objectStore(STORE).getAll(); rq.onsuccess = () => res(rq.result || []); rq.onerror = () => res([]); } catch (e) { res([]); } });
+    S.kits = recs.filter((r) => r && r.id && r.kind === 'kit' && r.slots).map((r) => ({ id: r.id, name: r.name || r.id, slots: Object.assign({}, r.slots) })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async function deleteKit(id) {
+    const k = S.kits.find((x) => x.id === id); if (!k) return;
+    if (!confirm('Delete kit “' + k.name + '”? Pieces using it fall back to a generated synth kit.')) return;
+    try { await dbDel(id); } catch (e) { toast('Could not delete', true); return; }
+    if (S.cur.id === id) S.cur = { id: null, name: '', slots: {}, filled: {} };
+    await loadDBKitsOnly(); renderAll(); toast('Deleted');
+  }
+  async function publish() {
+    const name = ($('k-name').value || '').trim();
+    if (!name) { toast('Give the kit a name first', true); return; }
+    const slots = {}, skipped = [];
+    SLOTS.forEach((n) => { const id = S.cur.slots[n]; if (!id) return; const e = S.byId.get(id); if (e && !e.mine && e.file) slots[n] = e.file; else skipped.push(NAMES[SLOTS.indexOf(n)]); });
+    if (!Object.keys(slots).length) { toast('Nothing publishable — only shipped library samples can ship in a kit', true); return; }
+    const id = (S.cur.id && S.cur.lib) ? S.cur.id : 'kit-' + (slug(name) || 'kit');
+    try {
+      const r = await fetch('/api/kits', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, name, slots }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+      toast('Published “' + name + '” to samples/manifest.json (' + Object.keys(slots).length + ' drums' + (skipped.length ? '; skipped your recordings: ' + skipped.join(', ') : '') + '). It ships on the next deploy.');
+      await loadManifestKitsOnly(); renderKits();
+    } catch (e) { toast('Publish failed: ' + (e && e.message || e), true); }
+  }
+  async function loadManifestKitsOnly() {
+    try {
+      const m = await (await fetch('samples/manifest.json', { cache: 'no-store' })).json();
+      const byFile = new Map(S.lib.filter((e) => e.file).map((e) => [e.file, e.id]));
+      S.libKits = (m.kits || []).filter((k) => k && k.id && k.slots).map((k) => { const slots = {}; SLOTS.forEach((n) => { const f = k.slots[n]; if (f && byFile.has(f)) slots[n] = byFile.get(f); }); return { id: k.id, name: k.name || k.id, slots, lib: true }; });
+    } catch (e) {}
+  }
+  // the kit, one drum at a time on a timer we can cancel (the engine's own preview does the same)
+  let prevTimer = null;
+  function previewKit() {
+    if (prevTimer) { clearTimeout(prevTimer); prevTimer = null; hush(); $('k-prev').textContent = '▶'; return; }
+    const filled = SLOTS.map((n, i) => [n, i]).filter(([n]) => S.cur.slots[n]);
+    if (!filled.length) { toast('No slots filled yet', true); return; }
+    ctx();
+    let k = 0; $('k-prev').textContent = '■';
+    const step = () => {
+      if (k >= filled.length) { prevTimer = null; $('k-prev').textContent = '▶'; return; }
+      const [n, i] = filled[k++]; const e = S.byId.get(S.cur.slots[n]);
+      if (e) { hit(e.url, 0.6); flash($('k-slots').children[i]); }
+      prevTimer = setTimeout(step, 220);
+    };
+    step();
+  }
+  function flash(el) { if (!el) return; el.classList.add('hit'); setTimeout(() => el.classList.remove('hit'), 160); }
+  let toastT = null;
+  function toast(msg, warn) {
+    const t = $('k-toast'); t.textContent = msg; t.classList.toggle('warn', !!warn); t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), warn ? 4500 : 3200);
+  }
+
+  // ── ● record a hit into the selected slot ───────────────────────────────────
+  // Raw mono capture into float chunks (no echo-cancel / AGC — they mangle a hit),
+  // trimmed to the sound at -45 dB with 5 ms before the onset and 80 ms of tail,
+  // capped at 4 s, faded 2 ms in / 20 ms out, saved as a 16-bit WAV one-shot.
+  const R = { on: false, stream: null, src: null, proc: null, chunks: [], slot: 0, timer: null };
+  async function recStart() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast(location.protocol !== 'https:' && location.hostname !== 'localhost' ? 'The mic needs https://' : 'No microphone access in this browser', true); return; }
+    const a = ctx();
+    try {
+      try { R.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+      catch (e) { R.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    } catch (e) { toast('Could not open the microphone: ' + (e.message || e), true); return; }
+    R.slot = S.sel; R.chunks = []; R.on = true;
+    R.src = a.createMediaStreamSource(R.stream);
+    R.proc = a.createScriptProcessor(4096, 1, 1);
+    R.proc.onaudioprocess = (e) => { R.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+    const mute = a.createGain(); mute.gain.value = 0;
+    R.src.connect(R.proc); R.proc.connect(mute); mute.connect(a.destination);
+    $('k-rec').textContent = '■'; $('k-rec').classList.add('live'); $('k-rec').setAttribute('aria-label', 'Stop recording');
+    const pad = $('k-slots').children[R.slot]; if (pad) { pad.classList.add('rec'); const sp = pad.querySelector('.s'); if (sp) sp.textContent = '● recording…'; }
+    R.timer = setTimeout(recStop, 4000);   // a hit is not longer than this
+  }
+  function recStop() {
+    if (!R.on) return;
+    R.on = false; clearTimeout(R.timer);
+    try { R.proc && R.proc.disconnect(); R.src && R.src.disconnect(); } catch (e) {}
+    try { R.stream && R.stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    R.proc = R.src = R.stream = null;
+    $('k-rec').textContent = '●'; $('k-rec').classList.remove('live'); $('k-rec').setAttribute('aria-label', 'Record a hit into the selected slot');
+    let n = 0; R.chunks.forEach((c) => { n += c.length; });
+    const d = new Float32Array(n); let o = 0; R.chunks.forEach((c) => { d.set(c, o); o += c.length; });
+    const sr = ctx().sampleRate, thr = 0.0056;
+    let i0 = 0; while (i0 < d.length && Math.abs(d[i0]) < thr) i0++;
+    let i1 = d.length - 1; while (i1 > i0 && Math.abs(d[i1]) < thr) i1--;
+    if (i1 - i0 < sr * 0.01) { renderSlots(); toast('Nothing heard — tap ● and make the sound', true); return; }
+    const a0 = Math.max(0, i0 - Math.round(sr * 0.005)), a1 = Math.min(d.length, Math.min(i1 + Math.round(sr * 0.08), a0 + sr * 4));
+    const out = d.slice(a0, a1);
+    const fi = Math.min(out.length >> 2, Math.round(sr * 0.002)), fo = Math.min(out.length >> 2, Math.round(sr * 0.02));
+    for (let i = 0; i < fi; i++) out[i] *= i / fi;
+    for (let i = 0; i < fo; i++) out[out.length - 1 - i] *= i / fo;
+    saveHit(out, sr, R.slot);
+  }
+  function wavBlob(f32, sr) {
+    const n = f32.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    const str = (at, t) => { for (let i = 0; i < t.length; i++) v.setUint8(at + i, t.charCodeAt(i)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+    for (let i = 0, at = 44; i < n; i++, at += 2) { const x = Math.max(-1, Math.min(1, f32[i])); v.setInt16(at, x < 0 ? x * 32768 : x * 32767, true); }
+    return new Blob([buf], { type: 'audio/wav' });
+  }
+  async function saveHit(f32, sr, slot) {
+    // named after the slot's drum, so `_libraryDrum`, the Drums filter and Auto-fill all agree it is one
+    const stamp = new Date().toTimeString().slice(0, 5).replace(':', '');
+    const name = NAMES[slot] + ' ' + stamp;
+    let id = 'imported-' + slug(name), k = 1; const base = id;
+    while (S.byId.has(id)) id = base + '-' + (k++);
+    const blob = wavBlob(f32, sr), seconds = +(f32.length / sr).toFixed(3);
+    try { await dbPut({ id, name, blob, kind: 'tuned', rootNote: 'C4', seconds }); }
+    catch (e) { renderSlots(); toast('Could not save the recording: ' + (e && e.message || e), true); return; }
+    const e = { id, name, url: URL.createObjectURL(blob), pack: 'Your recordings', drum: true, loop: false, seconds, mine: true };
+    S.lib.push(e); S.byId.set(id, e);
+    renderPacks();
+    assign(slot, id);
+    hit(e.url);
+    toast('Recorded “' + name + '” into ' + NAMES[slot] + ' — it is in Your recordings too');
+  }
+  $('k-rec').addEventListener('click', () => { if (R.on) recStop(); else recStart(); });
+
+  // ── wiring (delegated; the lists re-render) ─────────────────────────────────
+  $('k-slots').addEventListener('click', (ev) => {
+    const pad = ev.target.closest('.pad'); if (!pad) return;
+    const i = +pad.dataset.i;
+    if (ev.target.classList.contains('x')) { clearSlot(i); return; }
+    S.sel = i; renderSlots();
+    const id = S.cur.slots[SLOTS[i]], e = id && S.byId.get(id);
+    if (e) { hit(e.url); flash($('k-slots').children[i]); }
+  });
+  $('k-list').addEventListener('click', (ev) => {
+    const row = ev.target.closest('.item'); if (!row) return;
+    const e = shown[+row.dataset.i]; if (!e) return;
+    if (ev.target.closest('.play')) { const b = ev.target.closest('.play'); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 200); hit(e.url); return; }
+    if (ev.target.closest('.pick')) { hit(e.url, 1.5); assign(S.sel, e.id); }
+  });
+  $('k-kits').addEventListener('click', (ev) => {
+    const chip = ev.target.closest('.kchip'); if (!chip) return;
+    if (ev.target.classList.contains('x')) { deleteKit(chip.dataset.id); return; }
+    loadKit(chip.dataset.id, chip.dataset.lib === '1');
+  });
+  $('k-name').addEventListener('input', () => { S.cur.name = $('k-name').value; });
+  $('k-save').addEventListener('click', saveKit);
+  $('k-pub').addEventListener('click', publish);
+  $('k-new').addEventListener('click', newKit);
+  $('k-clear').addEventListener('click', () => { S.cur.slots = {}; S.cur.filled = {}; S.sel = 0; renderSlots(); renderList(); });
+  $('k-prev').addEventListener('click', previewKit);
+  $('k-auto').addEventListener('click', autoFill);
+  $('k-pack').addEventListener('change', () => { S.pack = $('k-pack').value; renderList(); });
+  $('k-q').addEventListener('input', () => { S.q = $('k-q').value; renderList(); });
+  const flip = (id, key) => $(id).addEventListener('click', () => { S[key] = !S[key]; $(id).classList.toggle('on', S[key]); $(id).setAttribute('aria-pressed', String(S[key])); renderList(); });
+  flip('k-f-drum', 'drumOnly'); flip('k-f-shot', 'shotOnly');
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hush(); if (R.on) recStop(); if (prevTimer) { clearTimeout(prevTimer); prevTimer = null; $('k-prev').textContent = '▶'; } } });
+
+  // ── boot ────────────────────────────────────────────────────────────────────
+  (async function boot() {
+    $('k-list').innerHTML = '<div class="empty">Loading the library…</div>';
+    try { await loadManifest(); } catch (e) { $('k-list').innerHTML = '<div class="empty">Could not read samples/manifest.json (' + esc(e.message) + ').</div>'; }
+    await loadDB();
+    renderPacks(); renderAll();
+    try { window.__kits = S; } catch (e) {}
+  })();
+})();
+</script>
+</body>
+</html>

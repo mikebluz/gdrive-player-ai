@@ -622,7 +622,11 @@
               const pullStream = bridge.createGain(); pullStream.gain.value = 0;
               bSrc.connect(pullStream); pullStream.connect(bDest);
               const ka = bridge.createOscillator(); ka.frequency.value = 25;
-              const kaG = bridge.createGain(); kaG.gain.value = 0.05;
+              // −40 dB (2026-12-10), was −26: at −26 the 25 Hz tone was an audible, uncomfortable
+              // hum on headphones / earbuds / Bluetooth speakers (only a PHONE speaker can't make
+              // 25 Hz). −40 is the level measured to still pass WebKit's audible-playback test
+              // (−74 failed it — see above); nothing lower.
+              const kaG = bridge.createGain(); kaG.gain.value = 0.01;
               ka.connect(kaG); kaG.connect(bDest); ka.start();
               log('keep-alive element carries a 25 Hz tone, no mix');
             } catch (e) {}
@@ -931,7 +935,7 @@
           bridgeRefs.bSrc.disconnect(bridgeRefs.bDest);
           const osc = bridgeRefs.bridge.createOscillator();
           osc.frequency.value = 25;
-          const og = bridgeRefs.bridge.createGain(); og.gain.value = 0.05;
+          const og = bridgeRefs.bridge.createGain(); og.gain.value = 0.01;   // −40 dB: −26 hummed on headphones (see the native path's note)
           osc.connect(og); og.connect(bridgeRefs.bDest);
           osc.start();
           log('shadow element now carries a 25 Hz keep-alive tone (no mix)');

@@ -553,13 +553,41 @@ body {
 
 .track-details {
     flex: 1;
+    min-width: 0;
 }
 
 .track-name {
     font-weight: 600;
     margin-bottom: 2px;
     font-size: 0.625rem;
+    overflow-wrap: anywhere;
 }
+
+/* Per-row download button: ⬇ (download) / ⏳ (fetching) / ✓ (on the device —
+   tap removes) / "✕ Remove" in the Downloaded playlist. Same tokens as
+   .btn-cache; the downloaded state wears the .track-name--user-cached blue. */
+.track-dl {
+    flex: none;
+    margin-left: 8px;
+    min-width: 32px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 14px;
+    background: #000;
+    border: 1px solid #4fd1c5;
+    color: #4fd1c5;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: box-shadow 0.15s ease, opacity 0.15s ease;
+}
+.track-dl:hover { box-shadow: 0 0 10px rgba(79, 209, 197, 0.5); }
+.track-dl.is-done { border-color: #90cdf4; color: #90cdf4; }
+.track-dl.is-done:hover { box-shadow: 0 0 10px rgba(144, 205, 244, 0.5); }
+.track-dl.is-busy { opacity: 0.6; cursor: progress; }
+.track-dl:disabled { opacity: 0.35; cursor: default; box-shadow: none; }
 
 .track-duration {
     font-size: 0.5625rem;

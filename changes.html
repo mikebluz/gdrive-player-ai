@@ -1,0 +1,2024 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Changes &middot; Mike Luz</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; overflow-x: hidden; }
+  body {
+    background: #0d0d18; color: #e2e8f0; min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Same bar as Don't Fret: the native shell runs this full-bleed, so the inset
+     keeps the title from printing under the clock. */
+  .bar {
+    display: flex; align-items: baseline; gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+    border-bottom: 1px solid #1c1c2e;
+  }
+  .back { color: #a0aec0; text-decoration: none; font-size: 0.85rem; white-space: nowrap; }
+  .back:hover { color: #e2e8f0; }
+  .title { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.02em; white-space: nowrap; }
+  .sub { color: #6b6b8a; font-size: 0.78rem; min-width: 0; overflow-wrap: anywhere; }
+  main { max-width: 640px; margin: 0 auto; padding: 14px 16px 60px; display: flex; flex-direction: column; gap: 14px; }
+  .view { display: none; flex-direction: column; gap: 14px; min-width: 0; }
+  .view.on { display: flex; }
+  .sec { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 6px 0 -6px;
+         font-size: 0.8rem; font-weight: 600; color: #a0aec0; text-transform: uppercase; letter-spacing: 0.06em; }
+  .sec span { color: #6b6b8a; font-size: 0.75rem; font-weight: 400; text-transform: none; letter-spacing: 0; text-align: right; }
+  .hint { font-size: 0.78rem; color: #8f8fae; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+  .hint b { color: #a0aec0; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .row.wrap { flex-wrap: wrap; }
+  .row > .grow { flex: 1 1 0; min-width: 0; }
+  .card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px;
+          border: 1px solid #2d2d3f; background: #14141f; min-width: 0; }
+  .card.on { border-color: #9f7aea; background: #241f3a; }
+  .card.tight { gap: 0; padding: 4px 12px; }
+  button, select { font: inherit; }
+  .btn {
+    min-height: 44px; padding: 0 14px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+    border: 1px solid #2d2d3f; background: #14141f; color: #e2e8f0; font-size: 0.9rem;
+  }
+  .btn:hover { border-color: #9f7aea; }
+  .btn.on, .btn.primary { border-color: #9f7aea; background: #241f3a; color: #d6bcfa; }
+  .btn.primary { background: rgba(159, 122, 234, 0.18); color: #fff; font-weight: 600; }
+  .btn.live { border-color: #9ae6b4; color: #9ae6b4; background: rgba(154, 230, 180, 0.08); }
+  .btn.sq { padding: 0; width: 44px; flex: 0 0 44px; }
+  .btn.grow { flex: 1 1 0; min-width: 0; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .sel {
+    min-height: 40px; padding: 0 30px 0 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid #2d2d3f; background: #14141f; color: #e2e8f0; font-size: 16px; /* 16px: iOS never zooms back */
+    -webkit-appearance: none; appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, #a0aec0 50%), linear-gradient(135deg, #a0aec0 50%, transparent 50%);
+    background-position: calc(100% - 15px) 17px, calc(100% - 10px) 17px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+    max-width: 100%;
+  }
+  .seg { display: flex; border: 1px solid #2d2d3f; border-radius: 10px; overflow: hidden; background: #14141f; }
+  .seg button {
+    flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 6px; cursor: pointer; border: 0; border-right: 1px solid #2d2d3f;
+    background: transparent; color: #a0aec0; font-size: 0.82rem; overflow-wrap: anywhere;
+  }
+  .seg button:last-child { border-right: 0; }
+  .row > .seg { flex: 1 1 auto; min-width: 0; }
+  .row.wrap > .seg { min-width: 180px; }
+  .seg button.on { background: rgba(159, 122, 234, 0.12); color: #d6bcfa; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .chip {
+    min-height: 36px; min-width: 44px; padding: 0 12px; border-radius: 999px; cursor: pointer; font-size: 0.82rem;
+    border: 1px solid #2d2d3f; background: #14141f; color: #e2e8f0;
+  }
+  .chip:hover { border-color: #9f7aea; }
+  .chip.on { border-color: #9f7aea; background: rgba(159, 122, 234, 0.1); color: #d6bcfa; }
+  .chip:disabled { opacity: 0.4; cursor: default; border-color: #2d2d3f; }
+  .door {
+    display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 12px; min-height: 64px;
+    border: 1px solid #2d2d3f; background: #14141f; color: #e2e8f0; text-decoration: none; cursor: pointer; text-align: left; width: 100%;
+  }
+  .door:hover { border-color: #9f7aea; }
+  .door .ico { width: 40px; height: 40px; border-radius: 10px; background: #241f3a; color: #d6bcfa; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; flex: none; }
+  .door .txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .door .nm { font-weight: 600; font-size: 0.95rem; }
+  .door .d { font-size: 0.78rem; color: #8f8fae; overflow-wrap: anywhere; }
+  .door .go { margin-left: auto; color: #6b6b8a; }
+  .kb { display: block; width: 100%; height: auto; }
+  svg g[data-pc] { cursor: pointer; transition: opacity 0.15s; }
+  svg g.dim { opacity: 0.28; }
+  svg g.focus rect, svg g.focus circle { stroke: #ffffff; stroke-width: 3; }
+  svg g.lit rect, svg g.lit circle { stroke: #ffffff; stroke-width: 3.5; filter: drop-shadow(0 0 5px #d6bcfa); }
+  svg g.lit.dim { opacity: 1; }
+  .ivl { display: flex; gap: 0; }
+  .ivl span { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+  .ivl b { font-size: 1rem; }
+  .ivl small { font-size: 0.7rem; color: #8f8fae; }
+  .ivl .dim b { color: #6b6b8a; font-weight: 400; }
+  .list { display: flex; flex-direction: column; }
+  .li {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; min-height: 44px;
+    border-bottom: 1px solid #2d2d3f; font-size: 0.9rem; color: #e2e8f0; background: none; border-left: 0; border-right: 0; border-top: 0;
+    width: 100%; text-align: left; cursor: pointer; text-decoration: none;
+  }
+  .li:last-child { border-bottom: 0; }
+  .li .r { color: #8f8fae; font-size: 0.75rem; text-align: right; white-space: nowrap; }
+  .li.on { color: #d6bcfa; }
+  .li .l { min-width: 0; overflow-wrap: anywhere; }
+  .bars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .barcell { display: flex; gap: 3px; min-width: 0; }
+  .block {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 2px; min-height: 58px;
+    border-radius: 10px; border: 1px solid #2d2d3f; background: #14141f; color: #e2e8f0; cursor: pointer;
+  }
+  .block small { font-size: 0.66rem; color: #8f8fae; }
+  .block b { font-size: 0.92rem; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .block.half b { font-size: 0.8rem; }
+  .block.on { border-color: #9f7aea; background: #241f3a; }
+  .block.on small { color: #d6bcfa; }
+  .block.pick { border-color: #9ae6b4; }
+  .block.pass { border-style: dashed; border-color: #f6ad55; } .block.pass small:first-child { color: #f6ad55; }
+  svg g.lit.pass rect, svg g.lit.pass circle { stroke: #f6ad55; stroke-dasharray: 3 2; filter: drop-shadow(0 0 4px #f6ad55); }
+  .gt { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+  .gtc { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 10px; background: #0d0d18; border: 1px solid #2d2d3f; min-width: 0; }
+  .gtc .nm { font-size: 0.72rem; color: #8f8fae; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .gtc .v { display: flex; flex-direction: column; align-items: center; margin-top: 4px; }
+  .gtc .v b { font-size: 1.05rem; }
+  .gtc .v b.mv { color: #f6ad55; }
+  .gtc .v small { font-size: 0.66rem; color: #8f8fae; white-space: nowrap; }
+  .gtc .v .tag { color: #a0aec0; }
+  .gtc .v .tag.mv { color: #f6ad55; }
+  .srow {
+    display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 10px 12px; border-radius: 10px; cursor: pointer;
+    border: 1px solid #2d2d3f; background: #14141f; color: #e2e8f0; min-width: 0; width: 100%;
+  }
+  .srow .t { display: flex; justify-content: space-between; gap: 8px; }
+  .srow .t b { font-size: 0.9rem; }
+  .srow .t span { font-size: 0.75rem; color: #8f8fae; text-align: right; }
+  .srow .w { font-size: 0.78rem; color: #8f8fae; overflow-wrap: anywhere; }
+  .srow.on { border-color: #9f7aea; background: #241f3a; }
+  .srow.on .t b { color: #d6bcfa; }
+  .fns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fn { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: 8px; border: 1px solid #2d2d3f; background: #0d0d18; font-size: 0.78rem; min-width: 0; }
+  .fn b { font-size: 0.85rem; }
+  .fn small { color: #8f8fae; font-size: 0.68rem; }
+  .fn.T { border-color: #9ae6b4; } .fn.T b { color: #9ae6b4; }
+  .fn.SD { border-color: #9f7aea; } .fn.SD b { color: #d6bcfa; }
+  .fn.D { border-color: #f6ad55; } .fn.D b { color: #f6ad55; }
+  .fn.X { border-color: #3a3a55; } .fn.X b { color: #a0aec0; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.04em; border: 1px solid #3a3a55; color: #a0aec0; }
+  .tag.T { border-color: #9ae6b4; color: #9ae6b4; } .tag.SD { border-color: #9f7aea; color: #d6bcfa; } .tag.D { border-color: #f6ad55; color: #f6ad55; }
+  .li .r .tag { margin-left: 6px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.72rem; color: #8f8fae; }
+  .legend .av { color: #f6ad55; }
+  .heat { display: flex; gap: 4px; }
+  .heat div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .heat i { display: block; width: 100%; height: 26px; border-radius: 6px; background: rgba(159, 122, 234, var(--a)); }
+  .heat small { font-size: 0.66rem; color: #8f8fae; }
+  .prog { height: 6px; border-radius: 3px; background: #2d2d3f; overflow: hidden; }
+  .prog i { display: block; height: 6px; background: #9f7aea; border-radius: 3px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ans { min-height: 48px; }
+  .ans.ok { border-color: #9ae6b4; color: #9ae6b4; background: rgba(154, 230, 180, 0.1); }
+  .ans.bad { border-color: #f6ad55; color: #f6ad55; background: rgba(246, 173, 85, 0.1); }
+  .notes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .notes span { min-width: 34px; padding: 4px 8px; border-radius: 8px; background: #0d0d18; border: 1px solid #2d2d3f; text-align: center; font-size: 0.85rem; }
+  .notes span.diff { border-color: #f6ad55; color: #f6ad55; }
+  .big { font-size: 1.3rem; font-weight: 700; color: #d6bcfa; }
+  .fb { display: block; width: 100%; height: auto; overflow: visible; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #241f3a; color: #d6bcfa; border: 1px solid #9f7aea;
+           padding: 10px 14px; border-radius: 10px; font-size: 0.85rem; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 360px) { .grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .btn { padding: 0 10px; font-size: 0.85rem; } }
+</style>
+</head>
+<body>
+<div class="bar">
+  <a class="back" id="back" href="index.html">‹ Home</a>
+  <div class="title" id="ttl">Changes</div>
+  <div class="sub" id="subt">chords, progressions and scales, by ear</div>
+</div>
+<main id="main">
+  <section class="view" id="v-home"></section>
+  <section class="view" id="v-chords"></section>
+  <section class="view" id="v-key"></section>
+  <section class="view" id="v-standards"></section>
+  <section class="view" id="v-fret"></section>
+  <section class="view" id="v-progs"></section>
+  <section class="view" id="v-scales"></section>
+  <section class="view" id="v-practice"></section>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+'use strict';
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+const mod = (n, m) => ((n % m) + m) % m;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// THEORY — tables first, then the functions that read them.
+// Spelling is letter-based: a chord tone is spelled from its root's LETTER
+// plus the interval's degree, so F7's ♭7 is E♭ (never D♯) and a 7alt's ♯9
+// keeps its own letter. Tables carry [degree, semitones] pairs for that reason.
+// ═══════════════════════════════════════════════════════════════════════════
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const NAT = [0, 2, 4, 5, 7, 9, 11];
+const KEYS = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+const NUMERAL = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'];
+const DEG_OF_SEMI = [1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7];
+const MAJ_SEMI = { 1: 0, 2: 2, 3: 4, 4: 5, 5: 7, 6: 9, 7: 11, 9: 14, 11: 17, 13: 21 };
+
+function parseNote(n) {
+  const L = LETTERS.indexOf(n[0]);
+  let acc = 0;
+  for (const c of n.slice(1)) acc += c === '♭' ? -1 : c === '♯' ? 1 : 0;
+  return { L, pc: mod(NAT[L] + acc, 12) };
+}
+const pcOf = (name) => parseNote(name).pc;
+// name of the note `semis` above rootName, spelled on the letter `deg` steps up
+function spell(rootName, deg, semis) {
+  const r = parseNote(rootName);
+  const L = mod(r.L + deg - 1, 7);
+  let acc = mod(r.pc + semis - NAT[L], 12);
+  if (acc > 6) acc -= 12;
+  const name = LETTERS[L] + (acc < 0 ? '♭'.repeat(-acc) : '♯'.repeat(acc));
+  // a chart never says B♭♭ or E♯: those respell to the plain enharmonic
+  if (Math.abs(acc) > 1 || /^(E♯|B♯|C♭|F♭)$/.test(name)) return KEYS[mod(r.pc + semis, 12)];
+  return name;
+}
+// a chord token: 1, 3, 'b9', '#11' … → its degree number
+const tokDeg = (t) => parseInt(String(t).replace(/[^0-9]/g, ''), 10);
+// interval label for a readout: R, 3, ♭7, ♯9 …
+function ivLabel(tok, semis) {
+  const d = tokDeg(tok);
+  if (d === 1) return 'R';
+  const diff = semis - MAJ_SEMI[d];
+  return (diff < 0 ? '♭'.repeat(-diff) : '♯'.repeat(diff)) + d;
+}
+
+// Chord qualities. tones: token → semitones above the root. core: the four
+// (or three) notes a close voicing is built from. guide: the two guide tones.
+// A / B: the rootless left-hand voicings, bottom to top.
+const QUAL = {
+  maj7:    { label: 'maj7',    name: 'Major 7',            tones: { 1: 0, 3: 4, 5: 7, 7: 11, 9: 14, 13: 21 },                core: [1, 3, 5, 7], guide: [3, 7], A: [3, 5, 7, 9], B: [7, 9, 3, 5], sfx: 'Δ' },
+  m7:      { label: 'm7',      name: 'Minor 7',            tones: { 1: 0, 3: 3, 5: 7, 7: 10, 9: 14, 11: 17 },                core: [1, 3, 5, 7], guide: [3, 7], A: [3, 5, 7, 9], B: [7, 9, 3, 5], minor: true, sfx: '7' },
+  7:       { label: '7',       name: 'Dominant 7',         tones: { 1: 0, 3: 4, 5: 7, 7: 10, 9: 14, 13: 21 },                core: [1, 3, 5, 7], guide: [3, 7], A: [3, 13, 7, 9], B: [7, 9, 3, 13], sfx: '7' },
+  '7alt':  { label: '7alt',    name: 'Altered dominant',   tones: { 1: 0, 3: 4, 7: 10, b9: 13, '#9': 15, b13: 20 },           core: [1, 3, 7, 'b13'], guide: [3, 7], A: [3, 'b13', 7, '#9'], B: [7, 'b9', 3, 'b13'], sfx: '7alt' },
+  m7b5:    { label: 'm7♭5',    name: 'Half-diminished',    tones: { 1: 0, 3: 3, 5: 6, 7: 10, 11: 17 },                       core: [1, 3, 5, 7], guide: [3, 7], A: [3, 5, 7, 11], B: [7, 11, 3, 5], minor: true, sfx: 'ø7' },
+  dim7:    { label: '°7',      name: 'Diminished 7',       tones: { 1: 0, 3: 3, 5: 6, 7: 9 },                                core: [1, 3, 5, 7], guide: [3, 7], A: [3, 5, 7, 1], B: [7, 1, 3, 5], minor: true, sfx: '°7' },
+  '69':    { label: '6/9',     name: 'Six-nine',           tones: { 1: 0, 3: 4, 5: 7, 6: 9, 9: 14 },                         core: [1, 3, 5, 6], guide: [3, 6], A: [3, 5, 6, 9], B: [6, 9, 3, 5], sfx: '6/9' },
+  mmaj7:   { label: 'm(maj7)', name: 'Minor-major 7',      tones: { 1: 0, 3: 3, 5: 7, 7: 11, 9: 14, 11: 17 },                        core: [1, 3, 5, 7], guide: [3, 7], A: [3, 5, 7, 9], B: [7, 9, 3, 5], minor: true, sfx: 'Δ' },
+  maj7s11: { label: 'maj7♯11', name: 'Lydian major 7',     tones: { 1: 0, 3: 4, 5: 7, 7: 11, 9: 14, '#11': 18 },             core: [1, 3, 5, 7], guide: [3, 7], A: [3, '#11', 7, 9], B: [7, 9, 3, '#11'], sfx: 'Δ♯11' },
+  '7sus4': { label: '7sus4',   name: 'Suspended dominant', tones: { 1: 0, 4: 5, 5: 7, 7: 10, 9: 14 },                        core: [1, 4, 5, 7], guide: [4, 7], A: [4, 5, 7, 9], B: [7, 9, 4, 5], sfx: '7sus' },
+  m6:      { label: 'm6',      name: 'Minor 6',            tones: { 1: 0, 3: 3, 5: 7, 6: 9, 9: 14, 11: 17 },                         core: [1, 3, 5, 6], guide: [3, 6], A: [3, 5, 6, 9], B: [6, 9, 3, 5], minor: true, sfx: '6' },
+  '7b9':   { label: '7♭9',     name: 'Dominant 7 flat 9',  tones: { 1: 0, 3: 4, 5: 7, 7: 10, b9: 13, 13: 21 },               core: [1, 3, 5, 7], guide: [3, 7], A: [3, 13, 7, 'b9'], B: [7, 'b9', 3, 13], sfx: '7♭9' },
+  '7s11':  { label: '7♯11',    name: 'Lydian dominant 7',  tones: { 1: 0, 3: 4, 5: 7, 7: 10, 9: 14, '#11': 18, 13: 21 },             core: [1, 3, 5, 7], guide: [3, 7], A: [3, '#11', 7, 9], B: [7, 9, 3, '#11'], sfx: '7♯11' },
+  maj7s5:  { label: 'maj7♯5',  name: 'Augmented major 7',  tones: { 1: 0, 3: 4, 5: 8, 7: 11, 9: 14 },                        core: [1, 3, 5, 7], guide: [3, 7], A: [3, 5, 7, 9], B: [7, 9, 3, 5], sfx: 'Δ♯5' },
+  '7s5':   { label: '7♯5',     name: 'Augmented dominant', tones: { 1: 0, 3: 4, 5: 8, 7: 10, 9: 14 },                        core: [1, 3, 5, 7], guide: [3, 7], A: [3, 5, 7, 9], B: [7, 9, 3, 5], sfx: '7♯5' },
+  aug:     { label: '+',       name: 'Augmented triad',    tones: { 1: 0, 3: 4, 5: 8, 7: 10, 9: 14 },                        core: [1, 3, 5], guide: [3, 5], A: [3, 5, 7, 9], B: [7, 9, 3, 5], sfx: '+' },
+  maj:     { label: 'maj',     chart: '', name: 'Major triad', tones: { 1: 0, 3: 4, 5: 7, 7: 11, 9: 14 },                   core: [1, 3, 5], guide: [3, 5], A: [3, 5, 7, 9], B: [7, 9, 3, 5], sfx: '' },
+  m:       { label: 'm',       name: 'Minor triad',        tones: { 1: 0, 3: 3, 5: 7, 7: 10, 9: 14, 11: 17 },                core: [1, 3, 5], guide: [3, 5], A: [3, 5, 7, 9], B: [7, 9, 3, 5], minor: true, sfx: '' },
+  6:       { label: '6',       name: 'Major 6',            tones: { 1: 0, 3: 4, 5: 7, 6: 9, 9: 14 },                         core: [1, 3, 5, 6], guide: [3, 6], A: [3, 5, 6, 9], B: [6, 9, 3, 5], sfx: '6' },
+};
+const QUAL_ORDER = ['maj', 'm', 'aug', 'maj7', 'm7', '7', 'm7b5', 'dim7', '7alt', '6', '69', 'm6', 'mmaj7', 'maj7s11', '7sus4', '7b9', '7s11', 'maj7s5', '7s5'];
+const SYMMETRIC_Q = { aug: 4, '7s5': 4, maj7s5: 4, dim7: 3 };
+const VOICINGS = [['triad', 'Triad'], ['shell', 'Shell'], ['close', 'Close'], ['A', 'Rootless A'], ['B', 'Rootless B'], ['drop2', 'Drop 2'], ['drop3', 'Drop 3'], ['drop24', 'Drop 2&4'], ['quartal', 'Quartal']];
+// fourths stacks per quality (bottom up); qualities without one fall back to close
+const QUARTAL = { m7: [1, 11, 7, 3], m6: [1, 11, 6, 9], mmaj7: [1, 11, 7, 3], m7b5: [1, 11, 7, 3], 7: [3, 13, 9, 5], 13: [3, 13, 9, 5], maj7: [3, 13, 9, 5], '69': [3, 6, 9, 5], '7sus4': [1, 4, 7, 9], '7s11': [3, 13, 9, 5] };
+const VOICING_HINT = {
+  triad: 'Root, 3rd and 5th, no 7th. Where every chord starts; the inversions are the first thing to learn on either instrument.',
+  shell: 'Root, 3rd and 7th. The skeleton every other voicing hangs on; the 5th adds nothing you miss.',
+  close: 'All four notes inside one octave. Clear on a piano, a stretch on a guitar. Moving the bass note up through the chord gives the four inversions.',
+  A: 'The 3rd in the bass: a first-inversion voicing with the root left out. The bass player has the root; the 9th (or 13th) sits where it would be.',
+  B: 'The 7th in the bass: the same four notes as A, third inversion. A and B alternate through a ii–V–I so the hand barely moves.',
+  drop3: 'The third voice from the top of the close voicing drops an octave. Wide at the bottom, close at the top; with the root in the bass this is the classic spread R–7–3–5.',
+  drop24: 'The second and fourth voices from the top both drop an octave. Two open fifths stacked: the biggest, airiest four-note sound.',
+  quartal: 'Stacked fourths, the So What sound. No 3rd-and-7th tritone sitting in the middle, so it floats; it suits modal tunes and sus chords.',
+  drop2: 'Take the close voicing in this inversion and drop its second voice from the top an octave. Four inversions on each string set are the guitar’s core study.',
+};
+
+const chordName = (rootName, qid) => rootName + (QUAL[qid].chart != null ? QUAL[qid].chart : QUAL[qid].label);
+// the close-position tokens, ascending from the root
+const coreAsc = (q) => q.core.slice().sort((a, b) => mod(q.tones[a], 12) - mod(q.tones[b], 12));
+// the same, rotated so `bass` is at the bottom: an inversion
+function rotateCore(q, bass) {
+  const c = coreAsc(q), i = Math.max(0, c.indexOf(bass));
+  return c.slice(i).concat(c.slice(0, i));
+}
+// a core token as stored (numbers) from however it arrived (a chip's data-v is a string)
+const coreTok = (qid, bass) => QUAL[qid].core.find((t) => String(t) === String(bass));
+// the tones a voicing kind can put in the bass: the shell has no 5th
+const triadToks = (q) => q.tones[5] != null ? [1, 3, 5].filter((t) => q.tones[t] != null).concat(q.tones[3] == null ? [4] : []).sort((a, b) => mod(q.tones[a], 12) - mod(q.tones[b], 12)) : coreAsc(q).slice(0, 3);
+const availBass = (qid, kind) => kind === 'shell' ? [1, ...QUAL[qid].guide] : kind === 'triad' ? triadToks(QUAL[qid]) : kind === 'quartal' && QUARTAL[qid] ? QUARTAL[qid] : QUAL[qid].core;
+const bassOf = (qid, kind, bass) => { if (kind === 'A') return QUAL[qid].guide[0]; if (kind === 'B') return QUAL[qid].guide[1]; const av = availBass(qid, kind); const t = av.find((x) => String(x) === String(bass)); return t != null ? t : av[0]; };
+function inversionName(qid, kind, bass) {
+  const q = QUAL[qid], b = bassOf(qid, kind, bass);
+  if (kind === 'quartal') return QUARTAL[qid] ? (b === QUARTAL[qid][0] ? 'fourths from the ' + ivLabel(b, q.tones[b]) : 'rotated, ' + ivLabel(b, q.tones[b]) + ' low') : 'no fourths stack; close shown';
+  const i = (kind === 'triad' ? triadToks(q) : coreAsc(q)).indexOf(b);
+  return ['root position', '1st inversion', '2nd inversion', '3rd inversion'][i] || '';
+}
+// tokens for a voicing kind, bottom to top, with `bass` (a core token) at the bottom
+function voicingTokens(qid, kind, bass) {
+  const q = QUAL[qid];
+  const b = bassOf(qid, kind, bass);
+  if (kind === 'A') return q.A;
+  if (kind === 'B') return q.B;
+  if (kind === 'shell') {
+    const sh = [1, ...q.guide];
+    if (!sh.includes(b)) return sh;
+    const asc = sh.slice().sort((x, y) => mod(q.tones[x], 12) - mod(q.tones[y], 12)), i = asc.indexOf(b);
+    return asc.slice(i).concat(asc.slice(0, i));
+  }
+  if (kind === 'close') return rotateCore(q, b);
+  const rot = (list, x) => { const i = Math.max(0, list.indexOf(x)); return list.slice(i).concat(list.slice(0, i)); };
+  if (kind === 'triad') return rot(triadToks(q), b);
+  if (kind === 'quartal') { const qt = QUARTAL[qid]; return qt ? rot(qt, b) : rotateCore(q, b); }
+  const asc = coreAsc(q), n = asc.length;
+  // the dropped voice becomes the bass, so start from the close inversion that
+  // has `b` at the index being dropped (drop 2: n-2; drop 3: n-3)
+  if (kind === 'drop3') { const close = rotateCore(q, asc[mod(asc.indexOf(b) - (n - 3), n)]); return [close[n - 3], ...close.filter((_, i) => i !== n - 3)]; }
+  if (kind === 'drop24') { const close = rotateCore(q, b); return [close[0], close[2], close[1], close[3]]; }
+  const close = rotateCore(q, asc[mod(asc.indexOf(b) - (n - 2), n)]);
+  return [close[n - 2], ...close.filter((_, i) => i !== n - 2)];
+}
+// place tokens bottom-up: the first at or above `floor`, each next the nearest above the previous
+function stackMidis(rootPc, qid, toks, floor) {
+  const q = QUAL[qid];
+  const out = [];
+  let prev = floor - 1;
+  for (const t of toks) {
+    if (q.tones[t] == null) continue; // a token this quality lacks: skip, never spin
+    const pc = mod(rootPc + q.tones[t], 12);
+    let m = prev + 1;
+    while (mod(m, 12) !== pc) m++;
+    out.push(m); prev = m;
+  }
+  return out;
+}
+// a voicing: [{midi, tok, semis, name, label}], ascending; the shell's root sits an octave under
+function voicing(rootName, qid, kind, bass) {
+  const rootPc = pcOf(rootName), q = QUAL[qid];
+  const toks = voicingTokens(qid, kind, bass);
+  let midis;
+  if (kind === 'shell' && toks[0] === 1) {
+    const r = stackMidis(rootPc, qid, [1], 43)[0];
+    midis = [r, ...stackMidis(rootPc, qid, toks.slice(1), r + 1)];
+  } else if (kind === 'shell') midis = stackMidis(rootPc, qid, toks, 48);
+  else if (kind === 'drop2') midis = stackMidis(rootPc, qid, toks, 45);
+  else if (kind === 'drop3' || kind === 'drop24') midis = stackMidis(rootPc, qid, toks, 43);
+  else if (kind === 'close' || kind === 'quartal') midis = stackMidis(rootPc, qid, toks, 50);
+  else if (kind === 'triad') midis = stackMidis(rootPc, qid, toks, 55);
+  else midis = stackMidis(rootPc, qid, toks, 52);
+  return toks.filter((t) => q.tones[t] != null).map((t, i) => ({ midi: midis[i], tok: t, semis: q.tones[t], name: spell(rootName, tokDeg(t), q.tones[t]), label: ivLabel(t, q.tones[t]) }));
+}
+const chordPcs = (rootPc, qid) => Object.values(QUAL[qid].tones).map((s) => mod(rootPc + s, 12));
+// a chord's notes for a readout / quiz comparison (root position, close)
+function closeNotes(rootName, qid) {
+  const q = QUAL[qid];
+  return q.core.map((t) => ({ tok: t, semis: q.tones[t], name: spell(rootName, tokDeg(t), q.tones[t]), label: ivLabel(t, q.tones[t]) }));
+}
+
+// Scales: [degree, semitones]. parent: which family/mode this is, for the
+// "ii of B♭ major" readout. Bebop scales have eight notes, so a degree repeats.
+const SCALES = {
+  ionian:     { name: 'Ionian (major)',          fam: 'major', deg: 1, tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,11]] },
+  dorian:     { name: 'Dorian',                  fam: 'major', deg: 2, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,9],[7,10]] },
+  phrygian:   { name: 'Phrygian',                fam: 'major', deg: 3, tones: [[1,0],[2,1],[3,3],[4,5],[5,7],[6,8],[7,10]] },
+  lydian:     { name: 'Lydian',                  fam: 'major', deg: 4, tones: [[1,0],[2,2],[3,4],[4,6],[5,7],[6,9],[7,11]] },
+  mixolydian: { name: 'Mixolydian',              fam: 'major', deg: 5, tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,10]] },
+  aeolian:    { name: 'Aeolian (natural minor)', fam: 'major', deg: 6, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,8],[7,10]] },
+  locrian:    { name: 'Locrian',                 fam: 'major', deg: 7, tones: [[1,0],[2,1],[3,3],[4,5],[5,6],[6,8],[7,10]] },
+  melmin:     { name: 'Melodic minor',           fam: 'melodic minor', deg: 1, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,9],[7,11]] },
+  dorianb2:   { name: 'Dorian ♭2',               fam: 'melodic minor', deg: 2, tones: [[1,0],[2,1],[3,3],[4,5],[5,7],[6,9],[7,10]] },
+  lydaug:     { name: 'Lydian augmented',        fam: 'melodic minor', deg: 3, tones: [[1,0],[2,2],[3,4],[4,6],[5,8],[6,9],[7,11]] },
+  lyddom:     { name: 'Lydian dominant',         fam: 'melodic minor', deg: 4, tones: [[1,0],[2,2],[3,4],[4,6],[5,7],[6,9],[7,10]] },
+  mixb6:      { name: 'Mixolydian ♭6',           fam: 'melodic minor', deg: 5, tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,8],[7,10]] },
+  locnat2:    { name: 'Locrian ♮2',              fam: 'melodic minor', deg: 6, tones: [[1,0],[2,2],[3,3],[4,5],[5,6],[6,8],[7,10]] },
+  altered:    { name: 'Altered',                 fam: 'melodic minor', deg: 7, tones: [[1,0],[2,1],[3,3],[4,4],[5,6],[6,8],[7,10]] },
+  harmmin:    { name: 'Harmonic minor',          fam: 'harmonic minor', deg: 1, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,8],[7,11]] },
+  phrygdom:   { name: 'Phrygian dominant',       fam: 'harmonic minor', deg: 5, tones: [[1,0],[2,1],[3,4],[4,5],[5,7],[6,8],[7,10]] },
+  hwdim:      { name: 'Half-whole diminished',   fam: 'symmetric', tones: [[1,0],[2,1],[3,3],[3,4],[4,6],[5,7],[6,9],[7,10]] },
+  whdim:      { name: 'Whole-half diminished',   fam: 'symmetric', tones: [[1,0],[2,2],[3,3],[4,5],[5,6],[6,8],[6,9],[7,11]] },
+  wholetone:  { name: 'Whole tone',              fam: 'symmetric', tones: [[1,0],[2,2],[3,4],[4,6],[5,8],[7,10]] },
+  majpent:    { name: 'Major pentatonic',        fam: 'pentatonic', tones: [[1,0],[2,2],[3,4],[5,7],[6,9]] },
+  minpent:    { name: 'Minor pentatonic',        fam: 'pentatonic', tones: [[1,0],[3,3],[4,5],[5,7],[7,10]] },
+  blues:      { name: 'Blues',                   fam: 'pentatonic', tones: [[1,0],[3,3],[4,5],[4,6],[5,7],[7,10]] },
+  bebopdom:   { name: 'Bebop dominant',          fam: 'bebop', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,10],[7,11]] },
+  bebopmaj:   { name: 'Bebop major',             fam: 'bebop', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[5,8],[6,9],[7,11]] },
+  locnat6:    { name: 'Locrian ♮6',              fam: 'harmonic minor', deg: 2, tones: [[1,0],[2,1],[3,3],[4,5],[5,6],[6,9],[7,10]] },
+  ionaug:     { name: 'Ionian ♯5',               fam: 'harmonic minor', deg: 3, tones: [[1,0],[2,2],[3,4],[4,5],[5,8],[6,9],[7,11]] },
+  dorians4:   { name: 'Dorian ♯4',               fam: 'harmonic minor', deg: 4, tones: [[1,0],[2,2],[3,3],[4,6],[5,7],[6,9],[7,10]] },
+  lydians2:   { name: 'Lydian ♯2',               fam: 'harmonic minor', deg: 6, tones: [[1,0],[2,3],[3,4],[4,6],[5,7],[6,9],[7,11]] },
+  ultraloc:   { name: 'Ultralocrian',            fam: 'harmonic minor', deg: 7, tones: [[1,0],[2,1],[3,3],[4,4],[5,6],[6,8],[7,9]] },
+  harmmaj:    { name: 'Harmonic major',          fam: 'harmonic major', deg: 1, tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,8],[7,11]] },
+  dorianb5:   { name: 'Dorian ♭5',               fam: 'harmonic major', deg: 2, tones: [[1,0],[2,2],[3,3],[4,5],[5,6],[6,9],[7,10]] },
+  phrygb4:    { name: 'Phrygian ♭4',             fam: 'harmonic major', deg: 3, tones: [[1,0],[2,1],[3,3],[4,4],[5,7],[6,8],[7,10]] },
+  lydb3:      { name: 'Lydian ♭3',               fam: 'harmonic major', deg: 4, tones: [[1,0],[2,2],[3,3],[4,6],[5,7],[6,9],[7,11]] },
+  mixb2:      { name: 'Mixolydian ♭2',           fam: 'harmonic major', deg: 5, tones: [[1,0],[2,1],[3,4],[4,5],[5,7],[6,9],[7,10]] },
+  lydaugs2:   { name: 'Lydian augmented ♯2',     fam: 'harmonic major', deg: 6, tones: [[1,0],[2,3],[3,4],[4,6],[5,8],[6,9],[7,11]] },
+  locbb7:     { name: 'Locrian ♭♭7',             fam: 'harmonic major', deg: 7, tones: [[1,0],[2,1],[3,3],[4,5],[5,6],[6,8],[7,9]] },
+  augmented:  { name: 'Augmented',               fam: 'symmetric', tones: [[1,0],[2,3],[3,4],[5,7],[5,8],[7,11]] },
+  bebopdor:   { name: 'Bebop Dorian',            fam: 'bebop', tones: [[1,0],[2,2],[3,3],[3,4],[4,5],[5,7],[6,9],[7,10]] },
+  majblues:   { name: 'Major blues',             fam: 'pentatonic', tones: [[1,0],[2,2],[3,3],[3,4],[5,7],[6,9]] },
+};
+const FAM_ORDER = ['major', 'melodic minor', 'harmonic minor', 'harmonic major', 'symmetric', 'pentatonic', 'bebop'];
+const PARENT_ID = { major: 'ionian', 'melodic minor': 'melmin', 'harmonic minor': 'harmmin', 'harmonic major': 'harmmaj' };
+const scalePcs = (rootPc, sid) => SCALES[sid].tones.map(([, s]) => mod(rootPc + s, 12));
+const scaleNames = (rootName, sid) => SCALES[sid].tones.map(([d, s]) => spell(rootName, d, s));
+const ROMAN = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii'];
+// "ii of B♭ major" for a mode of a parent scale; '' for symmetric/pentatonic
+function parentOf(rootName, sid) {
+  const sc = SCALES[sid];
+  if (!sc.deg) return '';
+  const parent = PARENT_ID[sc.fam];
+  const offset = SCALES[parent].tones[sc.deg - 1][1];
+  const rootPc = pcOf(rootName);
+  const pName = spell(rootName, 9 - sc.deg, 12 - offset);
+  if (sc.deg === 1) return 'the ' + sc.fam + ' scale itself';
+  return ROMAN[sc.deg] + ' of ' + pName + ' ' + sc.fam;
+}
+
+// Chord–scale pairing: quality → ranked scales with the one-line why and the
+// avoid note(s) as semitones above the root. A function-specific list wins
+// when the chord's distance from the key matches (IV chords want Lydian).
+const PAIR = {
+  maj7: [
+    { s: 'ionian', why: 'The plain choice. The 4th rubs the 3rd, so it passes rather than lands.', avoid: [5] },
+    { s: 'lydian', why: '♯11 colour and no avoid note. The modern default on a I chord.' },
+    { s: 'bebopmaj', why: 'A passing ♯5 puts every chord tone on a downbeat when you run eighths.', avoid: [5] },
+    { s: 'majpent', why: 'Five safe notes. Open, a little plain.' },
+    { s: 'harmmaj', why: 'Major with a ♭6: a borrowed-minor shade on a major chord.', avoid: [5] },
+  ],
+  'maj7:IV': [
+    { s: 'lydian', why: 'The IV chord IS Lydian: its ♯4 is the key’s leading tone.' },
+    { s: 'ionian', why: 'Fine, but the ♮4 is the key’s ♭7 and pulls away from the IV.', avoid: [5] },
+    { s: 'majpent', why: 'Five safe notes.' },
+  ],
+  maj7s11: [
+    { s: 'lydian', why: 'The ♯11 is in the chord; this is its scale.' },
+    { s: 'lydaug', why: 'Lydian with a ♯5 too. Bright and strange.' },
+  ],
+  m7: [
+    { s: 'dorian', why: 'The plain choice: the ♮6 keeps a minor chord bright. Always right on a ii.', },
+    { s: 'aeolian', why: 'The ♭6 darkens it. Hear it as the vi chord of the relative major.', avoid: [8] },
+    { s: 'minpent', why: 'Five safe notes, bluesy and open.' },
+    { s: 'blues', why: 'Minor pentatonic with the ♭5 as a passing note.' },
+    { s: 'phrygian', why: 'The ♭2 colour. Spanish, rare on a ii.', avoid: [1] },
+    { s: 'bebopdor', why: 'Dorian with a passing major 3rd, so eighth-note runs land chord tones on the beat.' },
+  ],
+  m6: [
+    { s: 'dorian', why: 'The 6th is in the chord, so Dorian, not Aeolian.' },
+    { s: 'melmin', why: 'Dorian with the major 7th: the tonic minor sound.' },
+    { s: 'dorians4', why: 'Dorian ♯4, the Hungarian colour. Harmonic minor from its 4th degree.' },
+  ],
+  mmaj7: [
+    { s: 'melmin', why: 'The major 7th is in the chord; melodic minor is its home.' },
+    { s: 'harmmin', why: 'Darker: the ♭6 against the ♮7 is the classic minor-key gap.', avoid: [8] },
+  ],
+  7: [
+    { s: 'mixolydian', why: 'The plain choice. Major with a ♭7; the 4th is the avoid note.', avoid: [5] },
+    { s: 'altered', why: 'All the tension: ♭9 ♯9 ♭13. Resolves hard to the I.' },
+    { s: 'lyddom', why: '♯11 colour, and the avoid note is gone.' },
+    { s: 'hwdim', why: '13 and ♭9 together. Bebop tang, eight notes.' },
+    { s: 'bebopdom', why: 'A passing ♮7 lands the chord tones on the beat.', avoid: [5] },
+    { s: 'wholetone', why: 'Augmented, floating. Six notes, no pull.' },
+    { s: 'blues', why: 'Minor pentatonic over a major chord: the blues.' },
+    { s: 'majblues', why: 'Major pentatonic with the ♭3 sliding into the 3rd. The sweeter blues.' },
+  ],
+  '7s11': [
+    { s: 'lyddom', why: 'The ♯11 is in the chord; this is its scale. Melodic minor a 5th up.' },
+    { s: 'wholetone', why: 'Floating: ♯11 and ♯5 both.' },
+  ],
+  '7s5': [
+    { s: 'wholetone', why: 'The ♯5 chord\u2019s own scale: six whole steps.' },
+    { s: 'altered', why: 'Hear the ♯5 as a ♭13 and the rest of the alterations come with it.' },
+    { s: 'mixb6', why: 'Mixolydian ♭6: the ♯5 spelled as ♭13, with a plain 9.' },
+  ],
+  maj7s5: [
+    { s: 'lydaug', why: 'Melodic minor\u2019s third mode: Lydian with the ♯5 in the chord.' },
+    { s: 'augmented', why: 'Six notes, two augmented triads a half step apart.' },
+  ],
+  aug: [
+    { s: 'wholetone', why: 'The augmented triad lives inside the whole-tone scale: every note a whole step apart, no pull anywhere.' },
+    { s: 'augmented', why: 'Two augmented triads a half step apart. Six notes, three of them the chord.' },
+    { s: 'lydaug', why: 'Melodic minor\u2019s third mode, when the chord is the ♭III+ of a minor key.' },
+  ],
+  maj: [
+    { s: 'ionian', why: 'The plain choice.', avoid: [5] },
+    { s: 'lydian', why: '♯11 colour, no avoid note.' },
+    { s: 'majpent', why: 'Five safe notes.' },
+    { s: 'majblues', why: 'The ♭3 sliding into the 3rd: country and blues.' },
+  ],
+  m: [
+    { s: 'dorian', why: 'The plain choice in jazz: ♮6 keeps it bright.' },
+    { s: 'aeolian', why: 'Natural minor: the darker ♭6.', avoid: [8] },
+    { s: 'minpent', why: 'Five safe notes.' },
+    { s: 'harmmin', why: 'With the raised 7th, for a V that pulls.' },
+  ],
+  6: [
+    { s: 'majpent', why: 'The 6 chord is the pentatonic with a 5th added; nothing to avoid.' },
+    { s: 'ionian', why: 'Fills in the 4th and 7th.', avoid: [5] },
+  ],
+  '7alt': [
+    { s: 'altered', why: 'Every alteration in one scale: ♭9 ♯9 ♯11 ♭13.' },
+    { s: 'hwdim', why: 'Keeps the ♮13 against the ♭9. Less dark than altered.' },
+    { s: 'phrygdom', why: 'The minor-key V: ♭9 and ♭13 with a plain 11.', avoid: [5] },
+  ],
+  '7b9': [
+    { s: 'hwdim', why: 'The ♭9 chord’s own scale: ♭9, ♯9, ♯11 and ♮13.' },
+    { s: 'phrygdom', why: 'The V of a minor key. ♭9, ♭13, plain 11.', avoid: [5] },
+    { s: 'altered', why: 'Darker still: swaps the ♮13 for ♭13.' },
+    { s: 'mixb2', why: 'Mixolydian ♭2: the ♭9 with everything else plain. Harmonic major\u2019s 5th mode.', avoid: [5] },
+  ],
+  '7sus4': [
+    { s: 'mixolydian', why: 'The 4th is IN the chord now, so nothing to avoid.' },
+    { s: 'dorian', why: 'Mixolydian with a ♭3: the sus chord heard as a ii over its V.' },
+    { s: 'majpent', why: 'Pentatonic off the ♭7 is the classic sus sound (play it a whole step down).' },
+  ],
+  m7b5: [
+    { s: 'locrian', why: 'The plain choice. The ♭2 rubs the root; land on the ♭3 instead.', avoid: [1] },
+    { s: 'locnat2', why: 'Melodic minor’s 6th mode. The ♮9 fixes the rub.' },
+  ],
+  dim7: [
+    { s: 'whdim', why: 'Whole–half: every chord tone sits on a whole step.' },
+    { s: 'harmmin', why: 'Hear it as the vii of a harmonic minor a half step up.' },
+  ],
+  '69': [
+    { s: 'majpent', why: 'The chord IS the pentatonic plus a 5th; nothing to avoid.' },
+    { s: 'ionian', why: 'Fills in the 4th and 7th.', avoid: [5] },
+    { s: 'lydian', why: 'The ♯11 colour again.' },
+  ],
+};
+function pairingsFor(qid, keyOffset) {
+  const fnKey = qid + ':' + (keyOffset === 5 ? 'IV' : '');
+  return PAIR[fnKey] || PAIR[qid] || [{ s: 'ionian', why: '' }];
+}
+// Every mode the chord lives in: the chord's pcs inside the scale rooted on the chord root
+function livesIn(rootName, qid) {
+  const rootPc = pcOf(rootName);
+  const pcs = Object.entries(QUAL[qid].tones).filter(([t]) => tokDeg(t) <= 7 || /b|#/.test(t)).map(([, s]) => mod(rootPc + s, 12));
+  const out = [];
+  for (const sid of Object.keys(SCALES)) {
+    const sc = SCALES[sid];
+    if (!sc.deg) continue;
+    const set = new Set(scalePcs(rootPc, sid));
+    if (pcs.every((p) => set.has(p))) out.push({ sid, name: sc.name, fam: sc.fam, deg: sc.deg, parent: parentOf(rootName, sid) });
+  }
+  return out.sort((a, b) => (FAM_ORDER.indexOf(a.fam) - FAM_ORDER.indexOf(b.fam)) || (a.deg - b.deg));
+}
+
+// Progressions, key-relative: [semitones above the key, quality, bars].
+const PROGS = [
+  // building blocks
+  { id: '251',      grp: 'blocks', name: 'ii – V – I',              sub: '4 bars',                 steps: [[2,'m7',1],[7,'7',1],[0,'maj7',2]],
+    why: 'The V7 holds the key\u2019s only tritone (its 3rd and ♭7), and it resolves by half steps into the I\u2019s root and 3rd. The ii in front is the V\u2019s own ii, so the bass falls in fourths all the way home.', ex: ['Tune Up', 'the last bars of nearly every standard'] },
+  { id: 'm251',     grp: 'blocks', name: 'Minor ii – V – i',        sub: 'iiø7 · V7alt · i(maj7)', minor: true, steps: [[2,'m7b5',1],[7,'7alt',1],[0,'mmaj7',2]],
+    why: 'The same engine in minor. The iiø7 takes the key\u2019s ♭5, the V is altered so its tensions (♭9, ♭13) sit inside the minor key, and the i often borrows a major 7th from melodic minor.', ex: ['Autumn Leaves, second half', 'Blue Bossa', 'Softly, as in a Morning Sunrise'] },
+  { id: 'turn',     grp: 'blocks', name: 'Turnaround',              sub: 'I – vi – ii – V',        steps: [[0,'maj7',1],[9,'m7',1],[2,'m7',1],[7,'7',1]],
+    why: 'Home, then three chords that walk the circle back to it. It fills the last two bars of a section so the top can repeat.', ex: ['Blue Moon', 'I Got Rhythm, bars 1–2', 'Heart and Soul (with IV for ii)'] },
+  { id: 'turn7',    grp: 'blocks', name: 'Turnaround, dominant vi', sub: 'I – VI7♭9 – ii – V',     steps: [[0,'maj7',1],[9,'7b9',1],[2,'m7',1],[7,'7',1]],
+    why: 'The vi becomes a dominant: VI7♭9 is the V of ii, so every chord now points at the next one.', ex: ['Rhythm changes', 'There Will Never Be Another You, last bars'] },
+  { id: '3625',     grp: 'blocks', name: 'iii – vi – ii – V',       sub: 'the long turnaround',    steps: [[4,'m7',1],[9,'m7',1],[2,'m7',1],[7,'7',1]],
+    why: 'Starts a step earlier, on the iii. Four fourths in a row: the longest diatonic chain back to the I.', ex: ['Misty, bar 7', 'All of Me, closing bars'] },
+  { id: 'tritone',  grp: 'blocks', name: 'Tritone sub',             sub: 'ii – ♭II7 – I',          steps: [[2,'m7',1],[1,'7',1],[0,'maj7',2]],
+    why: '♭II7 shares its tritone with V7 (the same two notes, the other way round), so it resolves the same way while the bass falls by half step instead of a fifth.', ex: ['Satin Doll, bars 5–6', 'The Girl from Ipanema, bar 3'] },
+  { id: 'backdoor', grp: 'blocks', name: 'Backdoor',                sub: 'iv – ♭VII7 – I',         steps: [[5,'m7',1],[10,'7',1],[0,'maj7',2]],
+    why: 'The ♭VII7 is borrowed from the parallel minor and resolves a whole step up to the I. Softer than the V: it leans rather than pulls.', ex: ['Misty, bar 4', 'Lady Bird, bar 4', 'Stella by Starlight, bar 8'] },
+  { id: 'circle',   grp: 'blocks', name: 'Circle of 5ths',          sub: '8 bars, all diatonic',   steps: [[0,'maj7',1],[5,'maj7',1],[11,'m7b5',1],[4,'m7',1],[9,'m7',1],[2,'m7',1],[7,'7',1],[0,'maj7',1]],
+    why: 'Every root falls a fifth. Diatonic all the way, including the viiø7–iii7 pair in the middle where the fifth is diminished.', ex: ['Fly Me to the Moon (from the vi)', 'Autumn Leaves', 'I Will Survive'] },
+  { id: 'rhythm',   grp: 'blocks', name: 'Rhythm changes, A',       sub: '8 bars',                 steps: [[0,'69',.5],[9,'7b9',.5],[2,'m7',.5],[7,'7',.5],[0,'69',.5],[9,'7b9',.5],[2,'m7',.5],[7,'7',.5],[0,'maj7',.5],[0,'7',.5],[5,'maj7',.5],[6,'dim7',.5],[0,'maj7',.5],[7,'7',.5],[0,'69',1]],
+    why: 'Two turnarounds, then a trip to the IV by way of I7 (the V of IV) and a ♯iv°7 passing chord back home. The form a generation wrote new tunes on.', ex: ['I Got Rhythm', 'Oleo', 'Anthropology', 'The Flintstones'] },
+  { id: 'blues',    grp: 'blocks', name: 'Jazz blues',              sub: '12 bars',                steps: [[0,'7',1],[5,'7',1],[0,'7',1],[7,'m7',.5],[0,'7',.5],[5,'7',1],[6,'dim7',1],[0,'7',1],[9,'7alt',1],[2,'m7',1],[7,'7',1],[0,'7',.5],[9,'7alt',.5],[2,'m7',.5],[7,'7',.5]],
+    why: 'Three dominants that never resolve to a major 7th: the I, IV and V are all 7 chords. Jazz adds ii–Vs into the IV and the I, a ♯iv°7, and a VI7alt in bar 8 to launch the turnaround.', ex: ['Billie\u2019s Bounce', 'Now\u2019s the Time', 'Straight, No Chaser', 'Tenor Madness'] },
+  { id: 'coltrane', grp: 'blocks', name: 'Coltrane changes',        sub: 'Giant Steps, bars 1–8',  steps: [[0,'maj7',.5],[3,'7',.5],[8,'maj7',.5],[11,'7',.5,1],[4,'maj7',1,1],[10,'m7',.5],[3,'7',.5],[8,'maj7',.5],[11,'7',.5,1],[4,'maj7',.5,1],[7,'7',.5],[0,'maj7',1],[6,'m7',.5,1],[11,'7',.5,1],[4,'maj7',1,1]],
+    why: 'Three tonics a major third apart, each reached by its own V7. The ear never settles on one key, and each ii–V arrives at speed.', ex: ['Giant Steps', 'Countdown (over Tune Up)', '26-2 (over Confirmation)'] },
+  { id: 'vaug',     grp: 'blocks', name: 'Augmented dominant',      sub: 'V7 – V7♯5 – I',          steps: [[7,'7',1],[7,'7s5',1],[0,'maj7',2]],
+    why: 'The 5th of the V7 is raised on its way home: the ♯5 sits a half step under the I\u2019s 3rd and pulls up into it while the 7th pulls down into the root. An augmented triad splits the octave into three equal parts, so G+ is also B+ and E♭+, which is why it slides so freely.', ex: ['Oh! Darling (the opening E+ to A)', 'the last bar before countless choruses'] },
+  { id: 'cliche',   grp: 'blocks', name: 'Line cliché, major',      sub: 'I – I+ – I6 – I7',       steps: [[0,'maj',1],[0,'aug',1],[0,'6',1],[0,'7',1]],
+    why: 'One chord, one moving voice: the 5th climbs G–G♯–A–B♭ while the root and 3rd hold. The augmented chord is the second step, and the last step turns the I into the V of IV.', ex: ['intros and turnbacks in every songbook'] },
+  { id: 'clichem',  grp: 'blocks', name: 'Line cliché, minor',      sub: 'i – i(maj7) – i7 – i6',  minor: true, steps: [[0,'m',1],[0,'mmaj7',1],[0,'m7',1],[0,'m6',1]],
+    why: 'The mirror image, going down: a voice walks A–G♯–G–F♯ under a held minor triad. The second chord, i(maj7), is the augmented triad on the ♭3 with the root under it.', ex: ['Stairway to Heaven (intro)', 'My Funny Valentine', 'In Walked Bud', 'Michelle'] },
+  { id: 'vamp',     grp: 'blocks', name: 'Sunday vamp',             sub: 'Imaj7 – ii7',            steps: [[0,'maj7',2],[2,'m7',2]],
+    why: 'Two chords from one key, both at rest. One scale fits the pair, which makes it a good bed for practising a mode without the changes moving under you.', ex: ['countless intros and codas'] },
+  // the changes of standards (first section unless noted), each in its home key
+  { id: 'autumn',   grp: 'std', name: 'Autumn Leaves',               sub: 'first 8 · G minor',     home: 'B♭', steps: [[2,'m7',1],[7,'7',1],[0,'maj7',1],[5,'maj7',1],[11,'m7b5',1],[4,'7b9',1],[9,'m7',2]],
+    why: 'A major ii–V–I–IV in B♭, then the same move in the relative minor: iiø7–V7♭9–i in G minor. Two cadences, one key signature. Every chord is in the key except the D7\u2019s F♯.', ex: ['Autumn Leaves'] },
+  { id: 'attya',    grp: 'std', name: 'All the Things You Are',      sub: 'first 8 · A♭',          home: 'A♭', steps: [[9,'m7',1],[2,'m7',1],[7,'7',1],[0,'maj7',1],[5,'maj7',1],[11,'7',1],[4,'maj7',2]],
+    why: 'Down the circle from the vi: vi–ii–V–I–IV. Then G7 pivots to Cmaj7, a major third away from A♭, and the second eight repeats the trick a fourth up.', ex: ['All the Things You Are'] },
+  { id: 'tuneup',   grp: 'std', name: 'Tune Up',                     sub: '12 bars · D',           home: 'D', steps: [[2,'m7',1],[7,'7',1],[0,'maj7',2],[0,'m7',1],[5,'7',1],[10,'maj7',2],[10,'m7',1],[3,'7',1],[8,'maj7',2]],
+    why: 'Three ii–V–Is, each a whole step below the last. The I of one becomes the ii of the next (Dmaj7 → Dm7), so the join is a single changed note.', ex: ['Tune Up', 'Countdown (Coltrane\u2019s reharmonisation)'] },
+  { id: 'bluebossa', grp: 'std', name: 'Blue Bossa',                 sub: '16 bars · C minor',     home: 'C', minor: true, steps: [[0,'m7',2],[5,'m7',2],[2,'m7b5',1],[7,'7alt',1],[0,'m7',2],[3,'m7',1],[8,'7',1],[1,'maj7',2],[2,'m7b5',1],[7,'7alt',1],[0,'m7',2]],
+    why: 'Minor i–iv and a minor ii–V home, then a major ii–V–I a half step up (E♭m7–A♭7–D♭maj7) before the minor ii–V brings it back. Two keys a half step apart.', ex: ['Blue Bossa'] },
+  { id: 'atrain',   grp: 'std', name: 'Take the A Train',            sub: 'first 8 · C',           home: 'C', steps: [[0,'maj7',2],[2,'7s11',2],[2,'m7',1],[7,'7',1],[0,'maj7',1],[2,'m7',.5],[7,'7',.5]],
+    why: 'A II7♯11 for two bars: the V of V, played with Lydian dominant. It leans towards G7, which lands on C. The same shape opens The Girl from Ipanema.', ex: ['Take the A Train', 'The Girl from Ipanema'] },
+  { id: 'misty',    grp: 'std', name: 'Misty',                       sub: 'first 8 · E♭',          home: 'E♭', steps: [[0,'maj7',1],[7,'m7',.5],[0,'7',.5],[5,'maj7',1],[5,'m7',.5],[10,'7',.5],[0,'maj7',.5],[9,'m7',.5],[2,'m7',.5],[7,'7',.5],[4,'m7',.5],[9,'7',.5],[2,'m7',.5],[7,'7',.5]],
+    why: 'A ii–V to the IV (B♭m7–E♭7–A♭maj7), the backdoor (A♭m7–D♭7) home, then two turnarounds: I–vi–ii–V and iii–VI7–ii–V. Eight bars that use half the catalog.', ex: ['Misty'] },
+  { id: 'sowhat',   grp: 'std', name: 'So What',                     sub: 'half length · D minor', home: 'D', minor: true, steps: [[0,'m7',8],[1,'m7',4],[0,'m7',4]],
+    why: 'Modal: one chord for eight bars, then the same chord a half step up, then back. Nothing resolves; the scale (Dorian) is the whole story. The real form is 16 + 8 + 8.', ex: ['So What', 'Impressions'] },
+  { id: 'satin',    grp: 'std', name: 'Satin Doll',                  sub: 'first 8 · C',           home: 'C', steps: [[2,'m7',.5],[7,'7',.5],[2,'m7',.5],[7,'7',.5],[4,'m7',.5],[9,'7',.5],[4,'m7',.5],[9,'7',.5],[9,'m7',.5],[2,'7',.5],[8,'m7',.5],[1,'7',.5],[0,'maj7',2]],
+    why: 'ii–V pairs that climb a whole step (Dm7 G7, Em7 A7), then two a half step apart (Am7 D7, A♭m7 D♭7) slide down to C. The last pair is a tritone sub for Dm7 G7.', ex: ['Satin Doll'] },
+  { id: 'stella',   grp: 'std', name: 'Stella by Starlight',         sub: 'first 8 · B♭',          home: 'B♭', steps: [[6,'m7b5',1],[11,'7b9',1],[2,'m7',1],[7,'7',1],[7,'m7',1],[0,'7',1],[5,'maj7',1],[10,'7s11',1]],
+    why: 'Opens on a minor ii–V that never resolves (Eø7–A7♭9 points at Dm and gets Cm7 instead), then ii–Vs to the I and the IV, and a ♭VII7♯11 colour chord to close.', ex: ['Stella by Starlight'] },
+  { id: 'flyme',    grp: 'std', name: 'Fly Me to the Moon',          sub: 'first 8 · C',           home: 'C', steps: [[9,'m7',1],[2,'m7',1],[7,'7',1],[0,'maj7',1],[5,'maj7',1],[11,'m7b5',1],[4,'7b9',1],[9,'m7',1]],
+    why: 'The circle of fifths starting on the vi: every root falls a fifth. Bø7–E7♭9 is a minor ii–V back to Am, so the loop closes where it began.', ex: ['Fly Me to the Moon', 'Autumn Leaves (same wheel)'] },
+  // beyond jazz: the same machinery in other clothes, voiced here as 7th chords
+  { id: 'pachelbel', grp: 'pop', name: 'Pachelbel',                  sub: 'I – V – vi – iii – IV – I – IV – V', home: 'D', steps: [[0,'maj7',1],[7,'7',1],[9,'m7',1],[4,'m7',1],[5,'maj7',1],[0,'maj7',1],[5,'maj7',1],[7,'7',1]],
+    why: 'Roots falling by fourths in pairs (D–A, B–F♯, G–D) and then IV–V to set up the repeat. A descending bass line hides inside it.', ex: ['Canon in D', 'Basket Case', 'Don\u2019t Look Back in Anger', 'Go West'] },
+  { id: 'doowop',   grp: 'pop', name: '50s progression',             sub: 'I – vi – IV – V',       home: 'C', steps: [[0,'maj7',1],[9,'m7',1],[5,'maj7',1],[7,'7',1]],
+    why: 'The jazz turnaround with IV in place of ii: the same bass notes a third apart, and the same V to bring it round.', ex: ['Stand by Me', 'Earth Angel', 'Heart and Soul', 'Every Breath You Take'] },
+  { id: 'axis',     grp: 'pop', name: 'Pop four-chord',              sub: 'I – V – vi – IV',       home: 'C', steps: [[0,'maj7',1],[7,'7',1],[9,'m7',1],[5,'maj7',1]],
+    why: 'Tonic, dominant, relative minor, subdominant: one of each function, and it never truly cadences, which is why it loops so well.', ex: ['Let It Be', 'No Woman No Cry', 'With or Without You', 'Someone Like You'] },
+  { id: 'andalus',  grp: 'pop', name: 'Andalusian cadence',          sub: 'i – ♭VII – ♭VI – V',    home: 'A', minor: true, steps: [[0,'m7',1],[10,'7',1],[8,'maj7',1],[7,'7b9',1]],
+    why: 'A bass line walking down the minor scale, i–♭VII–♭VI, until the V7♭9 (from harmonic minor, with its raised 3rd) pulls it back up. Flamenco\u2019s own cadence.', ex: ['Hit the Road Jack', 'Sultans of Swing', 'Runaway', 'flamenco'] },
+];
+const PROG_GROUPS = [['blocks', 'Building blocks'], ['std', 'The changes of standards'], ['pop', 'Beyond jazz']];
+
+// ── Standards: whole forms. Bars are separated by |, chords in one bar share it
+// equally. Each section names its key centre(s) for the numerals and says why
+// it moves the way it does. Chord changes are not a melody: nothing here is a tune.
+const SYM_Q = { '': 'maj', 'm': 'm', '+': 'aug', '6': '6', 'maj7': 'maj7', 'm7': 'm7', '7': '7', 'm7♭5': 'm7b5', '°7': 'dim7', '7alt': '7alt', '7♭9': '7b9', '7♯11': '7s11', '7♯5': '7s5', 'm(maj7)': 'mmaj7', '6/9': '69', 'm6': 'm6', '7sus4': '7sus4', 'maj7♯5': 'maj7s5', 'maj7♯11': 'maj7s11' };
+function parseBars(str, home) {
+  const out = [];
+  str.split('|').map((b) => b.trim()).filter(Boolean).forEach((bar) => {
+    const cs = bar.split(/\s+/);
+    cs.forEach((c) => {
+      const m = c.match(/^([A-G][♭♯]?)(.*)$/);
+      if (!m || !SYM_Q[m[2]]) throw new Error('bad chord ' + c);
+      out.push([mod(pcOf(m[1]) - pcOf(home), 12), SYM_Q[m[2]], 1 / cs.length, m[1]]);
+    });
+  });
+  return out;
+}
+const STANDARDS = [
+  { id: 'attya', title: 'All the Things You Are', by: 'Jerome Kern, 1939', form: 'A A B A′ · 36 bars', home: 'A♭',
+    learn: 'The tune to learn key centres on. Every section is a chain of fourths that lands a major third away from where it started, and the melody is nothing but 3rds and 7ths of the chords.',
+    sections: [
+      { name: 'A1', keys: [[0, 'A♭'], [5, 'C']], bars: 'Fm7 | B♭m7 | E♭7 | A♭maj7 | D♭maj7 | G7 | Cmaj7 | Cmaj7', why: 'vi–ii–V–I–IV in A♭. Then the IV chord is left behind: G7 is the V of C, and the section ends a major third below where it began.' },
+      { name: 'A2', keys: [[0, 'E♭'], [5, 'G']], bars: 'Cm7 | Fm7 | B♭7 | E♭maj7 | A♭maj7 | D7 | Gmaj7 | Gmaj7', why: 'The same eight bars a fourth up, note for note: vi–ii–V–I–IV in E♭, then D7 to G. A sequence, which is why it is so singable.' },
+      { name: 'B', keys: [[0, 'G'], [4, 'E']], bars: 'Am7 | D7 | Gmaj7 | Gmaj7 | F♯m7♭5 | B7 | Emaj7 | C7♯5', why: 'A ii–V–I in G, then a minor ii–V to E major, the brightest point of the tune. The C7♯5 at the end is the V of F minor: back to the top.' },
+      { name: 'A3', keys: [[0, 'A♭']], bars: 'Fm7 | B♭m7 | E♭7 | A♭maj7 | D♭maj7 | D♭m7 | Cm7 | B°7 | B♭m7 | E♭7 | A♭maj7 | Gm7♭5 C7alt', why: 'Like A1 as far as D♭maj7. Then D♭m7 is the iv borrowed from A♭ minor, Cm7–B°7–B♭m7 walks down by half steps, and the final ii–V–I stays home at last. The last bar turns around to Fm7.' },
+    ] },
+  { id: 'autumn', title: 'Autumn Leaves', by: 'Joseph Kosma, 1945', form: 'A A B C · 32 bars', home: 'B♭',
+    learn: 'Two cadences, one key signature: the major ii–V–I and the relative minor\u2019s iiø–V–i, over and over. Learn it and you have learned both.',
+    sections: [
+      { name: 'A1', keys: [[0, 'B♭'], [4, 'G']], bars: 'Cm7 | F7 | B♭maj7 | E♭maj7 | Am7♭5 | D7♭9 | Gm7 | Gm7', why: 'ii–V–I–IV in B♭ major, then iiø7–V7♭9–i in G minor. Every chord is in the key except the D7\u2019s F♯, the leading tone of the minor.' },
+      { name: 'A2', keys: [[0, 'B♭'], [4, 'G']], bars: 'Cm7 | F7 | B♭maj7 | E♭maj7 | Am7♭5 | D7♭9 | Gm7 | Gm7', why: 'Repeated exactly.' },
+      { name: 'B', keys: [[0, 'G'], [4, 'B♭']], bars: 'Am7♭5 | D7♭9 | Gm7 | Gm7 | Cm7 | F7 | B♭maj7 | B♭maj7', why: 'The two cadences in the other order: minor first, then major.' },
+      { name: 'C', keys: [[0, 'G'], [2, 'E♭'], [5, 'G']], bars: 'Am7♭5 | D7♭9 | Gm7 C7 | Fm7 B♭7 | E♭maj7 | Am7♭5 D7♭9 | Gm7 | Gm7', why: 'The minor cadence, then a quick detour: Gm7–C7 and Fm7–B♭7 are back-to-back ii–Vs down a whole step, landing on E♭maj7 (the ♭VI) before the last minor cadence.' },
+    ] },
+  { id: 'flyme', title: 'Fly Me to the Moon', by: 'Bart Howard, 1954', form: 'A B A C · 32 bars', home: 'C',
+    learn: 'The circle of fifths as a song. Every root falls a fifth for seven bars; learn to hear the viiø7–III7 pair as the minor ii–V it is.',
+    sections: [
+      { name: 'A', keys: [[0, 'C']], bars: 'Am7 | Dm7 | G7 | Cmaj7 | Fmaj7 | Bm7♭5 | E7♭9 | Am7 A7', why: 'vi–ii–V–I–IV–viiø–III7–vi: the circle from the relative minor. A7 in the last bar is the V of ii, pointing at Dm7.' },
+      { name: 'B', keys: [[0, 'C']], bars: 'Dm7 | G7 | Cmaj7 | Am7 | Dm7 | G7 | Cmaj7 | Bm7♭5 E7♭9', why: 'ii–V–I twice, with the vi between. The minor ii–V at the end sends it back to Am7 for the second A.' },
+      { name: 'A′', keys: [[0, 'C']], bars: 'Am7 | Dm7 | G7 | Cmaj7 | Fmaj7 | Bm7♭5 | E7♭9 | Am7 A7', why: 'The circle again.' },
+      { name: 'C', keys: [[0, 'C']], bars: 'Dm7 | G7 | Cmaj7 | Am7 | Dm7 | G7 | Cmaj7 | Bm7♭5 E7♭9', why: 'As B. The last two chords are the turnaround to the top; at the very end they are replaced by Cmaj7.' },
+    ] },
+  { id: 'atrain', title: 'Take the A Train', by: 'Billy Strayhorn, 1939', form: 'A A B A · 32 bars', home: 'C',
+    learn: 'The II7♯11 is the lesson: a dominant on the second degree, played with Lydian dominant, that leans towards the V. The bridge sits on the IV.',
+    sections: [
+      { name: 'A1', keys: [[0, 'C']], bars: 'Cmaj7 | Cmaj7 | D7♯11 | D7♯11 | Dm7 | G7 | Cmaj7 | Dm7 G7', why: 'Two bars of home, two bars of II7♯11 (the V of V, with its ♯11 colour), then ii–V–I and a turnaround.' },
+      { name: 'A2', keys: [[0, 'C']], bars: 'Cmaj7 | Cmaj7 | D7♯11 | D7♯11 | Dm7 | G7 | Cmaj7 | Gm7 C7', why: 'The same, but the last bar is Gm7–C7: a ii–V into F, where the bridge lives.' },
+      { name: 'B', keys: [[0, 'F'], [4, 'C']], bars: 'Fmaj7 | Fmaj7 | Fmaj7 | Fmaj7 | D7 | D7 | Dm7 | G7', why: 'Four bars on the IV. D7 is the V of ii, which turns into Dm7–G7 to bring the last A in.' },
+      { name: 'A3', keys: [[0, 'C']], bars: 'Cmaj7 | Cmaj7 | D7♯11 | D7♯11 | Dm7 | G7 | Cmaj7 | Dm7 G7', why: 'As A1.' },
+    ] },
+  { id: 'satin', title: 'Satin Doll', by: 'Duke Ellington & Billy Strayhorn, 1953', form: 'A A B A · 32 bars', home: 'C',
+    learn: 'ii–V pairs that never resolve where they point. Learn to hear a ii–V as one unit that can be moved around.',
+    sections: [
+      { name: 'A1', keys: [[0, 'C']], bars: 'Dm7 G7 | Dm7 G7 | Em7 A7 | Em7 A7 | Am7 D7 | A♭m7 D♭7 | Cmaj7 | Cmaj7', why: 'ii–V in C, then the same pair a whole step up (Em7–A7, pointing at D), then Am7–D7 and its tritone sub A♭m7–D♭7 sliding by half step into Cmaj7.' },
+      { name: 'A2', keys: [[0, 'C']], bars: 'Dm7 G7 | Dm7 G7 | Em7 A7 | Em7 A7 | Am7 D7 | A♭m7 D♭7 | Cmaj7 | Cmaj7', why: 'Repeated.' },
+      { name: 'B', keys: [[0, 'F'], [4, 'C']], bars: 'Gm7 C7 | Gm7 C7 | Fmaj7 | Fmaj7 | Am7 D7 | Am7 D7 | G7 | G7', why: 'A ii–V–I into the IV (F), then Am7–D7 twice, the V of V, and two bars of G7 to come home.' },
+      { name: 'A3', keys: [[0, 'C']], bars: 'Dm7 G7 | Dm7 G7 | Em7 A7 | Em7 A7 | Am7 D7 | A♭m7 D♭7 | Cmaj7 | Cmaj7', why: 'As A1.' },
+    ] },
+  { id: 'misty', title: 'Misty', by: 'Erroll Garner, 1954', form: 'A A B A · 32 bars', home: 'E♭',
+    learn: 'A ballad that uses half the catalog in eight bars: ii–V to the IV, the backdoor, two turnarounds. Learn it slowly with the guide tones.',
+    sections: [
+      { name: 'A1', keys: [[0, 'E♭']], bars: 'E♭maj7 | B♭m7 E♭7 | A♭maj7 | A♭m7 D♭7 | E♭maj7 Cm7 | Fm7 B♭7 | Gm7 C7 | Fm7 B♭7', why: 'Home, a ii–V into the IV, the backdoor (iv–♭VII7) back, then I–vi–ii–V and iii–VI7–ii–V turnarounds.' },
+      { name: 'A2', keys: [[0, 'E♭']], bars: 'E♭maj7 | B♭m7 E♭7 | A♭maj7 | A♭m7 D♭7 | E♭maj7 Cm7 | Fm7 B♭7 | E♭maj7 | B♭m7 E♭7', why: 'The same, resolving to E♭maj7 at the end, then B♭m7–E♭7: a ii–V into A♭ for the bridge.' },
+      { name: 'B', keys: [[0, 'A♭'], [4, 'E♭']], bars: 'B♭m7 | E♭7 | A♭maj7 | A♭maj7 | Am7 | D7 | Gm7 C7 | Fm7 B♭7', why: 'ii–V–I in A♭ (the IV), then Am7–D7, a ii–V a half step above home that resolves down into Gm7: iii–VI7–ii–V back to the top.' },
+      { name: 'A3', keys: [[0, 'E♭']], bars: 'E♭maj7 | B♭m7 E♭7 | A♭maj7 | A♭m7 D♭7 | E♭maj7 Cm7 | Fm7 B♭7 | E♭maj7 | Fm7 B♭7', why: 'As A1, ending at home with a ii–V turnaround.' },
+    ] },
+  { id: 'bluebossa', title: 'Blue Bossa', by: 'Kenny Dorham, 1963', form: '16 bars', home: 'C',
+    learn: 'The first minor tune most people learn. Two keys a half step apart: C minor and D♭ major.',
+    sections: [
+      { name: 'Bars 1–8', keys: [[0, 'C']], minor: true, bars: 'Cm7 | Cm7 | Fm7 | Fm7 | Dm7♭5 | G7alt | Cm7 | Cm7', why: 'i and iv in C minor, then the minor ii–V (iiø7–V7alt) home.' },
+      { name: 'Bars 9–16', keys: [[0, 'D♭'], [4, 'C']], bars: 'E♭m7 | A♭7 | D♭maj7 | D♭maj7 | Dm7♭5 | G7alt | Cm7 | Dm7♭5 G7alt', why: 'A major ii–V–I a half step up, in D♭, then the minor ii–V brings it back. The last bar is a turnaround.' },
+    ] },
+  { id: 'tuneup', title: 'Tune Up', by: 'Miles Davis, 1953', form: '16 bars', home: 'D',
+    learn: 'Three ii–V–Is a whole step apart, then a short tail. The cleanest practice tune for the ii–V–I in different keys.',
+    sections: [
+      { name: 'Bars 1–12', keys: [[0, 'D'], [4, 'C'], [8, 'B♭']], bars: 'Em7 | A7 | Dmaj7 | Dmaj7 | Dm7 | G7 | Cmaj7 | Cmaj7 | Cm7 | F7 | B♭maj7 | B♭maj7', why: 'ii–V–I in D, C, then B♭. Each I becomes the next ii by lowering one note.' },
+      { name: 'Bars 13–16', keys: [[0, 'D']], bars: 'Em7 | F7 | B♭maj7 | A7', why: 'Em7 starts another ii–V in D, but F7 cuts across to B♭maj7 instead; A7 then pulls it home to the top.' },
+    ] },
+  { id: 'sowhat', title: 'So What', by: 'Miles Davis, 1959', form: 'A A B A · 32 bars', home: 'D',
+    learn: 'Modal jazz: one chord, one scale, for sixteen bars. The challenge is making a line without the changes doing it for you.',
+    sections: [
+      { name: 'A1', keys: [[0, 'D']], minor: true, bars: 'Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7', why: 'D Dorian for eight bars. The famous piano voicing is quartal: fourths stacked from E (E–A–D–G) with a third on top.' },
+      { name: 'A2', keys: [[0, 'D']], minor: true, bars: 'Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7', why: 'The same.' },
+      { name: 'B', keys: [[0, 'E♭']], minor: true, bars: 'E♭m7 | E♭m7 | E♭m7 | E♭m7 | E♭m7 | E♭m7 | E♭m7 | E♭m7', why: 'Everything a half step up: E♭ Dorian. Nothing resolves; the lift is the event.' },
+      { name: 'A3', keys: [[0, 'D']], minor: true, bars: 'Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7 | Dm7', why: 'Back down.' },
+    ] },
+  { id: 'giant', title: 'Giant Steps', by: 'John Coltrane, 1960', form: '16 bars', home: 'B',
+    learn: 'Three key centres a major third apart (B, G, E♭), each reached by its own V7 or ii–V. Learn the three keys as one shape before trying tempo.',
+    sections: [
+      { name: 'Bars 1–8', keys: [[0, 'B']], bars: 'Bmaj7 D7 | Gmaj7 B♭7 | E♭maj7 | Am7 D7 | Gmaj7 B♭7 | E♭maj7 F♯7 | Bmaj7 | Fm7 B♭7', why: 'Down by major thirds (B, G, E♭), each tonic preceded by its dominant, then a ii–V to G, down to E♭, up to B, and a ii–V into E♭.' },
+      { name: 'Bars 9–16', keys: [[0, 'E♭']], bars: 'E♭maj7 | Am7 D7 | Gmaj7 | C♯m7 F♯7 | Bmaj7 | Fm7 B♭7 | E♭maj7 | C♯m7 F♯7', why: 'The second half is all ii–V–Is around the same three tonics: E♭, G, B, E♭, and C♯m7–F♯7 to start again in B.' },
+    ] },
+  { id: 'stella', title: 'Stella by Starlight', by: 'Victor Young, 1944', form: 'A B C D · 32 bars', home: 'B♭',
+    learn: 'A tune of ii–Vs that resolve somewhere else. Learn which ones land and which ones deceive.',
+    sections: [
+      { name: 'A', keys: [[0, 'B♭']], bars: 'Em7♭5 | A7♭9 | Cm7 | F7 | Fm7 | B♭7 | E♭maj7 | A♭7♯11', why: 'Opens on a minor ii–V that points at D minor and lands on Cm7 instead. Then ii–V to the I is skipped too: Fm7–B♭7 goes to the IV, E♭maj7, and A♭7♯11 is the ♭VII colour chord.' },
+      { name: 'B', keys: [[0, 'B♭'], [4, 'F']], bars: 'B♭maj7 | Em7♭5 A7♭9 | Dm7 | B♭m7 E♭7 | Fmaj7 | Em7♭5 A7♭9 | Am7♭5 | D7♭9', why: 'Home at last, then the minor ii–V does resolve to Dm7. B♭m7–E♭7 is a backdoor into Fmaj7 (the V as a key). Am7♭5–D7♭9 is a minor ii–V to G minor.' },
+      { name: 'C', keys: [[0, 'B♭']], bars: 'G7 | G7 | Cm7 | Cm7 | A♭7 | A♭7 | B♭maj7 | B♭maj7', why: 'G7 (the VI7, V of ii) for two bars into Cm7, then A♭7, the backdoor dominant, into B♭maj7. Long bars: the tune breathes here.' },
+      { name: 'D', keys: [[0, 'B♭']], bars: 'Em7♭5 | A7♭9 | Dm7♭5 | G7♭9 | Cm7♭5 | F7♭9 | B♭maj7 | B♭maj7', why: 'Three minor ii–Vs descending by whole step: to D, to C, to B♭. Only the last one resolves, and it is home.' },
+    ] },
+];
+for (const st of STANDARDS) {
+  let ci = 0;
+  st.sections.forEach((sec) => { sec.steps = parseBars(sec.bars, st.home); sec.ci0 = ci; ci += sec.steps.length; sec.nbars = sec.steps.reduce((a, x) => a + x[2], 0); });
+  st.steps = st.sections.flatMap((sec) => sec.steps);
+  st.nbars = st.sections.reduce((a, x) => a + x.nbars, 0);
+}
+const stdById = (id) => STANDARDS.find((x) => x.id === id);
+// numeral of an absolute chord against a section's key centre at that bar
+function stdNumeral(sec, barPos, rootName, qid) {
+  let key = sec.keys[0][1];
+  for (const [b, k] of sec.keys) if (barPos >= b - 1e-6) key = k;
+  return numeralOf(mod(pcOf(rootName) - pcOf(key), 12), qid);
+}
+const progById = (id) => PROGS.find((p) => p.id === id) || PROGS[0];
+function numeralOf(off, qid) {
+  const q = QUAL[qid];
+  let n = NUMERAL[off];
+  if (q.minor) n = n.replace(/[IV]+/, (m) => m.toLowerCase());
+  return n + q.sfx;
+}
+// Harmonic function: what a chord is doing in its key. T tonic, SD subdominant,
+// D dominant, X colour / passing. Secondary dominants are named by their target.
+const isDom = (qid) => /^7/.test(qid) || qid === '7alt';
+const isMin = (qid) => QUAL[qid].minor && qid !== 'm7b5' && qid !== 'dim7';
+function functionOf(off, qid, minorKey) {
+  const dom = isDom(qid);
+  if (dom) {
+    if (off === 7) return { fn: 'D', text: 'V7 · dominant, pulls home' };
+    if (off === 1) return { fn: 'D', text: '♭II7 · tritone sub for V' };
+    if (off === 10) return { fn: 'SD', text: '♭VII7 · backdoor dominant' };
+    if (off === 0 && !minorKey) return { fn: 'X', text: 'I7 · V of IV' };
+    const target = NUMERAL[mod(off + 5, 12)];
+    const t = { 2: 'V of V', 9: 'V of ii', 4: 'V of vi', 11: 'V of iii', 6: 'V of ♭II', 5: 'V of ♭VII' }[off] || ('V of ' + target);
+    return { fn: 'X', text: NUMERAL[off] + '7 · ' + t + ', a secondary dominant' };
+  }
+  if (qid === 'dim7') return { fn: 'X', text: NUMERAL[off].toLowerCase() + '°7 · passing diminished' };
+  if (minorKey) {
+    const m = { 0: ['T', 'i · tonic, home'], 2: ['SD', 'iiø7 · subdominant, away from home'], 3: ['T', '♭III · relative major, rests'], 5: ['SD', 'iv · subdominant'], 7: ['D', 'v · minor dominant, no pull'], 8: ['SD', '♭VI · subdominant'], 10: ['SD', '♭VII · subdominant, leans'], 1: ['X', '♭II · Neapolitan colour'] }[off];
+    if (m) return { fn: m[0], text: m[1] };
+  } else {
+    const m = { 0: ['T', 'I · tonic, home'], 2: ['SD', 'ii · subdominant, away from home'], 4: ['T', 'iii · tonic substitute'], 5: ['SD', 'IV · subdominant'], 7: ['D', 'V · dominant'], 9: ['T', 'vi · tonic substitute, relative minor'], 11: ['D', 'viiø7 · dominant without its root'] }[off];
+    if (m && !(off === 5 && isMin(qid)) && !(off === 2 && qid === 'm7b5')) return { fn: m[0], text: m[1] };
+    if (off === 5 && isMin(qid)) return { fn: 'SD', text: 'iv · borrowed from the parallel minor' };
+    if (off === 2 && qid === 'm7b5') return { fn: 'SD', text: 'iiø7 · borrowed from the parallel minor' };
+    if (off === 8) return { fn: 'SD', text: '♭VI · borrowed from the parallel minor' };
+    if (off === 10) return { fn: 'SD', text: '♭VII · borrowed from the parallel minor' };
+  }
+  return { fn: 'X', text: NUMERAL[off] + ' · outside the key, a colour chord' };
+}
+const FN_WHY = { T: 'tonic: home', SD: 'subdominant: away from home', D: 'dominant: pulls home', X: 'outside the key' };
+// a progression in a key: [{off, qid, bars, root, name, numeral, start}]
+function realize(prog, keyName) {
+  let start = 0;
+  return prog.steps.map(([off, qid, bars, flat]) => {
+    const root = typeof flat === 'string' ? flat : flat ? KEYS[mod(pcOf(keyName) + off, 12)] : spell(keyName, DEG_OF_SEMI[off], off);
+    const c = { off, qid, bars, root, name: chordName(root, qid), numeral: numeralOf(off, qid), start, kpc: pcOf(keyName), sec: 0 };
+    start += bars;
+    return c;
+  }).map((c, i) => ({ ...c, orig: i }));
+}
+// ── Passing chords: devices inserted in the half bar before a target, or a swap ──
+const SHARPS = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const PASS_DEV = {
+  approach7: { name: '♭II7 approach', text: 'A dominant a half step above the target, sliding down into it. Its tritone is the same two notes as the target\u2019s own V7, so it resolves the same way.' },
+  approachm: { name: 'm7 approach', text: 'The same chord type a half step above, sliding down. The whole voicing moves as one shape, which is why guitarists love it.' },
+  dim: { name: '°7 passing', text: 'A diminished 7th a half step below the target. Each of its four notes leads up by a half step into the target: the passing diminished.' },
+  iiV: { name: 'ii–V of it', text: 'The target\u2019s own ii–V squeezed into the half bar before it. Any chord can be announced this way; it is how turnarounds get crowded.' },
+  tritone: { name: 'Tritone sub', text: 'A swap, not an insertion: the dominant before the target becomes the ♭II7. Same tritone, same resolution, and the bass falls by a half step instead of a fifth.' },
+};
+const PASS_ORDER = ['approach7', 'approachm', 'dim', 'iiV', 'tritone'];
+function passChords(dev, target, bars) {
+  const tpc = pcOf(target.root), kpc = target.kpc;
+  const mk = (pc, qid, sharp) => { const root = sharp ? SHARPS[pc] : KEYS[pc]; const off = mod(pc - kpc, 12); return { off, qid, bars, root, name: chordName(root, qid), numeral: numeralOf(off, qid), kpc, orig: -1, sec: target.sec, pass: dev }; };
+  if (dev === 'approach7') return [mk(mod(tpc + 1, 12), '7')];
+  if (dev === 'approachm') return [mk(mod(tpc + 1, 12), 'm7')];
+  if (dev === 'dim') return [mk(mod(tpc - 1, 12), 'dim7', true)];
+  if (dev === 'iiV') { const a = mk(mod(tpc + 2, 12), 'm7'), b = mk(mod(tpc + 7, 12), '7'); a.bars = bars / 2; b.bars = bars / 2; return [a, b]; }
+  return [];
+}
+const canTritone = (prev, target) => isDom(prev.qid) && mod(pcOf(prev.root) - pcOf(target.root), 12) === 7;
+// derived chord list: inserted devices before their targets (before chord 0 → at the end), starts recomputed
+function applyPassing(chords, map) {
+  const src = chords.map((c, i) => ({ ...c, orig: c.orig != null ? c.orig : i }));
+  if (!map || !Object.keys(map).length) return src;
+  const out = []; let tail = null;
+  src.forEach((c, i) => {
+    const dev = map[c.orig];
+    if (dev) {
+      const wrap = i === 0;
+      const prev = wrap ? src[src.length - 1] : out[out.length - 1];
+      if (dev === 'tritone') {
+        if (canTritone(prev, c)) {
+          const pc = mod(pcOf(c.root) + 1, 12);
+          const sw = { ...prev, root: KEYS[pc], qid: '7', pass: 'tritone' }; sw.off = mod(pc - sw.kpc, 12); sw.name = chordName(sw.root, '7'); sw.numeral = numeralOf(sw.off, '7');
+          if (wrap) tail = { swap: sw }; else out[out.length - 1] = sw;
+        }
+      } else {
+        const take = prev.bars >= 1 ? 0.5 : prev.bars / 2;
+        const ins = passChords(dev, c, take);
+        if (wrap) { ins.forEach((x) => { x.sec = prev.sec; }); tail = { ins, take }; }
+        else { out[out.length - 1] = { ...prev, bars: prev.bars - take }; out.push(...ins); }
+      }
+    }
+    out.push({ ...c });
+  });
+  if (tail && tail.swap) out[out.length - 1] = tail.swap;
+  else if (tail) { const last = out[out.length - 1]; out[out.length - 1] = { ...last, bars: last.bars - tail.take }; out.push(...tail.ins); }
+  let start = 0; out.forEach((c) => { c.start = start; start += c.bars; });
+  return out;
+}
+const totalBars = (chords) => chords.reduce((a, c) => a + c.bars, 0);
+const progBars = (prog) => prog.steps.reduce((a, s) => a + s[2], 0);
+
+// Harmonize a seven-note scale: stack every other note on each degree and name
+// the 7th chord. Returns [{deg, root, qid, name, numeral, mode, fn}].
+const CHORD_OF = { '4,7,11': 'maj7', '3,7,10': 'm7', '4,7,10': '7', '3,6,10': 'm7b5', '3,6,9': 'dim7', '3,7,11': 'mmaj7', '4,8,11': 'maj7s5', '4,8,10': '7s5' };
+const FN_BY_DEG = { major: ['T', 'SD', 'T', 'SD', 'D', 'T', 'D'], minor: ['T', 'SD', 'T', 'SD', 'D', 'SD', 'D'] };
+function harmonize(keyName, famId) {
+  const parent = SCALES[famId];
+  const tones = parent.tones;
+  const keyPc = pcOf(keyName);
+  return tones.map(([d, semi], i) => {
+    const root = spell(keyName, d, semi);
+    const iv = [2, 4, 6].map((k) => mod(tones[(i + k) % 7][1] - semi, 12)).join(',');
+    const qid = CHORD_OF[iv] || 'maj7';
+    const off = mod(semi, 12);
+    const mode = Object.keys(SCALES).find((id) => SCALES[id].fam === parent.fam && SCALES[id].deg === i + 1);
+    const fn = FN_BY_DEG[parent.fam === 'major' || parent.fam === 'harmonic major' ? 'major' : 'minor'][i];
+    return { deg: i + 1, off, root, qid, name: chordName(root, qid), numeral: numeralOf(off, qid), mode, fn, known: !!CHORD_OF[iv] };
+  });
+}
+// which degree of the key's major scale a chord is, if any
+function degreeInKey(keyName, rootName, qid) {
+  return harmonize(keyName, 'ionian').find((c) => pcOf(c.root) === pcOf(rootName) && c.qid === qid) || null;
+}
+
+// Guide-tone lines: two voices, the 3rd and 7th of each chord, led by the
+// nearest motion. Returns [{hi:{midi,name,label,tag}, lo:{…}}] per chord.
+function guideLines(chords) {
+  const out = [];
+  let hi = null, lo = null;
+  const nearest = (pc, ref) => { let m = ref - 6; while (mod(m, 12) !== pc) m++; return m; };
+  const tagOf = (from, to) => {
+    if (from == null) return '';
+    const d = to - from;
+    if (d === 0) return 'holds';
+    const a = Math.abs(d), arrow = d < 0 ? '↘' : '↗';
+    return arrow + ' ' + (a === 1 ? '½' : a === 2 ? '1' : a + ' st');
+  };
+  for (const c of chords) {
+    const q = QUAL[c.qid];
+    const tones = q.guide.map((t) => ({ tok: t, pc: mod(pcOf(c.root) + q.tones[t], 12), name: spell(c.root, tokDeg(t), q.tones[t]), label: ivLabel(t, q.tones[t]) }));
+    let pick;
+    if (hi == null) {
+      const a = nearest(tones[0].pc, 64), b = nearest(tones[1].pc, 64);
+      pick = a > b ? [{ ...tones[0], midi: a }, { ...tones[1], midi: b }] : [{ ...tones[1], midi: b }, { ...tones[0], midi: a }];
+    } else {
+      const opt = [[0, 1], [1, 0]].map(([h, l]) => {
+        const hm = nearest(tones[h].pc, hi.midi), lm = nearest(tones[l].pc, lo.midi);
+        return { cost: Math.abs(hm - hi.midi) + Math.abs(lm - lo.midi) + (hm <= lm ? 50 : 0), h: { ...tones[h], midi: hm }, l: { ...tones[l], midi: lm } };
+      }).sort((a, b) => a.cost - b.cost)[0];
+      pick = [opt.h, opt.l];
+    }
+    pick[0].tag = tagOf(hi && hi.midi, pick[0].midi);
+    pick[1].tag = tagOf(lo && lo.midi, pick[1].midi);
+    hi = pick[0]; lo = pick[1];
+    out.push({ hi, lo, name: c.name });
+  }
+  return out;
+}
+
+// Fretboard: standard tuning, strings 6→1. A shape puts one chord tone on
+// each of n ADJACENT strings, covers every tone, and spans ≤ 4 frets.
+const TUNING = [40, 45, 50, 55, 59, 64];
+function solveShapes(notes) {
+  const want = notes.map((n) => ({ pc: mod(n.midi, 12), label: n.label, root: n.label === 'R' }));
+  const uniq = []; for (const w of want) if (!uniq.find((u) => u.pc === w.pc)) uniq.push(w);
+  const n = uniq.length;
+  const out = [];
+  for (let s0 = 0; s0 + n <= 6; s0++) {
+    const strings = []; for (let i = 0; i < n; i++) strings.push(s0 + i);
+    const rec = (i, used, frets) => {
+      if (i === n) {
+        const lo = Math.min(...frets), hi = Math.max(...frets);
+        if (hi - lo > 4) return;
+        out.push({ strings, frets: frets.slice(), labels: strings.map((s, k) => used[k].label), roots: strings.map((s, k) => used[k].root), lo, hi, span: hi - lo });
+        return;
+      }
+      const s = strings[i];
+      for (const u of uniq) {
+        if (used.includes(u)) continue;
+        for (let f = 0; f <= 15; f++) {
+          if (mod(TUNING[s] + f, 12) !== u.pc) continue;
+          const fr = frets.concat(f);
+          if (Math.max(...fr) - Math.min(...fr) > 4) continue;
+          rec(i + 1, used.concat(u), frets.concat(f));
+        }
+      }
+    };
+    rec(0, [], []);
+  }
+  // playable first: small span, lower on the neck, the root at the bottom when it is there
+  out.sort((a, b) => (a.span - b.span) || (a.lo - b.lo) || ((b.roots[0] ? 1 : 0) - (a.roots[0] ? 1 : 0)));
+  return out.filter((sh) => sh.hi <= 14);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// STATE — persisted per device. Practice weights live beside it.
+// ═══════════════════════════════════════════════════════════════════════════
+const load = (k, d) => { try { return Object.assign({}, d, JSON.parse(localStorage.getItem(k) || '{}')); } catch (e) { return Object.assign({}, d); } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const S = load('changes-state', { key: 'B♭', root: 'C', qual: 'm7', voicing: 'A', prog: '251', tempo: 120, feel: 'swing', hear: 'full', countIn: false, cycle: 'none', scChord: 1, scalePick: {}, shapeIdx: 0, fam: 'ionian', keyDeg: 0, inst: 'piano', bass: '1', quizInv: false, std: null, stdShow: 'names', stdSec: -1, tone: 'epiano', pass: {}, passMode: false, passTarget: null, bassStyle: 'simple', line: 'scale' });
+const P = load('changes-practice', { w: {}, streak: 0, last: '', today: { d: '', keys: [] }, answered: 0, right: 0 });
+for (let i = 0; i < 12; i++) if (P.w[i] == null) P.w[i] = 1;
+const saveS = () => save('changes-state', S);
+const saveP = () => save('changes-practice', P);
+const today = () => new Date().toISOString().slice(0, 10);
+function touchToday() {
+  const d = today();
+  if (P.today.d !== d) P.today = { d, keys: [] };
+  if (P.last !== d) {
+    const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+    P.streak = P.last === y ? (P.streak || 0) + 1 : 1;
+    P.last = d;
+  }
+  saveP();
+}
+// key weights: a miss brings a key back sooner, a hit pushes it out
+function weighKey(pc, hit) { P.w[pc] = Math.max(0.3, Math.min(5, P.w[pc] * (hit ? 0.75 : 1.6))); saveP(); }
+function weightedKeyPc() {
+  const tot = Object.values(P.w).reduce((a, b) => a + b, 0);
+  let r = Math.random() * tot;
+  for (let i = 0; i < 12; i++) { r -= P.w[i]; if (r <= 0) return i; }
+  return 11;
+}
+// deterministic for the day: one of the three most-due keys, rotated by the date
+function keyOfTheDay() {
+  const top = Object.keys(P.w).map(Number).sort((a, b) => P.w[b] - P.w[a]).slice(0, 3);
+  const n = today().split('-').reduce((a, b) => a + Number(b), 0);
+  return KEYS[top[n % top.length]];
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// AUDIO — one context, a small poly synth. Every tone ramps at both edges;
+// Stop fades whatever is still ringing instead of cutting it.
+// ═══════════════════════════════════════════════════════════════════════════
+const AU = { ctx: null, out: null, live: new Set() };
+function ac() {
+  if (!AU.ctx) {
+    AU.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // headroom, then a gentle compressor, then its makeup gain taken back out,
+    // then a tanh soft clip so a thick chord rounds off instead of hard-clipping.
+    // (DynamicsCompressor adds automatic makeup gain: at -14 dB / 4:1 it pushed
+    // five voices past full scale and the Chords page distorted.)
+    const c = AU.ctx;
+    const pre = c.createGain(); pre.gain.value = 0.32;
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 18; comp.ratio.value = 3; comp.attack.value = 0.003; comp.release.value = 0.2;
+    const post = c.createGain(); post.gain.value = 0.5;
+    const clip = c.createWaveShaper();
+    const N = 1024, curve = new Float32Array(N), k = 1.6, norm = Math.tanh(k);
+    for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * 2 - 1; curve[i] = Math.tanh(k * x) / norm * 0.92; }
+    clip.curve = curve; clip.oversample = '2x';
+    pre.connect(comp); comp.connect(post); post.connect(clip); clip.connect(c.destination);
+    AU.out = pre;
+  }
+  if (AU.ctx.state !== 'running') { try { AU.ctx.resume(); } catch (e) {} }
+  return AU.ctx;
+}
+const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+// the comping / lead sound, chosen globally (S.tone). o1/o2 wave, o2 octave + level,
+// filter as a multiple of the note's frequency (and a sweep-to for plucks), envelope
+const TONES = {
+  epiano: { name: 'Electric piano', o1: 'triangle', o2: 'sine', o2x: 2, o2g: 0.22, f: 4, fAdd: 400, fMax: 6000, a: 0.008, dec: 0.45, sus: 0.55, rel: 0.14 },
+  piano:  { name: 'Bright piano',   o1: 'triangle', o2: 'sawtooth', o2x: 1, o2g: 0.1, f: 6, fAdd: 600, fMax: 7500, a: 0.004, dec: 0.6, sus: 0.3, rel: 0.2, sweepTo: 2.5 },
+  organ:  { name: 'Organ',          o1: 'sine', o2: 'sine', o2x: 2, o2g: 0.5, o3x: 3, o3g: 0.25, f: 12, fAdd: 0, fMax: 9000, a: 0.012, dec: 0.01, sus: 1, rel: 0.08 },
+  guitar: { name: 'Plucked',        o1: 'triangle', o2: 'sawtooth', o2x: 1, o2g: 0.18, f: 7, fAdd: 300, fMax: 7000, a: 0.003, dec: 0.5, sus: 0.22, rel: 0.12, sweepTo: 1.6 },
+  pad:    { name: 'Pad',            o1: 'sawtooth', o2: 'sawtooth', o2x: 1, o2g: 0.5, detune: 7, f: 2.5, fAdd: 200, fMax: 3500, a: 0.12, dec: 0.3, sus: 0.85, rel: 0.4, g1: 0.5 },
+};
+const TONE_ORDER = ['epiano', 'piano', 'organ', 'guitar', 'pad'];
+// kind: piano (comp), bass, lead (scale run), click
+function tone(midi, at, dur, kind, vel, pass) {
+  const c = ac(); vel = vel == null ? 0.5 : vel;
+  const g = c.createGain(), f = c.createBiquadFilter();
+  f.type = 'lowpass'; f.Q.value = 0.6;
+  const o1 = c.createOscillator(), o2 = c.createOscillator();
+  const fr = mtof(midi);
+  let a = 0.008, rel = 0.14, sus = 0.55, dec = 0.45, lvl = vel;
+  if (kind === 'bass') { o1.type = 'sine'; o2.type = 'triangle'; o1.frequency.value = fr; o2.frequency.value = fr; f.frequency.value = Math.min(1200, fr * 6); lvl = vel * 0.9; sus = 0.7; rel = 0.1; }
+  else if (kind === 'lead') { o1.type = 'triangle'; o2.type = 'sine'; o1.frequency.value = fr; o2.frequency.value = fr * 2; f.frequency.value = Math.min(5000, fr * 5); lvl = vel * 0.6; sus = 0.7; dec = 0.3; rel = 0.1; }
+  else if (kind === 'click') { o1.type = 'sine'; o2.type = 'sine'; o1.frequency.value = fr; o2.frequency.value = fr; f.frequency.value = 8000; a = 0.002; rel = 0.03; sus = 1; lvl = vel * 0.5; }
+  else {
+    const T = TONES[S.tone] || TONES.epiano;
+    o1.type = T.o1; o2.type = T.o2; o1.frequency.value = fr; o2.frequency.value = fr * T.o2x * (T.o2x === 2 ? 1.0005 : 1);
+    if (T.detune) o2.detune.value = T.detune;
+    const fc = Math.min(T.fMax, fr * T.f + T.fAdd);
+    f.frequency.setValueAtTime(fc, at);
+    if (T.sweepTo) f.frequency.exponentialRampToValueAtTime(Math.max(200, Math.min(fc, fr * T.sweepTo)), at + 0.35);
+    a = T.a; dec = T.dec; sus = T.sus; rel = T.rel;
+    if (kind === 'lead') { sus = Math.max(sus, 0.6); lvl = vel * 0.6; }
+    if (T.g1) lvl *= T.g1;
+    if (T.o3x) { const o3 = c.createOscillator(), g3 = c.createGain(); o3.type = 'sine'; o3.frequency.value = fr * T.o3x; g3.gain.value = T.o3g; o3.connect(g3); g3.connect(f); o3.start(at); o3.stop(at + dur + rel + 0.02); }
+  }
+  const T2 = TONES[S.tone] || TONES.epiano;
+  const g2 = c.createGain(); g2.gain.value = kind === 'piano' || kind === 'lead' ? T2.o2g : kind === 'bass' ? 0.35 : 0.3;
+  o1.connect(f); o2.connect(g2); g2.connect(f); f.connect(g); g.connect(AU.out);
+  const end = at + dur;
+  g.gain.setValueAtTime(0, at);
+  g.gain.linearRampToValueAtTime(lvl, at + a);
+  g.gain.linearRampToValueAtTime(lvl * sus, Math.min(end, at + a + dec));
+  g.gain.setValueAtTime(lvl * sus, end);
+  g.gain.linearRampToValueAtTime(0, end + rel);
+  o1.start(at); o2.start(at); o1.stop(end + rel + 0.02); o2.stop(end + rel + 0.02);
+  const v = { g, oscs: [o1, o2], end: end + rel };
+  if (kind !== 'click' && kind !== 'bass') lightNote(midi, at, dur, pass);
+  AU.live.add(v);
+  o1.onended = () => AU.live.delete(v);
+  return v;
+}
+// fade every ringing voice: 60 ms, from wherever its gain is now
+function hushAll() {
+  if (!AU.ctx) return;
+  const t = AU.ctx.currentTime;
+  for (const v of AU.live) {
+    try {
+      v.g.gain.cancelScheduledValues(t);
+      v.g.gain.setValueAtTime(v.g.gain.value, t);
+      v.g.gain.linearRampToValueAtTime(0, t + 0.06);
+      v.oscs.forEach((o) => { try { o.stop(t + 0.08); } catch (e) {} });
+    } catch (e) {}
+  }
+  AU.live.clear();
+}
+// one-shots used by the pages
+const chordVel = (n) => Math.min(0.5, 0.85 / Math.pow(n, 0.7));
+function playChord(midis, dur, stagger) {
+  const c = ac(); const t0 = c.currentTime + 0.03;
+  midis.forEach((m, i) => tone(m, t0 + i * (stagger || 0.02), dur || 1.4, 'piano', chordVel(midis.length)));
+}
+// exactly the given notes, bottom to top, each ringing into the next
+function playArp(midis, step) {
+  const c = ac(); const t0 = c.currentTime + 0.03; const st = step || 0.24;
+  midis.forEach((m, i) => tone(m, t0 + i * st, st * (midis.length - i) + 0.6, 'piano', 0.45));
+}
+function playBassAnd(midis, rootMidi, dur) {
+  const c = ac(); const t0 = c.currentTime + 0.03;
+  tone(rootMidi, t0, dur || 1.4, 'bass', 0.5);
+  midis.forEach((m, i) => tone(m, t0 + 0.01 + i * 0.015, dur || 1.4, 'piano', chordVel(midis.length)));
+}
+// a scale run over a held chord: up then down, eighths at the given tempo
+function playScaleOver(chordMidis, rootMidi, scaleMidis, bpm) {
+  const c = ac(); const t0 = c.currentTime + 0.05; const e = 30 / (bpm || 100);
+  const run = scaleMidis.concat(scaleMidis.slice(0, -1).reverse());
+  const total = run.length * e + 0.3;
+  tone(rootMidi, t0, total, 'bass', 0.5);
+  chordMidis.forEach((m, i) => tone(m, t0 + i * 0.012, total, 'piano', 0.3));
+  run.forEach((m, i) => tone(m, t0 + i * e, e * 0.95, 'lead', 0.5));
+  return total;
+}
+function playClick(at, accent) { tone(accent ? 1760 : 1320, at, 0.035, 'click', accent ? 0.7 : 0.45); }
+
+// ─── TRANSPORT: a look-ahead scheduler over passes of a progression ─────────
+// Each pass is realised in its own key (cycle of 4ths / random) and emits
+// chord-change callbacks on the UI clock so the strip can follow.
+const TR = {
+  playing: false, timer: null, t0: 0, beat: 0, pass: 0, keyPc: 0, prog: null, bpm: 120, swing: true, hear: 'full',
+  cycle: 'none', scaleOver: null, countIn: false, events: [], next: 0, timeouts: [], onChord: null, onPass: null, onStop: null, prevVoicing: null,
+};
+const beatDur = () => 60 / TR.bpm;
+const tAt = (beat) => TR.t0 + beat * beatDur();
+const swung = (b) => (TR.swing && Math.abs(b - Math.floor(b) - 0.5) < 1e-6) ? Math.floor(b) + 2 / 3 : b;
+function rootMidiOf(rootPc) { let m = 36; while (mod(m, 12) !== rootPc) m++; return m; }
+function pickVoicing(rootName, qid) {
+  // A or B, whichever sits nearer the last one: the hand barely moves
+  const a = voicing(rootName, qid, 'A').map((n) => n.midi), b = voicing(rootName, qid, 'B').map((n) => n.midi);
+  const mean = (x) => x.reduce((p, q) => p + q, 0) / x.length;
+  let pick = a;
+  if (TR.prevVoicing) pick = Math.abs(mean(a) - mean(TR.prevVoicing)) <= Math.abs(mean(b) - mean(TR.prevVoicing)) ? a : b;
+  else pick = mean(a) < 62 ? a : b;
+  TR.prevVoicing = pick;
+  return pick;
+}
+const chordsForKey = (keyName) => TR.prog.abs ? TR.prog.abs : applyPassing(realize(TR.prog, keyName), TR.passMap || {});
+// the smallest scale step above a pitch, for enclosures
+function stepAbove(midi, set) { for (let k = 1; k <= 3; k++) if (set.has(mod(midi + k, 12))) return k; return 2; }
+function buildPass(keyPc, startBeat) {
+  const keyName = KEYS[keyPc];
+  const chords = chordsForKey(keyName);
+  const lines = guideLines(chords);
+  const ev = [];
+  const ui = (beat, fn) => ev.push({ beat, ui: fn });
+  chords.forEach((c, ci) => {
+    const b0 = startBeat + c.start * 4, beats = c.bars * 4;
+    const rootPc = pcOf(c.root), rm = rootMidiOf(rootPc);
+    const q = QUAL[c.qid];
+    ui(b0, () => TR.onChord && TR.onChord(ci, keyPc, c));
+    if ((TR.hear === 'full' || TR.hear === 'bassguide') && TR.bassStyle === 'walk') {
+      // walking: root on one, chord tones between, and the last beat approaches the NEXT root by a half step
+      const nxt = ci + 1 < chords.length ? chords[ci + 1] : (TR.prog.abs || TR.cycle === 'none') ? chords[0] : chordsForKey(KEYS[nextKeyPc(keyPc)])[0];
+      const tpc = pcOf(nxt.root);
+      const fifth = q.tones[5] != null ? q.tones[5] : 7;
+      const mids = [q.tones[q.guide[0]], fifth, q.tones[q.guide[1]], fifth];
+      const near = (pc, ref) => { let m = ref - 6; while (mod(m, 12) !== pc) m++; if (m < 33) m += 12; if (m > 55) m -= 12; return m; };
+      let prev = TR.walkPrev == null ? 40 : TR.walkPrev;
+      for (let b = 0; b < beats; b++) {
+        let m;
+        if (b === 0) m = near(rootPc, prev);
+        else if (b === beats - 1 && beats > 1) { const below = near(mod(tpc - 1, 12), prev), above = near(mod(tpc + 1, 12), prev); m = Math.abs(below - prev) <= Math.abs(above - prev) ? below : above; }
+        else m = near(mod(rootPc + mids[(b - 1) % 4], 12), prev);
+        prev = m;
+        const mm = m; ev.push({ beat: b0 + b, fn: (t) => tone(mm, t, beatDur() * 0.95, 'bass', 0.5) });
+      }
+      TR.walkPrev = prev;
+    } else if (TR.hear === 'full' || TR.hear === 'bassguide') {
+      const fifth = rm + (q.tones[5] != null ? q.tones[5] : 7), third = rm + q.tones[q.guide[0]];
+      for (let b = 0; b < beats; b += 2) {
+        const which = (b / 2) % 4;
+        const m = which === 0 ? rm : which === 1 ? fifth : which === 2 ? third : fifth;
+        ev.push({ beat: b0 + b, fn: (t) => tone(m, t, beatDur() * 1.8, 'bass', 0.55) });
+      }
+    }
+    if (TR.hear === 'full') {
+      const v = pickVoicing(c.root, c.qid);
+      for (let bar = 0; bar * 4 < beats; bar++) {
+        const bb = b0 + bar * 4, left = beats - bar * 4;
+        ev.push({ beat: bb, fn: (t) => v.forEach((m, i) => tone(m, t + i * 0.012, beatDur() * (left >= 4 ? 1.6 : 1.8), 'piano', 0.4)) });
+        if (left >= 4) ev.push({ beat: swung(bb + 2.5), fn: (t) => v.forEach((m, i) => tone(m, t + i * 0.012, beatDur() * 1.3, 'piano', 0.33)) });
+      }
+    }
+    if (TR.hear === 'guide' || TR.hear === 'bassguide') {
+      const L = lines[ci];
+      ev.push({ beat: b0, fn: (t) => { tone(L.hi.midi, t, beats * beatDur() - 0.05, 'piano', 0.42); tone(L.lo.midi, t + 0.01, beats * beatDur() - 0.05, 'piano', 0.42); } });
+    }
+    if (TR.scaleOver && TR.scaleOver.ci === ci) {
+      const sid = TR.scaleOver.sid, line = TR.line || 'scale';
+      const set = new Set(scalePcs(rootPc, sid));
+      let start = 60; while (mod(start, 12) !== rootPc) start++;
+      const notes = []; // {b: beat offset, d: beats, m: midi, pass}
+      if (line === 'bebop') {
+        const bs = isDom(c.qid) ? 'bebopdom' : /maj7|69/.test(c.qid) ? 'bebopmaj' : /^m/.test(c.qid) ? 'bebopdor' : sid;
+        const asc = SCALES[bs].tones.map(([, x]) => start + x);
+        const run = [start + 12].concat(asc.slice(1).reverse(), [start], asc.slice(1));
+        for (let i = 0; i < Math.min(run.length, beats * 2); i++) notes.push({ b: i / 2, d: 0.5, m: run[i], pass: !set.has(mod(run[i], 12)) });
+      } else if (line === 'enclosure') {
+        const cts = q.core.map((t) => start + mod(q.tones[t], 12)).sort((a, b) => a - b);
+        let i = 0;
+        for (const ct of cts) { if (i / 2 >= beats) break; notes.push({ b: i / 2, d: 0.5, m: ct + stepAbove(ct, set), pass: true }, { b: (i + 1) / 2, d: 0.5, m: ct - 1, pass: true }, { b: (i + 2) / 2, d: 1, m: ct, pass: false }); i += 4; }
+      } else if (line === 'approach') {
+        const g3 = start + mod(q.tones[q.guide[0]], 12), g7 = start + mod(q.tones[q.guide[1]], 12);
+        for (let bar = 0; bar * 4 < beats; bar++) {
+          const bb = bar * 4;
+          notes.push({ b: bb, d: 0.5, m: g3 - 1, pass: true }, { b: bb + 0.5, d: 1.5, m: g3, pass: false });
+          if (beats - bb >= 4) notes.push({ b: bb + 2, d: 0.5, m: g7 - 1, pass: true }, { b: bb + 2.5, d: 1.5, m: g7, pass: false });
+        }
+      } else {
+        const asc = SCALES[sid].tones.map(([, x]) => start + x).concat([start + 12]);
+        const run = asc.concat(asc.slice(0, -1).reverse().slice(0, -1));
+        for (let i = 0; i < Math.min(run.length, beats * 2); i++) notes.push({ b: i / 2, d: 0.5, m: run[i], pass: false });
+      }
+      notes.filter((n) => n.b < beats).forEach((n) => ev.push({ beat: swung(b0 + n.b), fn: (t) => tone(n.m, t, beatDur() * n.d * 0.95, 'lead', 0.5, n.pass) }));
+    }
+  });
+  const total = totalBars(chords) * 4;
+  ui(startBeat + total - 0.01, () => TR.onPass && TR.onPass(keyPc));
+  ev.sort((a, b) => a.beat - b.beat);
+  return { ev, total };
+}
+function nextKeyPc(pc) {
+  if (TR.cycle === 'fourths') return mod(pc + 5, 12);
+  if (TR.cycle === 'random') { let n = pc; while (n === pc) n = Math.floor(Math.random() * 12); return n; }
+  return pc;
+}
+function startTransport(opts) {
+  stopTransport(true);
+  Object.assign(TR, opts);
+  const c = ac();
+  TR.playing = true; TR.prevVoicing = null; TR.walkPrev = null; TR.pass = 0;
+  TR.t0 = c.currentTime + 0.12;
+  let startBeat = 0;
+  TR.events = [];
+  if (TR.countIn) { for (let i = 0; i < 4; i++) TR.events.push({ beat: i, fn: (t) => playClick(t, i === 0) }); startBeat = 4; }
+  const p = buildPass(TR.keyPc, startBeat);
+  TR.events = TR.events.concat(p.ev); TR.passEnd = startBeat + p.total; TR.next = 0;
+  TR.timer = setInterval(tick, 40);
+  tick();
+}
+function tick() {
+  if (!TR.playing) return;
+  const c = AU.ctx, horizon = c.currentTime + 0.25;
+  while (true) {
+    if (TR.next >= TR.events.length) {
+      // the next pass, in its key
+      TR.keyPc = nextKeyPc(TR.keyPc); TR.pass++;
+      const p = buildPass(TR.keyPc, TR.passEnd);
+      TR.events = p.ev; TR.passEnd += p.total; TR.next = 0;
+    }
+    const e = TR.events[TR.next];
+    const t = tAt(e.beat);
+    if (t > horizon) break;
+    TR.next++;
+    if (e.fn) e.fn(Math.max(t, c.currentTime + 0.005));
+    if (e.ui) { const id = setTimeout(() => { if (TR.playing) e.ui(); }, Math.max(0, (t - c.currentTime) * 1000)); TR.timeouts.push(id); }
+  }
+  if (TR.timeouts.length > 200) TR.timeouts.splice(0, 100);
+}
+function stopTransport(quiet) {
+  if (TR.timer) clearInterval(TR.timer);
+  TR.timer = null;
+  const was = TR.playing;
+  TR.playing = false;
+  TR.timeouts.forEach(clearTimeout); TR.timeouts = [];
+  hushAll();
+  if (was && !quiet && TR.onStop) TR.onStop();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DRAWING — keyboard and fretboard as inline SVG
+// ═══════════════════════════════════════════════════════════════════════════
+const WHITE = [0, 2, 4, 5, 7, 9, 11];
+const K_CHORD = { fill: '#9f7aea', stroke: '#d6bcfa', tc: '#fff' };
+const K_ROOT = { fill: '#9ae6b4', stroke: '#9ae6b4', tc: '#0d0d18' };
+const K_SCALE = { fill: '#5a4a86', stroke: '#9f7aea', tc: '#cfc4ea', scale: true };
+const K_AVOID = { fill: '#e9e9f4', stroke: '#f6ad55', tc: '#7a4a00' };
+const K_GHOST = { fill: '#e9e9f4', stroke: '#8f8fae', tc: '#6b6b8a' };
+const K_SCALE_BLACK = { fill: '#4a3c70', stroke: '#9f7aea', tc: '#e2e8f0' };
+// the pitch class the user is following on the instrument views (null = none)
+let FOCUS = null;
+const gOpen = (pc, midi) => `<g data-act="focuspc" data-pc="${pc}" data-midi="${midi}" class="${FOCUS == null ? '' : pc === FOCUS ? 'focus' : 'dim'}">`;
+// light the drawn note(s) while a scheduled tone sounds: exact pitch when drawn, else its class
+function lightNote(midi, at, dur, pass) {
+  const c = AU.ctx; if (!c) return;
+  const pc = mod(midi, 12);
+  setTimeout(() => {
+    let els = $$(`.view.on svg g[data-midi="${midi}"]`);
+    if (!els.length) els = $$(`.view.on svg g[data-pc="${pc}"]`);
+    els.forEach((g) => { g.classList.add('lit'); if (pass) g.classList.add('pass'); });
+    setTimeout(() => els.forEach((g) => { g.classList.remove('lit'); g.classList.remove('pass'); }), Math.max(140, Math.min(dur * 1000, 2500)));
+  }, Math.max(0, (at - c.currentTime) * 1000));
+}
+// marks: Map(midi → {fill, stroke, tc, label}); the range snaps to whole octaves
+// start: begin the window on this pitch (a mode's root) and run two octaves to the root again;
+// without it the window snaps to whole octaves from C
+function kbSvg(marks, aria, minOct, start) {
+  const ms = Array.from(marks.keys());
+  let lo, hi;
+  if (start != null) {
+    lo = start; while (!WHITE.includes(mod(lo, 12))) lo--;
+    hi = start + 24; while (!WHITE.includes(mod(hi, 12))) hi++;
+  } else {
+    lo = ms.length ? Math.min(...ms) : 48; hi = ms.length ? Math.max(...ms) : 71;
+    lo = lo - mod(lo, 12); hi = hi - mod(hi, 12) + 11;
+    const octs = (hi - lo + 1) / 12;
+    if (octs < (minOct || 2)) hi += 12 * ((minOct || 2) - octs);
+  }
+  let nWhite = 0; for (let m = lo; m <= hi; m++) if (WHITE.includes(mod(m, 12))) nWhite++;
+  const W = 358, kw = W / nWhite, kh = 92, bw = kw * 0.6, bh = 56;
+  const svg = [];
+  let x = 0;
+  for (let m = lo; m <= hi; m++) {
+    if (!WHITE.includes(mod(m, 12))) continue;
+    const k = marks.get(m) || null;
+    svg.push(gOpen(mod(m, 12), m) + `<rect x="${x.toFixed(1)}" y="0" width="${kw.toFixed(1)}" height="${kh}" rx="3" fill="${k ? k.fill : '#e9e9f4'}" stroke="${k ? k.stroke : '#8f8fae'}" stroke-width="${k ? 2 : 1}"/>`);
+    if (k && k.label) svg.push(`<text x="${(x + kw / 2).toFixed(1)}" y="${kh - 9}" text-anchor="middle" font-size="${kw < 20 ? 9 : 11}" font-weight="700" fill="${k.tc}">${esc(k.label)}</text>`);
+    svg.push('</g>');
+    x += kw;
+  }
+  x = 0;
+  for (let m = lo; m <= hi; m++) {
+    const pc = mod(m, 12);
+    if (!WHITE.includes(pc)) continue;
+    if (WHITE.includes(mod(pc + 1, 12)) || m + 1 > hi) { x += kw; continue; }
+    const k = marks.get(m + 1) || null;
+    const bx = x + kw - bw / 2;
+    svg.push(gOpen(mod(m + 1, 12), m + 1) + `<rect x="${bx.toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${bh}" rx="2" fill="${k ? (k.scale ? K_SCALE_BLACK.fill : k.fill) : '#23233a'}" stroke="${k ? k.stroke : '#0d0d18'}" stroke-width="${k ? 2 : 1}"/>`);
+    if (k && k.label) svg.push(`<text x="${(bx + bw / 2).toFixed(1)}" y="${bh - 8}" text-anchor="middle" font-size="${kw < 20 ? 8 : 10}" font-weight="700" fill="${k === K_AVOID ? '#f6ad55' : k.tc}">${esc(k.label)}</text>`);
+    svg.push('</g>');
+    x += kw;
+  }
+  return `<svg class="kb" role="img" aria-label="${esc(aria)}" viewBox="0 0 ${W} ${kh}" style="font-family: inherit">${svg.join('')}</svg>`;
+}
+// pitch-class marks spread over two octaves from C4
+function pcMarks(spec, loMidi, hiMidi) {
+  const m = new Map();
+  for (let x = loMidi; x <= hiMidi; x++) { const k = spec[mod(x, 12)]; if (k) m.set(x, k); }
+  return m;
+}
+function fretSvg(shape) {
+  const lo = shape.lo <= 1 ? 0 : Math.min(shape.lo, shape.hi - 4 < 1 ? 1 : shape.lo), n = 5, W = 358, x0 = 26, fw = (W - x0 - 8) / n, sh = 18, H = sh * 5 + 24;
+  const svg = [];
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + i * fw;
+    svg.push(`<line x1="${x.toFixed(1)}" y1="0" x2="${x.toFixed(1)}" y2="${sh * 5}" stroke="${lo === 0 && i === 0 ? '#e2e8f0' : '#3a3a55'}" stroke-width="${lo === 0 && i === 0 ? 4 : 1}"/>`);
+  }
+  for (let s = 0; s < 6; s++) {
+    const y = s * sh; // row 0 = string 1 (high E)
+    svg.push(`<line x1="${x0}" y1="${y}" x2="${(x0 + n * fw).toFixed(1)}" y2="${y}" stroke="#8f8fae" stroke-width="${(1 + s * 0.3).toFixed(1)}"/>`);
+  }
+  for (let i = 0; i < n; i++) svg.push(`<text x="${(x0 + i * fw + fw / 2).toFixed(1)}" y="${sh * 5 + 17}" text-anchor="middle" font-size="10" fill="#8f8fae">${lo + i}</text>`);
+  for (let s = 0; s < 6; s++) {
+    const k = shape.strings.indexOf(s);
+    const y = (5 - s) * sh;
+    if (k < 0) { svg.push(`<text x="${x0 - 12}" y="${y + 4}" text-anchor="middle" font-size="12" fill="#6b6b8a">×</text>`); continue; }
+    const f = shape.frets[k], root = shape.roots[k];
+    const cx = f === 0 ? x0 - 12 : x0 + (f - lo) * fw + fw / 2;
+    const midi = TUNING[s] + f;
+    svg.push(gOpen(mod(midi, 12), midi) + `<circle cx="${cx.toFixed(1)}" cy="${y}" r="9" fill="${root ? '#9ae6b4' : '#9f7aea'}"/>`);
+    svg.push(`<text x="${cx.toFixed(1)}" y="${y + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="${root ? '#0d0d18' : '#fff'}">${esc(shape.labels[k])}</text></g>`);
+  }
+  return `<svg class="fb" role="img" aria-label="Fretboard shape" viewBox="-4 -12 ${W + 8} ${H + 12}" style="font-family: inherit">${svg.join('')}</svg>`;
+}
+const shapeMidis = (shape) => shape.strings.map((s, k) => TUNING[s] + shape.frets[k]);
+// shapes whose lowest string carries the chosen bass note come first; the rest keep their order
+const shapesByBass = (shapes, bassLabel) => shapes.filter((sh) => sh.labels[0] === bassLabel).concat(shapes.filter((sh) => sh.labels[0] !== bassLabel));
+const bassLabelOf = (qid, kind, bass) => { const b = bassOf(qid, kind, bass); return ivLabel(b, QUAL[qid].tones[b]); };
+// the Bass note chips: every core tone; in A/B the two that exist switch the voicing
+function bassChips(qid, kind, bass) {
+  const q = QUAL[qid], cur = bassOf(qid, kind, bass);
+  const ab = kind === 'A' || kind === 'B';
+  const toks = kind === 'quartal' && QUARTAL[qid] ? QUARTAL[qid].slice().sort((a, b2) => mod(q.tones[a], 12) - mod(q.tones[b2], 12)) : coreAsc(q);
+  return `<div class="row"><span class="hint" style="width:44px">Bass</span><div class="chips">${toks.map((t) => {
+    const on = t === cur;
+    if (ab) { const k = t === q.guide[0] ? 'A' : t === q.guide[1] ? 'B' : null; return `<button type="button" class="chip${on ? ' on' : ''}" ${k ? `data-set="voicing" data-v="${k}"` : 'disabled'}>${esc(ivLabel(t, q.tones[t]))}</button>`; }
+    const can = availBass(qid, kind).includes(t);
+    return `<button type="button" class="chip${on ? ' on' : ''}" ${can ? `data-set="bass" data-v="${t}"` : 'disabled title="Not in this voicing"'}>${esc(ivLabel(t, q.tones[t]))}</button>`;
+  }).join('')}</div><span class="hint" style="margin-left:auto;white-space:nowrap">${esc(inversionName(qid, kind, bass))}</span></div>`;
+}
+// the whole neck to the 12th fret, one dot per marked pitch class (scales, modes)
+function fretMapSvg(spec, aria) {
+  // real geometry: fret n sits at 1 - 2^(-n/12) of the scale length, so the
+  // first fret is almost twice the width of the twelfth. The map runs to 12.
+  const n = 12, W = 358, x0 = 24, L = W - x0 - 6, sh = 22, H = sh * 5 + 26;
+  const fx = (k) => x0 + L * (2 * (1 - Math.pow(2, -k / 12)));        // fret wire k
+  const cellMid = (f) => f === 0 ? x0 - 12 : (fx(f - 1) + fx(f)) / 2;   // where a note on fret f sits
+  const cellW = (f) => f === 0 ? 20 : fx(f) - fx(f - 1);
+  const svg = [];
+  for (let k = 0; k <= n; k++) svg.push(`<line x1="${fx(k).toFixed(1)}" y1="0" x2="${fx(k).toFixed(1)}" y2="${sh * 5}" stroke="${k === 0 ? '#e2e8f0' : '#3a3a55'}" stroke-width="${k === 0 ? 4 : 1.2}"/>`);
+  for (let s2 = 0; s2 < 6; s2++) svg.push(`<line x1="${x0}" y1="${s2 * sh}" x2="${fx(n).toFixed(1)}" y2="${s2 * sh}" stroke="#8f8fae" stroke-width="${(1 + s2 * 0.3).toFixed(1)}"/>`);
+  // position markers between the strings, as on a neck
+  [3, 5, 7, 9].forEach((f) => svg.push(`<circle cx="${cellMid(f).toFixed(1)}" cy="${sh * 2.5}" r="3" fill="#2d2d3f"/>`));
+  svg.push(`<circle cx="${cellMid(12).toFixed(1)}" cy="${sh * 1.5}" r="3" fill="#2d2d3f"/><circle cx="${cellMid(12).toFixed(1)}" cy="${sh * 3.5}" r="3" fill="#2d2d3f"/>`);
+  [1, 3, 5, 7, 9, 12].forEach((f) => svg.push(`<text x="${cellMid(f).toFixed(1)}" y="${sh * 5 + 18}" text-anchor="middle" font-size="9.5" fill="${f === 12 ? '#a0aec0' : '#6b6b8a'}">${f}</text>`));
+  for (let s2 = 0; s2 < 6; s2++) {
+    const y = (5 - s2) * sh;
+    for (let f = 0; f <= n; f++) {
+      const k = spec[mod(TUNING[s2] + f, 12)];
+      const cx = cellMid(f), midi = TUNING[s2] + f;
+      if (!k) { svg.push(gOpen(mod(midi, 12), midi) + `<circle cx="${cx.toFixed(1)}" cy="${y}" r="3" fill="#1c1c2e"/></g>`); continue; }
+      const r = Math.min(k.scale ? 7.5 : 8.5, cellW(f) * 0.44);
+      svg.push(gOpen(mod(midi, 12), midi) + `<circle cx="${cx.toFixed(1)}" cy="${y}" r="${r.toFixed(1)}" fill="${k.fill}" stroke="${k.stroke}" stroke-width="${k.scale ? 1 : 1.5}"/>`);
+      if (k.label) svg.push(`<text x="${cx.toFixed(1)}" y="${y + r * 0.36}" text-anchor="middle" font-size="${(r * (k.scale ? 0.9 : 0.95)).toFixed(1)}" font-weight="${k.scale ? 400 : 700}" fill="${k === K_AVOID ? '#7a4a00' : k.tc}">${esc(k.label)}</text>`);
+      svg.push('</g>');
+    }
+  }
+  return `<svg class="fb" role="img" aria-label="${esc(aria)}" viewBox="-4 -12 ${W + 8} ${H + 12}" style="font-family: inherit">${svg.join('')}</svg>`;
+}
+const instSeg = () => `<div class="row" style="justify-content:flex-end"><div class="seg" style="flex:0 0 150px">${[['piano', 'Piano'], ['guitar', 'Guitar']].map(([v, t]) => `<button type="button" data-set="inst" data-v="${v}" class="${S.inst === v ? 'on' : ''}" style="min-height:32px;font-size:0.76rem">${t}</button>`).join('')}</div></div>`;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SHARED PIECES
+// ═══════════════════════════════════════════════════════════════════════════
+const selHtml = (set, opts, cur, label) => `<select class="sel" data-set="${set}" aria-label="${esc(label)}">${opts.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+const segHtml = (set, opts, cur) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" data-set="${set}" data-v="${esc(v)}" class="${String(v) === String(cur) ? 'on' : ''}">${esc(t)}</button>`).join('')}</div>`;
+const sec = (t, r) => `<div class="sec">${t}${r ? `<span>${r}</span>` : ''}</div>`;
+const progSel = () => `<select class="sel" data-set="prog" aria-label="Progression">${PROG_GROUPS.map(([g, label]) => `<optgroup label="${esc(label)}">${PROGS.filter((p) => p.grp === g).map((p) => `<option value="${p.id}"${p.id === S.prog ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+// the mode on a chord's root with the chord tones marked, two octaves
+function modeKb(rootName, sid, qid, avoid) {
+  const rootPc = pcOf(rootName), q = QUAL[qid];
+  const spec = {};
+  SCALES[sid].tones.forEach(([d, x]) => { spec[mod(rootPc + x, 12)] = { ...K_SCALE, label: ivLabel(d, x) }; });
+  (avoid || []).forEach((x) => { const d = SCALES[sid].tones.find(([, sm]) => sm === x); spec[mod(rootPc + x, 12)] = { ...K_AVOID, label: d ? ivLabel(d[0], x) : ivLabel(DEG_OF_SEMI[x], x) }; });
+  q.core.forEach((t) => { spec[mod(rootPc + q.tones[t], 12)] = { ...K_CHORD, label: ivLabel(t, q.tones[t]) }; });
+  spec[rootPc] = { ...K_ROOT, label: 'R' };
+  const aria = `${rootName} ${SCALES[sid].name} with the ${chordName(rootName, qid)} chord tones marked`;
+  let follow = '';
+  if (FOCUS != null) {
+    const t = SCALES[sid].tones.find(([d, x]) => mod(rootPc + x, 12) === FOCUS);
+    const nm = t ? spell(rootName, t[0], t[1]) : KEYS[FOCUS];
+    const k = spec[FOCUS];
+    follow = `<div class="row"><span class="hint">Following <b>${esc(nm)}</b>${k && k.label ? ' · ' + esc(k.label) : t ? '' : ' · not in the scale'}</span><button type="button" class="chip" data-act="unfocus" style="margin-left:auto">Release</button></div>`;
+  } else follow = '<div class="hint">Tap a note to follow it everywhere it occurs; playback lights notes as they sound.</div>';
+  if (S.inst === 'guitar') return instSeg() + fretMapSvg(spec, aria) + follow;
+  const lo = rootPc >= 7 ? 48 + rootPc : 60 + rootPc; // the root, around middle C
+  return instSeg() + kbSvg(pcMarks(spec, lo - 2, lo + 26), aria, 2, lo) + follow;
+}
+// the chord strip: a 4-bar grid; a chord spanning n bars spans n cells; half-bar chords share one
+function barsHtml(chords, onIdx, pickIdx, act, base, show) {
+  base = base || 0; show = show || 'names';
+  let html = '', i = 0;
+  while (i < chords.length) {
+    const c = chords[i];
+    const chip = (ch, idx, half) => `<button type="button" class="block${half ? ' half' : ''}${base + idx === onIdx ? ' on' : ''}${base + idx === pickIdx ? ' pick' : ''}${ch.pass ? ' pass' : ''}" data-act="${act}" data-ci="${base + idx}" data-orig="${ch.orig != null ? ch.orig : idx}"><small>${show === 'blank' ? '·' : esc(ch.numeral)}</small><b>${show === 'names' ? esc(ch.name) : '?'}</b><small>${ch.bars >= 1 ? ch.bars + (ch.bars > 1 ? ' bars' : ' bar') : ch.bars >= 0.5 ? '½' : '¼'}</small></button>`;
+    if (c.bars >= 1) { html += `<div class="barcell" style="grid-column: span ${Math.min(4, Math.round(c.bars))}">${chip(c, i, false)}</div>`; i++; continue; }
+    let sum = 0, cell = '';
+    while (i < chords.length && sum < 0.999 && chords[i].bars < 1) { cell += chip(chords[i], i, true); sum += chords[i].bars; i++; }
+    html += `<div class="barcell">${cell}</div>`;
+  }
+  return `<div class="bars">${html}</div>`;
+}
+function gtHtml(lines) {
+  return `<div class="gt">${lines.map((L) => `<div class="gtc"><span class="nm">${esc(L.name)}</span>
+    <span class="v"><b class="${/[↘↗]/.test(L.hi.tag) ? 'mv' : ''}">${esc(L.hi.name)}</b><small>${esc(L.hi.label)}</small><small class="tag ${/[↘↗]/.test(L.hi.tag) ? 'mv' : ''}">${esc(L.hi.tag || '')}</small></span>
+    <span class="v"><b class="${/[↘↗]/.test(L.lo.tag) ? 'mv' : ''}">${esc(L.lo.name)}</b><small>${esc(L.lo.label)}</small><small class="tag ${/[↘↗]/.test(L.lo.tag) ? 'mv' : ''}">${esc(L.lo.tag || '')}</small></span></div>`).join('')}</div>`;
+}
+let toastT = null;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
+const keyOpts = KEYS.map((k) => [k, k]);
+const curProg = () => progById(S.prog);
+const curPassMap = () => S.pass[S.prog] || {};
+const curChords = () => applyPassing(realize(curProg(), S.key), curPassMap());
+// the pass-mode card: pick a target, choose a device, hear the bar with and without
+function passCard(mapKey, chords) {
+  const map = S.pass[mapKey] || {};
+  const t = chords.find((c) => c.orig === S.passTarget && c.orig >= 0);
+  if (!t) return `<div class="card"><div class="hint"><b>Passing chords.</b> Tap the chord you want to approach. The device takes the half bar before it; a swap replaces the chord before it.</div></div>`;
+  const cur = map[S.passTarget] || 'none';
+  let k = chords.indexOf(t); do { k = k - 1 < 0 ? chords.length - 1 : k - 1; } while (chords[k].orig === -1 && k !== chords.indexOf(t));
+  const prev = chords[k];
+  const tri = cur === 'tritone' || canTritone(prev, t);
+  return `<div class="card on"><div class="row"><div class="hint grow">Before <b>${esc(t.name)}</b> (after ${esc(prev.name)})</div><button type="button" class="chip" data-act="passmode">Done</button></div>
+    <div class="chips"><button type="button" class="chip${cur === 'none' ? ' on' : ''}" data-act="passdev" data-v="none">None</button>${PASS_ORDER.map((d) => `<button type="button" class="chip${cur === d ? ' on' : ''}" data-act="passdev" data-v="${d}" ${d === 'tritone' && !tri ? 'disabled title="Needs a dominant a fifth above the target before it"' : ''}>${esc(PASS_DEV[d].name)}</button>`).join('')}</div>
+    <div class="hint">${cur === 'none' ? 'Pick a device. Dashed amber chords in the strip are the ones added.' : esc(PASS_DEV[cur].text)}</div>
+    <div class="row"><button type="button" class="btn grow" data-act="passab" data-v="without" ${cur === 'none' ? 'disabled' : ''}>▶ Without</button><button type="button" class="btn primary grow" data-act="passab" data-v="with" ${cur === 'none' ? 'disabled' : ''}>▶ With</button></div></div>`;
+}
+// the chords around the current target, with or without its device, for A/B
+function passAB(mapKey, baseChords, withIt) {
+  const map = Object.assign({}, S.pass[mapKey] || {});
+  if (!withIt) delete map[S.passTarget];
+  const d = applyPassing(baseChords, map);
+  const ti = d.findIndex((c) => c.orig === S.passTarget);
+  if (ti < 0) return [];
+  const list = [d[ti]];
+  let k = ti;
+  do { k = k - 1 < 0 ? d.length - 1 : k - 1; list.unshift(d[k]); } while (d[k].orig === -1 && list.length < 6);
+  return list.map((c) => ({ ...c }));
+}
+const playBtn = (label, playingLabel, act) => TR.playing && TR.owner === act ? `<button type="button" class="btn live grow" data-act="stop">■ ${esc(playingLabel)}</button>` : `<button type="button" class="btn primary grow" data-act="${act}">▶ ${esc(label)}</button>`;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// VIEWS
+// ═══════════════════════════════════════════════════════════════════════════
+const VIEWS = {};
+const door = (href, ico, nm, d) => `<a class="door" href="${href}"><span class="ico" aria-hidden="true">${ico}</span><span class="txt"><span class="nm">${nm}</span><span class="d">${d}</span></span><span class="go" aria-hidden="true">›</span></a>`;
+
+VIEWS.home = () => {
+  touchToday();
+  const kod = keyOfTheDay();
+  const ws = Object.values(P.w), flat = Math.max(...ws) - Math.min(...ws) < 0.01;
+  const done = P.today.keys.length;
+  return `
+  <div class="card on"><div class="row"><div class="hint">Key of the day</div><div class="big" style="margin-left:auto">${esc(S.key)}</div>${selHtml('key', keyOpts, S.key, 'Key')}</div>
+    <div class="hint">Everything opens in ${esc(S.key)} until you pick another. ${flat ? 'No misses on record yet, so the key of the day just rotates.' : `${esc(kod)} is the key you have missed most lately${kod === S.key ? ', so it is today\u2019s' : ''}.`}</div>
+    ${!flat && kod !== S.key ? `<div class="row"><button type="button" class="chip" data-act="setkey" data-v="${esc(kod)}">Switch to ${esc(kod)}</button></div>` : ''}</div>
+  <div class="row"><span class="hint" style="width:44px">Sound</span>${selHtml('tone', TONE_ORDER.map((t) => [t, TONES[t].name]), S.tone, 'Playback sound')}<button type="button" class="btn" data-act="tonetest">▶ Test</button></div>
+  ${sec('Learn')}
+  ${door('#chords', '♪', 'Chords', 'one chord at a time: how it is voiced, where it lives')}
+  ${door('#key', '⌂', 'Keys', 'the seven chords inside a key, the mode on each, and what each one does')}
+  ${door('#progs', '⇄', 'Progressions', 'the building blocks, the changes of standards, and why they work')}
+  ${door('#standards', '♬', 'Standards', 'whole tunes, section by section: the changes, the key centres, why they move')}
+  ${door('#scales', '≡', 'Scales', 'which scale fits which chord, played over the vamp')}
+  ${sec('Practice', P.streak > 1 ? `streak: ${P.streak} days` : '3 min a day')}
+  ${door('#practice', '◎', 'Today’s drill', `ii–V–I in 12 keys · ${done} of 12 done`)}
+  <div class="hint">Ear quizzes and play-along. Nothing here needs a mic or an instrument plugged in.</div>`;
+};
+
+VIEWS.chords = () => {
+  const v = voicing(S.root, S.qual, S.voicing, S.bass);
+  const marks = new Map();
+  v.forEach((n) => marks.set(n.midi, { ...(n.label === 'R' ? K_ROOT : K_CHORD), label: n.label }));
+  if (S.voicing === 'A' || S.voicing === 'B') { const rm = stackMidis(pcOf(S.root), S.qual, [1], 40)[0]; marks.set(rm, { ...K_GHOST, label: 'R' }); }
+  const lives = livesIn(S.root, S.qual);
+  const name = chordName(S.root, S.qual);
+  const dk = degreeInKey(S.key, S.root, S.qual);
+  const inKey = dk ? `In ${esc(S.key)} this is the <b>${esc(dk.numeral)}</b>, <span class="tag ${dk.fn}">${dk.fn}</span> ${FN_WHY[dk.fn]}. Its scale there is ${esc(S.root)} ${esc(SCALES[dk.mode].name)}.` : `Not one of ${esc(S.key)} major\u2019s seven chords. <a href="#key">See the seven ›</a>`;
+  let instrument;
+  if (S.inst === 'guitar') {
+    SHAPES = shapesByBass(solveShapes(v), bassLabelOf(S.qual, S.voicing, S.bass));
+    if (S.shapeIdx >= SHAPES.length) S.shapeIdx = 0;
+    const sh = SHAPES[S.shapeIdx];
+    instrument = instSeg() + (sh ? fretSvg(sh) + `<div class="row"><button type="button" class="btn sq" data-act="shape" data-v="-1" aria-label="Previous shape" ${SHAPES.length < 2 ? 'disabled' : ''}>‹</button><span class="hint grow" style="text-align:center">shape ${S.shapeIdx + 1} of ${SHAPES.length} · bass ${esc(sh.labels[0])} · strings ${6 - sh.strings[0]}–${6 - sh.strings[sh.strings.length - 1]}</span><button type="button" class="btn sq" data-act="shape" data-v="1" aria-label="Next shape" ${SHAPES.length < 2 ? 'disabled' : ''}>›</button></div>` : '<div class="hint">No four-string shape within five frets for this voicing. Try Shell or Drop 2.</div>');
+  } else instrument = instSeg() + kbSvg(marks, `${name}, ${VOICINGS.find((x) => x[0] === S.voicing)[1]} voicing: ${v.map((n) => n.name).join(', ')}`);
+  return `
+  <div class="row wrap">${selHtml('root', keyOpts, S.root, 'Chord root')}<div class="chips grow">${QUAL_ORDER.map((q) => `<button type="button" class="chip${q === S.qual ? ' on' : ''}" data-set="qual" data-v="${q}">${esc(QUAL[q].label)}</button>`).join('')}</div></div>
+  ${sec('Voicing', `${esc(name)} · ${v.length} notes`)}
+  <div class="chips">${VOICINGS.map(([k, t]) => `<button type="button" class="chip${k === S.voicing ? ' on' : ''}" data-set="voicing" data-v="${k}">${esc(t)}</button>`).join('')}</div>
+  ${bassChips(S.qual, S.voicing, S.bass)}
+  <div class="card">${instrument}
+    <div class="ivl">${shownNotes().map((n) => `<span><b>${esc(n.name)}</b><small>${esc(n.label)}</small></span>`).join('')}</div>
+    <div class="hint">${VOICING_HINT[S.voicing]}</div></div>
+  <div class="hint">${inKey}</div>
+  ${SYMMETRIC_Q[S.qual] ? (() => { const step = SYMMETRIC_Q[S.qual], n = 12 / step; const roots = []; for (let i = 0; i < n; i++) roots.push(KEYS[mod(pcOf(S.root) + i * step, 12)]); return `<div class="card"><div class="hint"><b>Symmetric.</b> ${step === 4 ? 'An augmented triad splits the octave into three major thirds, so the same three notes spell ' : 'A diminished 7th splits the octave into four minor thirds, so the same four notes spell '}${roots.map((r) => esc(chordName(r, S.qual === '7s5' || S.qual === 'maj7s5' ? 'aug' : S.qual))).join(', ')}. ${step === 4 ? 'Only four distinct augmented triads exist, and each belongs to three keys at once: that is why it slides between them so easily, and why a V7♯5 can resolve to more than one I.' : 'Only three distinct °7 chords exist. Move any one up a minor third and you have the same chord: that is why a passing °7 can be respelled to fit whichever chord follows.'}</div>
+    <div class="row"><button type="button" class="btn grow" data-act="symroots">▶ Hear it from each root</button></div></div>`; })() : ''}
+  <div class="row"><button type="button" class="btn primary grow" data-act="hear">▶ Hear</button><button type="button" class="btn grow" data-act="arp">♫ Arpeggio</button><button type="button" class="btn grow" data-act="twelve">⟳ 12 keys</button></div>
+  ${sec('Lives in', 'tap a row to hear the scale over it')}
+  <div class="card tight list">${lives.map((l) => `<button type="button" class="li" data-act="livescale" data-v="${l.sid}"><span class="l">${esc(S.root)} ${esc(l.name)}</span><span class="r">${esc(l.parent)}</span></button>`).join('') || '<div class="hint" style="padding:10px 0">No seven-note mode holds every tone of this chord.</div>'}</div>
+  <a class="door" href="#fret" style="min-height:52px"><span class="txt"><span class="nm">On the fretboard</span></span><span class="go">shapes ›</span></a>
+  <a class="door" href="#scales" style="min-height:52px"><span class="txt"><span class="nm">Over the changes</span><span class="d">the Scales page, in ${esc(S.key)}</span></span><span class="go">›</span></a>`;
+};
+
+let SHAPES = [];
+function shownNotes() {
+  const v = voicing(S.root, S.qual, S.voicing, S.bass);
+  const sh = S.inst === 'guitar' && SHAPES[S.shapeIdx];
+  if (!sh) return v;
+  return sh.strings.map((st, k) => { const n = v.find((x) => x.label === sh.labels[k]) || v[0]; return { ...n, midi: TUNING[st] + sh.frets[k] }; });
+}
+VIEWS.fret = () => {
+  const v = voicing(S.root, S.qual, S.voicing, S.bass);
+  SHAPES = shapesByBass(solveShapes(v), bassLabelOf(S.qual, S.voicing, S.bass));
+  if (S.shapeIdx >= SHAPES.length) S.shapeIdx = 0;
+  const sh = SHAPES[S.shapeIdx];
+  const name = chordName(S.root, S.qual);
+  const q = QUAL[S.qual];
+  // the ii–V–I this chord sits in, to carry the shape through on the same strings
+  const rootPc = pcOf(S.root);
+  const trio = q === QUAL.m7 ? [[0, 'm7'], [5, '7'], [10, 'maj7']] : q === QUAL[7] ? [[-5, 'm7'], [0, '7'], [5, 'maj7']] : q === QUAL.maj7 ? [[2, 'm7'], [7, '7'], [0, 'maj7']] : [[2, 'm7'], [7, '7'], [0, 'maj7']];
+  const trioNames = trio.map(([off, qid]) => ({ root: KEYS[mod(rootPc + off, 12)], qid }));
+  return `
+  <div class="row"><div class="big">${esc(name)}</div><div class="hint">${sh ? `bass ${esc(sh.labels[0])} · strings ${6 - sh.strings[0]}–${6 - sh.strings[sh.strings.length - 1]}` : ''}</div><div class="hint" style="margin-left:auto;white-space:nowrap">${SHAPES.length ? `shape ${S.shapeIdx + 1} of ${SHAPES.length}` : 'no shape'}</div></div>
+  <div class="chips">${VOICINGS.map(([k, t]) => `<button type="button" class="chip${k === S.voicing ? ' on' : ''}" data-set="voicing" data-v="${k}">${esc(t)}</button>`).join('')}</div>
+  ${bassChips(S.qual, S.voicing, S.bass)}
+  <div class="card">${sh ? fretSvg(sh) : '<div class="hint">No four-string shape spans five frets for this voicing. Try Shell or Drop 2.</div>'}
+    <div class="row"><button type="button" class="btn sq" data-act="shape" data-v="-1" aria-label="Previous shape" ${SHAPES.length < 2 ? 'disabled' : ''}>‹</button><button type="button" class="btn primary grow" data-act="hearshape" ${sh ? '' : 'disabled'}>▶ Hear</button><button type="button" class="btn sq" data-act="shape" data-v="1" aria-label="Next shape" ${SHAPES.length < 2 ? 'disabled' : ''}>›</button></div></div>
+  <div class="hint">Shapes are solved, not looked up: one chord tone per string on four adjacent strings, five frets at most. The ones with your chosen bass note on the lowest string come first, then the other inversions, compact before stretched. Open strings count.</div>
+  ${sec('Move it', 'the same strings through a ii–V–I')}
+  <div class="chips">${trioNames.map((t) => `<button type="button" class="chip${t.root === S.root && t.qid === S.qual ? ' on' : ''}" data-act="movechord" data-root="${esc(t.root)}" data-q="${t.qid}">${esc(chordName(t.root, t.qid))}</button>`).join('')}</div>
+  <div class="hint">Tap the next chord: the finder keeps this string set when it can. Carrying a shape through the changes on one string set is the guitar version of guide-tone lines.</div>`;
+};
+
+const FAMS = [['ionian', 'Major'], ['melmin', 'Melodic minor'], ['harmmin', 'Harmonic minor'], ['harmmaj', 'Harmonic major']];
+VIEWS.key = () => {
+  const rows = harmonize(S.key, S.fam);
+  if (S.keyDeg >= rows.length) S.keyDeg = 0;
+  const c = rows[S.keyDeg];
+  const famName = FAMS.find((f) => f[0] === S.fam)[1];
+  return `
+  <div class="row wrap">${selHtml('key', keyOpts, S.key, 'Key')}${segHtml('fam', FAMS, S.fam)}</div>
+  <div class="hint">Stack every other note of ${esc(S.key)} ${esc(famName.toLowerCase())} on each degree and you get the key\u2019s seven chords. The mode that starts on a degree is the scale that fits its chord. That is all chord–scale theory is.</div>
+  ${sec('The seven chords', 'tap one to hear it')}
+  <div class="card tight list">${rows.map((r, i) => `<button type="button" class="li${i === S.keyDeg ? ' on' : ''}" data-act="keydeg" data-v="${i}"><span class="l"><small style="color:#8f8fae;display:inline-block;width:46px">${esc(r.numeral)}</small><b>${esc(r.name)}</b></span><span class="r">${r.mode ? esc(SCALES[r.mode].name) : ''}<span class="tag ${r.fn}">${r.fn}</span></span></button>`).join('')}</div>
+  <div class="row"><button type="button" class="btn primary grow" data-act="keyall">▶ All seven, up</button><button type="button" class="btn grow" data-act="keycad">▶ ii – V – I here</button></div>
+  ${(S.fam === 'ionian' || S.fam === 'harmmaj') ? (() => { const lad = rows.slice(0, 6).map((r, i) => ({ a: r, b: rows[i + 1], i })).filter((x) => mod(pcOf(x.b.root) - pcOf(x.a.root), 12) === 2); return `${sec('Between them', 'passing diminished')}<div class="card"><div class="chips">${lad.map((x) => `<button type="button" class="chip" data-act="ladder" data-v="${x.i}">${esc(x.a.numeral)} · <span style="color:#f6ad55">${esc(SHARPS[mod(pcOf(x.a.root) + 1, 12)])}°7</span> · ${esc(x.b.numeral)}</button>`).join('')}</div><div class="hint">Where two of the seven are a whole step apart, the °7 on the half step between them walks one into the next: every note of the diminished chord slides up a half step. Tap a pair to hear the three chords. The ♯iv°7 between IV and V is the one in Rhythm changes.</div></div>`; })() : ''}
+  ${sec(`${esc(c.numeral)} · ${esc(c.name)}`, FN_WHY[c.fn])}
+  <div class="card">${c.mode ? modeKb(c.root, c.mode, c.qid) : ''}
+    ${SYMMETRIC_Q[c.qid] ? `<div class="hint"><b>${esc(c.name)}</b> is built on an augmented triad: three major thirds, the same notes as ${esc(SHARPS[mod(pcOf(c.root) + 4, 12)])}+ and ${esc(KEYS[mod(pcOf(c.root) + 8, 12)])}+. It belongs to three keys at once. Open it in Chords to hear that.</div>` : ''}
+    <div class="hint">${c.mode ? `<b>${esc(c.root)} ${esc(SCALES[c.mode].name)}</b> is ${esc(S.key)} ${esc(famName.toLowerCase())} started from its ${c.deg}${['st', 'nd', 'rd'][c.deg - 1] || 'th'} note. Same seven notes, a different home, so the chord tones (lit) fall on different steps.` : ''} ${c.fn === 'D' ? 'The two orange-worthy notes are the 3rd and 7th: a tritone, the only one in the key, and it wants to close onto the I.' : c.fn === 'T' ? 'At rest. A phrase can end here.' : 'Away from home: it sets up the dominant.'}</div>
+    <div class="row"><button type="button" class="btn grow" data-act="keyhear">▶ Chord</button><button type="button" class="btn grow" data-act="keyscale">▶ Mode over it</button><a class="btn grow" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="#chords" data-act="keyopen">Open in Chords ›</a></div></div>
+  <div class="hint"><span class="tag T">T</span> tonic, home · <span class="tag SD">SD</span> subdominant, away · <span class="tag D">D</span> dominant, pulls home. Most progressions are a trip T → SD → D → T; the Progressions page tags every chord the same way.</div>`;
+};
+
+VIEWS.progs = () => {
+  const prog = curProg(), chords = curChords();
+  const lines = guideLines(chords);
+  const nowKey = TR.playing && TR.owner === 'loop' ? KEYS[TR.keyPc] : S.key;
+  return `
+  <div class="row wrap">${progSel()}${selHtml('key', keyOpts, S.key, 'Key')}${selHtml('tempo', [60, 72, 84, 96, 108, 120, 132, 144, 160, 180, 200].map((t) => [t, t + ' bpm']), S.tempo, 'Tempo')}</div>
+  <div class="row"><div class="hint grow">${esc(prog.sub)}${/bar/.test(prog.sub) ? '' : ' · ' + progBars(prog) + ' bars'}${prog.minor ? ' · minor key' : ''}</div><div class="hint" style="white-space:nowrap">now in <b id="nowkey">${esc(nowKey)}${prog.minor ? ' minor' : ''}</b></div></div>
+  <div id="strip">${barsHtml(chords, -1, S.passMode ? chords.findIndex((c) => c.orig === S.passTarget) : -1, S.passMode ? 'passpick' : 'pickchord')}</div>
+  ${S.passMode ? passCard(S.prog, chords) : ''}
+  <div class="row">${playBtn('Loop', 'Stop', 'loop')}<button type="button" class="btn${S.cycle === 'fourths' ? ' on' : ''}" data-act="cycle" data-v="fourths">⟳ 4ths</button><button type="button" class="btn${S.cycle === 'random' ? ' on' : ''}" data-act="cycle" data-v="random">⤭ Random</button></div>
+  <div class="row wrap">${segHtml('hear', [['full', 'Full'], ['guide', 'Guide tones'], ['bassguide', 'Bass + guide']], S.hear)}${segHtml('bassStyle', [['simple', 'Roots'], ['walk', 'Walking']], S.bassStyle)}</div>
+  <div class="row wrap">${segHtml('feel', [['swing', 'Swing'], ['straight', 'Straight']], S.feel)}<button type="button" class="chip${S.countIn ? ' on' : ''}" data-act="countin">Count-in</button><button type="button" class="chip${S.passMode ? ' on' : ''}" data-act="passmode">＋ Passing${Object.keys(curPassMap()).length ? ' · ' + Object.keys(curPassMap()).length : ''}</button>${selHtml('tone', TONE_ORDER.map((t) => [t, TONES[t].name]), S.tone, 'Playback sound')}</div>
+  <div class="hint">${S.cycle === 'fourths' ? 'Cycle of 4ths plays the same changes a 4th up every pass: ' + [0, 5, 10, 3].map((o) => KEYS[mod(pcOf(S.key) + o, 12)]).join(' · ') + ' … until all 12 are done.' : S.cycle === 'random' ? 'Each pass lands in a new key. The strip tells you which, the ear should too.' : 'Tap a chord to hear it alone. Loop plays bass and comping; the hand picks whichever of the two rootless voicings is nearest.'}</div>
+  ${sec('Why it works', prog.home ? `home key ${esc(prog.home)}` : '')}
+  <div class="card"><div class="fns">${chords.filter((c, i, a) => a.findIndex((x) => x.name === c.name) === i).map((c) => { const f = c.pass ? { fn: 'X', text: PASS_DEV[c.pass].name + ', added' } : functionOf(c.off, c.qid, !!prog.minor); return `<span class="fn ${f.fn}"><b>${esc(c.name)}</b><small>${esc(f.text)}</small></span>`; }).join('')}</div>
+    <div class="hint">${esc(prog.why || '')}</div>
+    ${prog.ex && prog.ex.length ? `<div class="hint"><b>Heard in:</b> ${prog.ex.map(esc).join(' · ')}</div>` : ''}</div>
+  ${sec('Guide tones', 'the 3rds and 7ths')}
+  <div class="card" id="gtcard">${gtHtml(lines)}
+    <div class="hint">One voice holds while the other falls a half step, then they swap. Orange marks a voice that moves. <b>Guide tones</b> above plays these two lines alone; <b>Bass + guide</b> adds the roots underneath.</div></div>
+  ${PROG_GROUPS.map(([g, label]) => `${sec(label, g === 'std' ? 'first section, in its home key' : g === 'pop' ? 'voiced here as 7th chords' : '')}
+  <div class="card tight list">${PROGS.filter((p) => p.grp === g).map((p) => `<button type="button" class="li${p.id === S.prog ? ' on' : ''}" data-set="prog" data-v="${p.id}"><span class="l">${esc(p.name)}</span><span class="r">${esc(p.sub)}</span></button>`).join('')}</div>`).join('')}`;
+};
+
+VIEWS.scales = () => {
+  const prog = curProg(), chords = curChords();
+  if (S.scChord >= chords.length) S.scChord = 0;
+  const c = chords[S.scChord];
+  const opts = pairingsFor(c.qid, c.off);
+  const key = S.prog + ':' + S.scChord;
+  let sid = S.scalePick[key]; if (!opts.find((o) => o.s === sid)) sid = opts[0].s;
+  const pick = opts.find((o) => o.s === sid);
+  const over = TR.playing && TR.owner === 'scale';
+  return `
+  <div id="strip">${barsHtml(chords, -1, S.scChord, 'scchord')}</div>
+  <div class="hint">The vamp keeps looping. Tap a chord to choose for it; the scale you pick plays over that chord’s bars.</div>
+  ${sec(`Over ${esc(c.name)}`, `the ${esc(c.numeral)}${prog.minor ? ' · minor key' : ''}`)}
+  ${opts.map((o) => `<button type="button" class="srow${o.s === sid ? ' on' : ''}" data-act="scalepick" data-v="${o.s}"><span class="t"><b>${esc(SCALES[o.s].name)}</b><span>${esc(scaleNames(c.root, o.s).join(' '))}</span></span><span class="w">${esc(o.why)}</span></button>`).join('')}
+  <div class="card">${modeKb(c.root, sid, c.qid, pick.avoid)}
+    <div class="legend"><span style="color:#d6bcfa">● chord tone</span><span>● scale tone, by degree</span><span style="color:#9ae6b4">● root</span>${pick.avoid ? '<span class="av">△ avoid on the beat</span>' : '<span>no avoid note</span>'}</div></div>
+  <div class="row wrap"><span class="hint">Line</span>${segHtml('line', [['scale', 'Scale'], ['bebop', 'Bebop'], ['enclosure', 'Enclosure'], ['approach', 'Approach 3 & 7']], S.line)}</div>
+  <div class="hint">${{ scale: 'The plain scale, up and down in eighths.', bebop: 'The bebop scale for this chord type: one added passing tone (dashed amber as it plays) so the chord tones land on the downbeats, running down from the octave.', enclosure: 'Each chord tone is approached from a scale step above and a half step below, then landed. The two approach notes are the passing notes.', approach: 'The 3rd and the 7th, each approached from a half step below and held: passing notes aimed at the guide tones.' }[S.line]}</div>
+  <div class="row">${over ? '<button type="button" class="btn live grow" data-act="stop">■ Stop</button>' : `<button type="button" class="btn primary grow" data-act="scaleover">▶ ${S.line === 'scale' ? 'Scale' : 'Line'} over vamp</button>`}${TR.playing && TR.owner === 'loop' ? '<button type="button" class="btn live grow" data-act="stop">■ Stop</button>' : '<button type="button" class="btn grow" data-act="vamp">▶ Vamp only</button>'}</div>
+  <div class="hint">Scale over vamp runs the scale up and down in eighths on ${esc(c.name)} while the loop plays. Slow it from the Progressions page. Key: ${esc(S.key)}, ${esc(prog.name)}.</div>`;
+};
+
+// ─── standards ─────────────────────────────────────────────────────────────
+// chords of a standard with their section-local numerals, global index order
+function stdChords(st) {
+  const out = [];
+  st.sections.forEach((sec, si) => {
+    let pos = 0;
+    sec.steps.forEach(([off, qid, bars, root]) => {
+      let key = sec.keys[0][1]; for (const [b, k] of sec.keys) if (pos >= b - 1e-6) key = k;
+      out.push({ off: mod(pcOf(root) - pcOf(key), 12), qid, bars, root, name: chordName(root, qid), numeral: stdNumeral(sec, pos, root, qid), start: pos, kpc: pcOf(key), sec: si, orig: out.length }); pos += bars;
+    });
+  });
+  return out;
+}
+const stdMapKey = (st) => 'std:' + st.id;
+const stdDerived = (st) => applyPassing(stdChords(st), S.pass[stdMapKey(st)] || {});
+VIEWS.standards = () => {
+  const st = stdById(S.std);
+  if (!st) {
+    return `<div class="hint">Whole forms, one section at a time. Each section names its key centre and says why it moves. Loop the tune or one section, and hide the names to test recall.</div>
+    ${sec('Tunes', STANDARDS.length + '')}
+    <div class="card tight list">${STANDARDS.map((x) => `<button type="button" class="li" data-act="std" data-v="${x.id}"><span class="l"><b>${esc(x.title)}</b><br><small style="color:#8f8fae">${esc(x.by)}</small></span><span class="r">${esc(x.form)}<br>in ${esc(x.home)}</span></button>`).join('')}</div>
+    <div class="hint">Chord changes only: there are no melodies here. The eight-bar excerpts on the Progressions page are these same tunes\u2019 openings.</div>`;
+  }
+  const chords = stdDerived(st);
+  const playing = TR.playing && TR.owner === 'std';
+  const secOn = S.stdSec;
+  const nPass = Object.keys(S.pass[stdMapKey(st)] || {}).length;
+  return `
+  <div class="row"><button type="button" class="chip" data-act="stdback">‹ All tunes</button><div class="hint grow" style="text-align:right">${esc(st.by)} · ${esc(st.form)} · in ${esc(st.home)}</div></div>
+  <div class="big">${esc(st.title)}</div>
+  <div class="hint">${esc(st.learn)}</div>
+  <div class="row wrap">${selHtml('tempo', [60, 72, 84, 96, 108, 120, 132, 144, 160, 180, 200].map((t) => [t, t + ' bpm']), S.tempo, 'Tempo')}${segHtml('hear', [['full', 'Full'], ['guide', 'Guide tones'], ['bassguide', 'Bass + guide']], S.hear)}</div>
+  <div class="row wrap"><span class="hint">Show</span>${segHtml('stdShow', [['names', 'Names'], ['numerals', 'Numerals'], ['blank', 'Blank']], S.stdShow)}<button type="button" class="chip${S.countIn ? ' on' : ''}" data-act="countin">Count-in</button>${segHtml('bassStyle', [['simple', 'Roots'], ['walk', 'Walking']], S.bassStyle)}<button type="button" class="chip${S.passMode ? ' on' : ''}" data-act="passmode">＋ Passing${nPass ? ' · ' + nPass : ''}</button></div>
+  ${S.passMode ? passCard(stdMapKey(st), chords) : ''}
+  <div class="row">${playing && secOn < 0 ? '<button type="button" class="btn live grow" data-act="stop">■ Stop</button>' : '<button type="button" class="btn primary grow" data-act="stdplay" data-v="-1">▶ Whole tune</button>'}<span class="hint" id="nowkey" style="white-space:nowrap">${st.nbars} bars</span></div>
+  ${st.sections.map((sc, si) => {
+    const list = chords.filter((c) => c.sec === si), base = chords.indexOf(list[0]);
+    const keysTxt = sc.keys.map(([b, k]) => k + (sc.minor ? ' minor' : '')).filter((v, i, a) => a.indexOf(v) === i).join(' → ');
+    return `${sec(sc.name, `${esc(keysTxt)} · ${sc.nbars} bars`)}
+    <div class="card"><div class="qstrip">${barsHtml(list, -1, S.passMode ? chords.findIndex((c) => c.orig === S.passTarget) : -1, S.passMode ? 'passpick' : 'stdchord', base, S.stdShow)}</div>
+      <div class="hint">${esc(sc.why)}</div>
+      <div class="row">${playing && secOn === si ? '<button type="button" class="btn live grow" data-act="stop">■ Stop</button>' : `<button type="button" class="btn grow" data-act="stdplay" data-v="${si}">▶ Loop ${esc(sc.name)}</button>`}<button type="button" class="btn grow" data-act="stdguide" data-v="${si}">Guide tones</button></div>
+      <div id="stdgt${si}"></div></div>`;
+  }).join('')}
+  <div class="hint">Tap any chord to hear it alone; with names hidden, the tap also tells you what it is. Guide tones draws the 3rd-and-7th lines for that section.</div>`;
+};
+function stdPlay(si) {
+  const st = stdById(S.std); if (!st) return;
+  const all = stdDerived(st);
+  const list = si >= 0 ? all.filter((c) => c.sec === si) : all;
+  const prog = { id: 'std:' + st.id + ':' + si, name: st.title, steps: [], abs: list.map((c, i) => ({ ...c, start: list.slice(0, i).reduce((a, x) => a + x.bars, 0) })), minor: false };
+  S.stdSec = si;
+  startTransport({ owner: 'std', ciBase: si >= 0 ? all.indexOf(list[0]) : 0, keyPc: pcOf(st.home), prog, bassStyle: S.bassStyle, bpm: Number(S.tempo), swing: S.feel === 'swing', hear: S.hear, cycle: 'none', scaleOver: null, countIn: S.countIn,
+    onChord: (ci) => { if (route() !== 'standards') return; $$('#v-standards .block').forEach((el) => el.classList.toggle('on', Number(el.dataset.ci) === ci + (TR.ciBase || 0))); },
+    onPass: null, onStop: () => { $$('#v-standards .block.on').forEach((el) => el.classList.remove('on')); render(); } });
+  render();
+}
+
+// ─── practice ──────────────────────────────────────────────────────────────
+const Q = { drill: null, n: 0, right: 0, right2: 0, cur: null, plays: 0, phase: 'ask', chosen: null, chosen2: null };
+const QUIZ_QUALS = ['maj7', 'm7', '7', 'm7b5', 'dim7', '7alt', 'aug'];
+const QUIZ_PROGS = ['251', 'm251', 'turn', 'tritone', 'backdoor'];
+const ALT = { maj7: '7', m7: 'm7b5', 7: '7alt', m7b5: 'm7', '7alt': '7', mmaj7: 'm7', '7b9': '7', 69: 'maj7', dim7: 'm7b5' };
+function newQuestion() {
+  Q.plays = 2; Q.phase = 'ask'; Q.chosen = null; Q.chosen2 = null;
+  const keyPc = weightedKeyPc();
+  if (Q.drill === 'quality') {
+    const qid = QUIZ_QUALS[Math.floor(Math.random() * QUIZ_QUALS.length)];
+    const core = coreAsc(QUAL[qid]);
+    const bass = S.quizInv ? core[Math.floor(Math.random() * core.length)] : core[0];
+    Q.cur = { keyPc, root: KEYS[keyPc], qid, bass };
+  } else if (Q.drill === 'prog') {
+    const pid = QUIZ_PROGS[Math.floor(Math.random() * QUIZ_PROGS.length)];
+    const options = QUIZ_PROGS.filter((p) => p !== pid).sort(() => Math.random() - 0.5).slice(0, 3).concat(pid).sort(() => Math.random() - 0.5);
+    Q.cur = { keyPc, pid, options };
+  } else {
+    const pid = ['251', 'turn', '3625'][Math.floor(Math.random() * 3)];
+    const prog = progById(pid);
+    const idx = Math.floor(Math.random() * prog.steps.length);
+    const steps = prog.steps.map((s) => s.slice());
+    const was = steps[idx][1], became = ALT[was] || '7';
+    steps[idx][1] = became;
+    const pool = ['maj7', 'm7', '7', 'm7b5', 'dim7', '7alt', 'mmaj7', '69'].filter((q) => q !== became && q !== was).sort(() => Math.random() - 0.5).slice(0, 2);
+    Q.cur = { keyPc, pid, idx, opts2: pool.concat(became).sort(() => Math.random() - 0.5), alt: { id: 'alt', name: prog.name, steps, minor: prog.minor } };
+  }
+}
+function playQuestion() {
+  const c = Q.cur;
+  if (Q.drill === 'quality') {
+    const rootPc = pcOf(c.root);
+    const mids = stackMidis(rootPc, c.qid, rotateCore(QUAL[c.qid], c.bass), 55);
+    playBassAnd(mids, rootMidiOf(mod(rootPc + QUAL[c.qid].tones[c.bass], 12)), 1.8);
+  } else if (Q.drill === 'prog') {
+    startTransport({ owner: 'quiz', passNo: 1, keyPc: c.keyPc, prog: progById(c.pid), bpm: 132, swing: true, hear: 'full', cycle: 'none', scaleOver: null, countIn: false, onChord: quizChordUI, onPass: () => { stopTransport(true); quizChordUI(-1); refreshPlayBtns(); }, onStop: refreshPlayBtns });
+  } else {
+    const prog = progById(c.pid);
+    startTransport({ owner: 'quiz', passNo: 1, keyPc: c.keyPc, prog, bpm: 132, swing: true, hear: 'full', cycle: 'none', scaleOver: null, countIn: false, onChord: quizChordUI, onStop: refreshPlayBtns,
+      onPass: () => { stopTransport(true); quizChordUI(-1); setTimeout(() => { if (route() !== 'practice' || Q.phase === 'done') return; startTransport({ owner: 'quiz', passNo: 2, keyPc: c.keyPc, prog: c.alt, bpm: 132, swing: true, hear: 'full', cycle: 'none', scaleOver: null, countIn: false, onChord: quizChordUI, onPass: () => { stopTransport(true); quizChordUI(-1); refreshPlayBtns(); }, onStop: refreshPlayBtns }); refreshPlayBtns(); }, 700); } });
+  }
+  refreshPlayBtns();
+}
+// light the playing chord in the answered question's strip(s); -1 clears
+function quizChordUI(ci) {
+  if (route() !== 'practice') return;
+  $$('.qstrip .block').forEach((el) => el.classList.remove('on'));
+  const host = $('#qs' + (TR.passNo || 1));
+  if (host && ci >= 0) { const el = host.querySelector(`.block[data-ci="${ci}"]`); if (el) el.classList.add('on'); }
+  const lab = $('#qpass'); if (lab) lab.textContent = ci >= 0 ? (TR.passNo === 2 ? 'second time' : 'first time') : '';
+}
+function answer(v) {
+  if (Q.phase !== 'ask') return;
+  const c = Q.cur;
+  const right = Q.drill === 'quality' ? v === c.qid : Q.drill === 'prog' ? v === c.pid : Number(v) === c.idx;
+  Q.chosen = v; Q.n++; if (right) Q.right++;
+  P.answered++; if (right) P.right++;
+  weighKey(c.keyPc, right); touchToday();
+  Q.phase = right ? 'right' : 'wrong';
+  if (right && Q.drill === 'quality') setTimeout(() => { if (Q.phase === 'right') nextOrDone(); }, 800);
+  render();
+}
+function nextOrDone() { if (Q.n >= 10) Q.phase = 'done'; else newQuestion(); render(); }
+const drillTitle = { quality: 'Which quality?', prog: 'Which progression?', changed: 'Which chord changed?' };
+VIEWS.practice = () => {
+  touchToday();
+  const heat = KEYS.map((k, i) => `<div><i style="--a:${(0.08 + 0.85 * (P.w[i] - 0.3) / 4.7).toFixed(2)}"></i><small>${esc(k)}</small></div>`).join('');
+  const done = P.today.keys.length;
+  const head = `<div class="card on"><div class="row"><div style="font-weight:600">ii–V–I in 12 keys</div><div class="hint" style="margin-left:auto">${done} of 12 today</div></div><div class="prog"><i style="width:${Math.round(done / 12 * 100)}%"></i></div><div class="hint">A key counts once the loop has played a full ii–V–I pass in it. ⟳ 4ths on the Progressions page walks all twelve.</div></div>`;
+  if (!Q.drill) {
+    return `${head}
+    ${sec('Keys', 'darker = due sooner')}
+    <div class="card"><div class="heat">${heat}</div><div class="hint">Every drill weights its key by this. A miss brings a key back sooner; a run of hits pushes it out.</div></div>
+    ${sec('Drills', P.answered ? `${P.right} of ${P.answered} right, all time` : '')}
+    <div class="card tight list">
+      <button type="button" class="li" data-act="drill" data-v="quality"><span class="l">Name the quality</span><span class="r">ear · 10 questions${S.quizInv ? ' · inversions' : ''}</span></button>
+      <button type="button" class="li" data-act="drill" data-v="prog"><span class="l">Name the progression</span><span class="r">ear · 10 questions</span></button>
+      <button type="button" class="li" data-act="drill" data-v="changed"><span class="l">Which chord changed?</span><span class="r">ear · 10 questions</span></button>
+      <button type="button" class="li" data-act="playalong"><span class="l">Play along · ii–V–I</span><span class="r">count-in, loop, 4ths</span></button>
+      <button type="button" class="li" data-act="walkguide"><span class="l">Walk the guide tones</span><span class="r">slow, two voices</span></button>
+    </div>
+    <div class="hint">${P.streak > 1 ? `Streak: ${P.streak} days. ` : ''}Nothing is scored on timing. Play-along keeps the loop going and lights the chord you are on.</div>`;
+  }
+  const c = Q.cur;
+  if (Q.phase === 'done') {
+    return `${sec(drillTitle[Q.drill], 'round over')}<div class="card"><div class="big">${Q.right} of ${Q.n}</div>${Q.drill === 'changed' ? `<div class="hint">Positions right: ${Q.right} · new quality named: ${Q.right2} of ${Q.n}</div>` : ''}<div class="hint">${Q.right >= 9 ? 'Clean. The keys you got right will come round less often now.' : Q.right >= 6 ? 'Solid. The misses are weighted to come back sooner.' : 'Hard round. Those keys and qualities will be back tomorrow.'}</div>
+      <div class="row"><button type="button" class="btn primary grow" data-act="drill" data-v="${Q.drill}">Again</button><button type="button" class="btn grow" data-act="drillend">Back to drills</button></div></div>`;
+  }
+  const playing = TR.playing && TR.owner === 'quiz';
+  const hearBtn = `<button type="button" class="btn ${playing ? 'live' : 'primary'} grow" data-act="hearq" ${Q.plays <= 0 && Q.phase === 'ask' ? 'disabled' : ''}>${playing ? '■ Playing…' : '▶ Hear' + (Q.phase === 'ask' ? ' again' : ' it')}</button><span class="hint" style="white-space:nowrap">${Q.phase === 'ask' ? `${Q.plays} play${Q.plays === 1 ? '' : 's'} left` : ''}</span>${Q.drill === 'quality' ? `<button type="button" class="chip${S.quizInv ? ' on' : ''}" data-act="quizinv" title="Random bass note from the next question on">Inversions</button>` : ''}`;
+  let answers = '', explain = '';
+  const mark = (v) => Q.phase === 'ask' ? '' : (Q.drill === 'quality' ? v === c.qid : Q.drill === 'prog' ? v === c.pid : Number(v) === c.idx) ? ' ok' : v === Q.chosen ? ' bad' : '';
+  if (Q.drill === 'quality') {
+    answers = `<div class="grid3">${QUIZ_QUALS.map((q) => `<button type="button" class="btn ans${mark(q)}" data-act="ans" data-v="${q}">${esc(QUAL[q].label)}</button>`).join('')}</div>${Q.phase !== 'ask' ? `<div class="hint">It was <b>${esc(chordName(c.root, c.qid))}</b>${c.bass !== 1 ? `, ${esc(ivLabel(c.bass, QUAL[c.qid].tones[c.bass]))} in the bass` : ''}.</div>` : ''}`;
+    if (Q.phase === 'wrong') {
+      const yours = closeNotes(c.root, Q.chosen), it = closeNotes(c.root, c.qid);
+      const itPcs = new Set(it.map((n) => mod(pcOf(c.root) + n.semis, 12))), yPcs = new Set(yours.map((n) => mod(pcOf(c.root) + n.semis, 12)));
+      const row = (label, notes, other) => `<div class="row wrap"><span class="hint" style="width:72px">${label}</span><span class="notes">${notes.map((n) => `<span class="${other.has(mod(pcOf(c.root) + n.semis, 12)) ? '' : 'diff'}">${esc(n.name)}<br><small class="hint">${esc(n.label)}</small></span>`).join('')}</span></div>`;
+      explain = `<div class="card">${c.bass !== 1 ? `<div class="hint">Played with the <b>${esc(ivLabel(c.bass, QUAL[c.qid].tones[c.bass]))}</b> in the bass (${esc(inversionName(c.qid, 'close', c.bass))}).</div>` : ''}${row('You said ' + esc(chordName(c.root, Q.chosen)), yours, itPcs)}${row('It was ' + esc(chordName(c.root, c.qid)), it, yPcs)}
+        <div class="row"><button type="button" class="btn grow" data-act="cmp" data-v="${Q.chosen}">▶ Yours</button><button type="button" class="btn grow" data-act="cmp" data-v="${c.qid}">▶ Answer</button><button type="button" class="btn primary grow" data-act="nextq">Next ›</button></div></div>`;
+    }
+  } else if (Q.drill === 'prog') {
+    answers = `<div class="grid2">${c.options.map((p) => `<button type="button" class="btn ans${mark(p)}" data-act="ans" data-v="${p}" style="white-space:normal">${esc(progById(p).name)}</button>`).join('')}</div>`;
+    if (Q.phase !== 'ask') {
+      const chords = realize(progById(c.pid), KEYS[c.keyPc]);
+      explain = `<div class="card"><div class="row"><div class="hint grow">It was <b>${esc(progById(c.pid).name)}</b> in ${esc(KEYS[c.keyPc])}. ${esc(progById(c.pid).sub)}.</div><span class="hint" id="qpass"></span></div><div class="qstrip" id="qs1">${barsHtml(chords, -1, -1, 'qnoop')}</div><div class="row"><button type="button" class="btn primary grow" data-act="nextq">Next ›</button></div></div>`;
+    }
+  } else {
+    const chords = realize(progById(c.pid), KEYS[c.keyPc]);
+    const altChords = realize(c.alt, KEYS[c.keyPc]);
+    const n = chords.length;
+    answers = `<div class="hint"><b>Step 1.</b> Which position changed the second time?</div><div class="grid2">${chords.map((x, i) => `<button type="button" class="btn ans${mark(String(i))}" data-act="ans" data-v="${i}" style="white-space:normal;line-height:1.25;flex-direction:column;display:flex;align-items:center;justify-content:center;gap:2px"><b>${i + 1} of ${n}</b><small style="color:#8f8fae">${esc(x.numeral)} ${esc(x.name)}</small></button>`).join('')}</div><div class="hint">It plays twice. The second time, one chord has a different quality.</div>`;
+    if (Q.phase !== 'ask') {
+      const became = c.alt.steps[c.idx][1], done2 = Q.chosen2 != null;
+      const mark2 = (q) => !done2 ? '' : q === became ? ' ok' : q === Q.chosen2 ? ' bad' : '';
+      const step2 = `<div class="hint"><b>Step 2.</b> Chord ${c.idx + 1}, <b>${esc(chords[c.idx].name)}</b>, became which?</div><div class="grid3">${c.opts2.map((q) => `<button type="button" class="btn ans${mark2(q)}" data-act="ans2" data-v="${q}">${esc(chordName(chords[c.idx].root, q))}</button>`).join('')}</div>${done2 ? `<div class="hint">${esc(chords[c.idx].name)} → <b>${esc(altChords[c.idx].name)}</b>: ${esc(QUAL[chords[c.idx].qid].name)} to ${esc(QUAL[became].name)}.</div>` : ''}`;
+      explain = `<div class="card"><div class="row"><div class="hint grow">Chord ${c.idx + 1} of ${n} changed.</div><span class="hint" id="qpass"></span></div>
+        <div class="hint">First time</div><div class="qstrip" id="qs1">${barsHtml(chords, -1, -1, 'qnoop')}</div>
+        <div class="hint">Second time</div><div class="qstrip" id="qs2">${barsHtml(done2 ? altChords : chords.map((x, i) => i === c.idx ? { ...x, name: '?', numeral: x.numeral } : x), -1, c.idx, 'qnoop')}</div>
+        ${step2}
+        <div class="row"><button type="button" class="btn primary grow" data-act="nextq">Next ›</button></div></div>`;
+    }
+  }
+  return `${sec(drillTitle[Q.drill], `question ${Math.min(10, Q.n + (Q.phase === 'ask' ? 1 : 0))} of 10 · ${esc(KEYS[c.keyPc])}`)}
+  <div class="card"><div class="row">${hearBtn}</div>${answers}</div>${explain}
+  <button type="button" class="btn" data-act="drillend">✕ Leave the round</button>`;
+};
+function refreshPlayBtns() { if (['practice', 'progs', 'scales', 'standards'].includes(route())) render(); }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ROUTER + WIRING
+// ═══════════════════════════════════════════════════════════════════════════
+const TITLES = {
+  home: ['Changes', 'chords, progressions and scales, by ear', 'index.html', '‹ Home'],
+  chords: ['Chords', 'voicings, by hand', '#home', '‹ Changes'],
+  key: ['Keys', 'the seven chords inside one', '#home', '‹ Changes'],
+  standards: ['Standards', 'whole tunes, section by section', '#home', '‹ Changes'],
+  fret: ['Chords', 'on the fretboard', '#chords', '‹ Chords'],
+  progs: ['Progressions', 'looped, in any key', '#home', '‹ Changes'],
+  scales: ['Scales', 'over the changes', '#home', '‹ Changes'],
+  practice: ['Practice', 'by ear, three minutes', '#home', '‹ Changes'],
+};
+function route() { const h = (location.hash || '#home').slice(1); return VIEWS[h] ? h : 'home'; }
+function render() {
+  const r = route();
+  const [t, s, href, back] = TITLES[r];
+  $('#ttl').textContent = t; $('#subt').textContent = s;
+  const b = $('#back'); b.setAttribute('href', href); b.textContent = (href === 'index.html' && window.__sawBack) ? '← SAW' : back;
+  if (!$('#v-' + r)) { const sec = document.createElement('section'); sec.className = 'view'; sec.id = 'v-' + r; $('#main').appendChild(sec); }
+  $$('.view').forEach((v) => v.classList.toggle('on', v.id === 'v-' + r));
+  $('#v-' + r).innerHTML = VIEWS[r]();
+  saveS();
+}
+// the strip follows the loop without a re-render; the key readout is its second writer
+function onChordUI(ci, keyPc) {
+  const r = route();
+  if (r !== 'progs' && r !== 'scales') return;
+  $$('#strip .block').forEach((el) => el.classList.toggle('on', Number(el.dataset.ci) === ci));
+  const nk = $('#nowkey'); if (nk) nk.textContent = KEYS[keyPc] + (curProg().minor ? ' minor' : '');
+  if (r === 'progs' && ci === 0 && TR.cycle !== 'none') { const g = $('#gtcard .gt'); if (g) g.outerHTML = gtHtml(guideLines(applyPassing(realize(curProg(), KEYS[keyPc]), curPassMap()))); }
+}
+function onPassUI(keyPc) {
+  if (TR.prog && TR.prog.id === '251') { touchToday(); if (!P.today.keys.includes(keyPc)) { P.today.keys.push(keyPc); saveP(); } }
+}
+function startLoop(owner, extra) {
+  startTransport(Object.assign({ owner, keyPc: pcOf(S.key), prog: curProg(), passMap: curPassMap(), bassStyle: S.bassStyle, line: S.line, bpm: Number(S.tempo), swing: S.feel === 'swing', hear: S.hear, cycle: S.cycle, scaleOver: null, countIn: S.countIn, onChord: onChordUI, onPass: onPassUI, onStop: refreshPlayBtns }, extra || {}));
+  render();
+}
+let twelveT = [];
+const main = $('#main');
+main.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-set]'); if (!el || el.tagName !== 'SELECT') return;
+  setVal(el.dataset.set, el.value);
+});
+main.addEventListener('click', (e) => {
+  const sb = e.target.closest('button[data-set]');
+  if (sb) { setVal(sb.dataset.set, sb.dataset.v); return; }
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const act = el.dataset.act, v = el.dataset.v;
+  ac();
+  switch (act) {
+    case 'setkey': S.key = v; render(); break;
+    case 'focuspc': { const pc = Number(el.dataset.pc), midi = Number(el.dataset.midi); FOCUS = FOCUS === pc ? null : pc; tone(midi, ac().currentTime + 0.01, 0.7, 'piano', 0.5); render(); break; }
+    case 'unfocus': FOCUS = null; render(); break;
+    case 'symroots': {
+      const step = SYMMETRIC_Q[S.qual] || 4, n = 12 / step, q = S.qual === '7s5' || S.qual === 'maj7s5' ? 'aug' : S.qual;
+      hushAll(); const c0 = ac(), t0 = c0.currentTime + 0.05;
+      const upper = voicing(S.root, q, 'close').map((x) => x.midi).filter((m) => m > 52);
+      for (let i = 0; i < n; i++) { const at = t0 + i * 0.8, r = KEYS[mod(pcOf(S.root) + i * step, 12)]; tone(rootMidiOf(pcOf(r)), at, 0.75, 'bass', 0.5); upper.forEach((m, j) => tone(m, at + 0.01 + j * 0.012, 0.72, 'piano', 0.4)); twelveT.push(setTimeout(() => toast(chordName(r, q) + ': same notes, bass on ' + r), i * 800 + 60)); }
+      break;
+    }
+    case 'tonetest': playBassAnd(voicing(S.key, 'maj7', 'A').map((n) => n.midi), rootMidiOf(pcOf(S.key)), 1.6); break;
+    case 'hear': { if (S.inst === 'guitar' && SHAPES[S.shapeIdx]) { playChord(shapeMidis(SHAPES[S.shapeIdx]), 1.6, 0.045); break; } const vv = voicing(S.root, S.qual, S.voicing, S.bass).map((n) => n.midi); if (S.voicing === 'A' || S.voicing === 'B') playBassAnd(vv, rootMidiOf(pcOf(S.root)), 1.6); else playChord(vv, 1.6); break; }
+    case 'arp': playArp(shownNotes().map((n) => n.midi)); break;
+    case 'twelve': {
+      twelveT.forEach(clearTimeout); twelveT = []; hushAll();
+      const c = ac(), t0 = c.currentTime + 0.05, startPc = pcOf(S.root);
+      for (let i = 0; i < 12; i++) {
+        const rootName = KEYS[mod(startPc + 5 * i, 12)];
+        const vv = voicing(rootName, S.qual, S.voicing, S.bass);
+        const at = t0 + i * 0.85;
+        tone(rootMidiOf(pcOf(rootName)), at, 0.8, 'bass', 0.5);
+        vv.forEach((n, k) => tone(n.midi, at + 0.01 + k * 0.012, 0.78, 'piano', 0.4));
+        twelveT.push(setTimeout(() => { if (route() === 'chords') { S.root = rootName; render(); } }, i * 850 + 50));
+      }
+      break;
+    }
+    case 'livescale': {
+      const rootPc = pcOf(S.root);
+      const vv = voicing(S.root, S.qual, S.voicing === 'shell' || S.voicing === 'triad' ? 'A' : S.voicing, S.bass).map((n) => n.midi);
+      let start = 60; while (mod(start, 12) !== rootPc) start++;
+      const sc = SCALES[v].tones.map(([, s]) => start + s).concat([start + 12]);
+      playScaleOver(vv, rootMidiOf(rootPc), sc, 112);
+      toast(S.root + ' ' + SCALES[v].name + ' over ' + chordName(S.root, S.qual));
+      break;
+    }
+    case 'shape': S.shapeIdx = mod(S.shapeIdx + Number(v), Math.max(1, SHAPES.length)); render(); break;
+    case 'hearshape': { const sh = SHAPES[S.shapeIdx]; if (sh) playChord(shapeMidis(sh), 1.6, 0.045); break; }
+    case 'movechord': {
+      const prev = SHAPES[S.shapeIdx];
+      S.root = el.dataset.root; S.qual = el.dataset.q;
+      const next = shapesByBass(solveShapes(voicing(S.root, S.qual, S.voicing, S.bass)), bassLabelOf(S.qual, S.voicing, S.bass));
+      let idx = prev ? next.findIndex((sh) => sh.strings[0] === prev.strings[0] && sh.strings.length === prev.strings.length) : 0;
+      if (idx < 0) idx = 0;
+      S.shapeIdx = idx; render();
+      const sh = SHAPES[S.shapeIdx]; if (sh) playChord(shapeMidis(sh), 1.4, 0.045);
+      break;
+    }
+    case 'qnoop': {
+      const host = el.closest('.qstrip'); const c = Q.cur; if (!c || !host) break;
+      const list = host.id === 'qs2' ? realize(c.alt, KEYS[c.keyPc]) : realize(progById(c.pid), KEYS[c.keyPc]);
+      const ch = list[Number(el.dataset.ci)]; if (ch) playBassAnd(voicing(ch.root, ch.qid, 'A').map((n) => n.midi), rootMidiOf(pcOf(ch.root)), 1.5);
+      break;
+    }
+    case 'pickchord': {
+      const c = curChords()[Number(el.dataset.ci)];
+      playBassAnd(voicing(c.root, c.qid, 'A').map((n) => n.midi), rootMidiOf(pcOf(c.root)), 1.5);
+      toast(c.numeral + ' · ' + c.name);
+      break;
+    }
+    case 'loop': startLoop('loop'); break;
+    case 'std': stopTransport(true); S.std = v; S.stdSec = -1; render(); window.scrollTo(0, 0); break;
+    case 'stdback': stopTransport(true); S.std = null; render(); break;
+    case 'stdplay': stdPlay(Number(v)); break;
+    case 'stdchord': {
+      const st = stdById(S.std); if (!st) break;
+      const ch = stdDerived(st)[Number(el.dataset.ci)]; if (!ch) break;
+      playBassAnd(voicing(ch.root, ch.qid, 'A').map((n) => n.midi), rootMidiOf(pcOf(ch.root)), 1.5);
+      if (S.stdShow !== 'names') toast(ch.numeral + ' · ' + ch.name); else toast(ch.numeral);
+      break;
+    }
+    case 'stdguide': {
+      const st = stdById(S.std); if (!st) break;
+      const sc = st.sections[Number(v)], host = $('#stdgt' + v); if (!host) break;
+      if (host.innerHTML) { host.innerHTML = ''; break; }
+      host.innerHTML = gtHtml(guideLines(stdDerived(st).filter((c) => c.sec === Number(v))));
+      break;
+    }
+    case 'passmode': S.passMode = !S.passMode; S.passTarget = null; render(); break;
+    case 'passpick': { const o = Number(el.dataset.orig); if (o >= 0) S.passTarget = o; render(); break; }
+    case 'passdev': {
+      const key = route() === 'standards' && S.std ? 'std:' + S.std : S.prog;
+      const m = Object.assign({}, S.pass[key] || {});
+      if (v === 'none') delete m[S.passTarget]; else m[S.passTarget] = v;
+      S.pass[key] = m; saveS();
+      if (TR.playing && TR.owner === 'loop') TR.passMap = m;
+      if (TR.playing && TR.owner === 'std') { stopTransport(true); }
+      render(); break;
+    }
+    case 'passab': {
+      const key = route() === 'standards' && S.std ? 'std:' + S.std : S.prog;
+      const base = route() === 'standards' && S.std ? stdChords(stdById(S.std)) : realize(curProg(), S.key);
+      const list = passAB(key, base, v === 'with'); if (!list.length) break;
+      let st = 0; list.forEach((c) => { c.start = st; st += c.bars; });
+      startTransport({ owner: 'ab', keyPc: pcOf(S.key), prog: { id: 'ab', name: 'ab', steps: [], abs: list }, bassStyle: S.bassStyle, bpm: Number(S.tempo), swing: S.feel === 'swing', hear: 'full', cycle: 'none', scaleOver: null, countIn: false, onChord: null, onPass: () => { stopTransport(true); refreshPlayBtns(); }, onStop: null });
+      toast(v === 'with' ? 'With: ' + list.map((c) => c.name).join(' · ') : 'Without: ' + list.map((c) => c.name).join(' · '));
+      break;
+    }
+    case 'ladder': {
+      const rows = harmonize(S.key, S.fam), i = Number(v), a = rows[i], b = rows[i + 1];
+      const dpc = mod(pcOf(a.root) + 1, 12), dimRoot = SHARPS[dpc];
+      hushAll(); const c0 = ac(), t0 = c0.currentTime + 0.05;
+      [[a.root, a.qid], [dimRoot, 'dim7'], [b.root, b.qid]].forEach(([r, q], k) => { const at = t0 + k * 0.7; tone(rootMidiOf(pcOf(r)), at, 0.66, 'bass', 0.5); voicing(r, q, 'close').forEach((n, j) => tone(n.midi, at + 0.01 + j * 0.012, 0.64, 'piano', 0.4, k === 1)); });
+      toast(a.name + ' → ' + dimRoot + '°7 → ' + b.name);
+      break;
+    }
+    case 'keydeg': { S.keyDeg = Number(v); FOCUS = null; render(); const r = harmonize(S.key, S.fam)[S.keyDeg]; playBassAnd(voicing(r.root, r.qid, 'A').map((n) => n.midi), rootMidiOf(pcOf(r.root)), 1.5); break; }
+    case 'keyhear': { const r = harmonize(S.key, S.fam)[S.keyDeg]; playBassAnd(voicing(r.root, r.qid, 'A').map((n) => n.midi), rootMidiOf(pcOf(r.root)), 1.6); break; }
+    case 'keyscale': { const r = harmonize(S.key, S.fam)[S.keyDeg]; if (!r.mode) break; const rp = pcOf(r.root); let st = 60; while (mod(st, 12) !== rp) st++; playScaleOver(voicing(r.root, r.qid, 'A').map((n) => n.midi), rootMidiOf(rp), SCALES[r.mode].tones.map(([, x]) => st + x).concat([st + 12]), 112); break; }
+    case 'keyopen': { const r = harmonize(S.key, S.fam)[S.keyDeg]; S.root = r.root; S.qual = r.qid; saveS(); break; }
+    case 'keyall': {
+      hushAll(); const rows = harmonize(S.key, S.fam); const c = ac(), t0 = c.currentTime + 0.05;
+      rows.concat([rows[0]]).forEach((r, i) => { const at = t0 + i * 0.75; const rm = rootMidiOf(pcOf(r.root)) + (i === rows.length ? 12 : 0); tone(rm, at, 0.7, 'bass', 0.5); TR.prevVoicing = null; voicing(r.root, r.qid, i % 2 ? 'B' : 'A').forEach((n, k) => tone(n.midi, at + 0.01 + k * 0.012, 0.68, 'piano', 0.4)); twelveT.push(setTimeout(() => { if (route() === 'key') { S.keyDeg = i % rows.length; render(); } }, i * 750 + 40)); });
+      break;
+    }
+    case 'keycad': S.prog = S.fam === 'ionian' || S.fam === 'harmmaj' ? '251' : 'm251'; S.scChord = 0; saveS(); location.hash = '#progs'; setTimeout(() => startLoop('loop', { cycle: 'none' }), 50); break;
+    case 'stop': stopTransport(); render(); break;
+    case 'cycle': S.cycle = S.cycle === v ? 'none' : v; if (TR.playing && TR.owner === 'loop') TR.cycle = S.cycle; render(); break;
+    case 'countin': S.countIn = !S.countIn; render(); break;
+    case 'scchord': FOCUS = null; S.scChord = Number(el.dataset.ci); if (TR.playing && TR.owner === 'scale') { stopTransport(true); } render(); break;
+    case 'scalepick': { S.scalePick[S.prog + ':' + S.scChord] = v; if (TR.playing && TR.owner === 'scale') TR.scaleOver = { ci: S.scChord, sid: v }; render(); break; }
+    case 'scaleover': { const key = S.prog + ':' + S.scChord; const c = curChords()[S.scChord]; const opts = pairingsFor(c.qid, c.off); const sid = opts.find((o) => o.s === S.scalePick[key]) ? S.scalePick[key] : opts[0].s; startLoop('scale', { scaleOver: { ci: S.scChord, sid }, hear: 'full', cycle: 'none', countIn: false }); break; }
+    case 'vamp': startLoop('loop', { cycle: 'none', countIn: false }); break;
+    case 'drill': Q.drill = v; Q.n = 0; Q.right = 0; Q.right2 = 0; newQuestion(); render(); playQuestion(); break;
+    case 'ans2': { if (Q.chosen2 != null) break; Q.chosen2 = v; if (v === Q.cur.alt.steps[Q.cur.idx][1]) Q.right2++; render(); break; }
+    case 'drillend': stopTransport(true); Q.drill = null; render(); break;
+    case 'hearq': if (TR.playing && TR.owner === 'quiz') { stopTransport(true); render(); break; } if (Q.phase === 'ask') Q.plays--; playQuestion(); render(); break;
+    case 'ans': stopTransport(true); answer(v); break;
+    case 'nextq': stopTransport(true); nextOrDone(); playQuestion(); break;
+    case 'cmp': { const c = Q.cur; const b = coreTok(v, c.bass) != null ? coreTok(v, c.bass) : 1; playBassAnd(stackMidis(pcOf(c.root), v, rotateCore(QUAL[v], b), 55), rootMidiOf(mod(pcOf(c.root) + QUAL[v].tones[b], 12)), 1.6); break; }
+    case 'quizinv': S.quizInv = !S.quizInv; saveS(); render(); break;
+    case 'playalong': S.prog = '251'; S.countIn = true; S.cycle = 'fourths'; S.hear = 'full'; saveS(); location.hash = '#progs'; setTimeout(() => startLoop('loop'), 50); break;
+    case 'walkguide': S.prog = S.prog === 'm251' ? 'm251' : '251'; S.hear = 'guide'; S.tempo = 72; S.cycle = 'none'; S.countIn = false; saveS(); location.hash = '#progs'; setTimeout(() => startLoop('loop'), 50); break;
+  }
+});
+function setVal(k, v) {
+  if (k === 'tempo') v = Number(v);
+  if (k === 'key' || k === 'fam' || k === 'root' || k === 'qual' || k === 'prog') FOCUS = null;
+  if (k === 'prog') { S.scChord = 0; S.passTarget = null; const hp = progById(v); if (hp.home) S.key = hp.home; }
+  S[k] = v;
+  if (k === 'voicing' || k === 'qual' || k === 'root' || k === 'bass') S.shapeIdx = 0;
+  if (k === 'fam') S.keyDeg = 0;
+  // a live loop takes the new setting on the next pass; a key or progression change restarts cleanly
+  if (TR.playing && (TR.owner === 'loop' || TR.owner === 'scale' || TR.owner === 'std')) {
+    if (k === 'tempo') TR.bpm = v;
+    else if (k === 'bassStyle') TR.bassStyle = v;
+    else if (k === 'line') TR.line = v;
+    else if (k === 'feel') TR.swing = v === 'swing';
+    else if (k === 'hear') TR.hear = v;
+    else if ((k === 'key' || k === 'prog') && TR.owner !== 'std') { stopTransport(true); }
+  }
+  render();
+}
+window.addEventListener('hashchange', () => { FOCUS = null; twelveT.forEach(clearTimeout); twelveT = []; if (TR.playing && TR.owner === 'quiz') stopTransport(true); if (route() !== 'practice') Q.drill = null; render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && TR.playing) { stopTransport(); render(); } });
+window._changes = { S, P, TR, STANDARDS, stdChords, voicing, realize, guideLines, solveShapes, pairingsFor, livesIn, spell, harmonize, functionOf, degreeInKey, PROGS, QUAL, SCALES, startTransport, stopTransport, render };
+render();
+})();
+</script>
+<script>
+// IN THE APP, "back" LANDS ON SAW — same rule as Don't Fret.
+(function () {
+  try {
+    if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) return;
+    window.__sawBack = true;
+    var a = document.getElementById('back');
+    if (a && a.getAttribute('href') === 'index.html') { a.textContent = '← SAW'; a.title = 'Back to the SAW front door — every tool'; }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>

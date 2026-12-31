@@ -18,18 +18,90 @@ document.addEventListener("DOMContentLoaded", () => {
   const albumPlaceholder = document.getElementById("album-placeholder");
   const blobCache = new BlobCache();
   const addToTrackBtn = document.getElementById("add-to-track-btn");
-  // OFFLINE (2026-07-16): the per-track cache model is gone. One switch saves
-  // THE WHOLE CURRENT PLAYLIST to this device; loading a different playlist
-  // deletes the old copy first (one playlist offline at a time, never stale).
-  // State: OFFLINE_KEY holds {on, name, tracks:[{id,name,size,modifiedMs}]} so the saved
-  // playlist can also BOOT offline (no Drive listing needed).
+  // DOWNLOADS (2026-11-03): every track is downloadable ON ITS OWN. Bytes live in
+  // the blob store (IndexedDB) keyed by track id; DL_KEY lists what is there —
+  // {id, name, size, modifiedMs, artist, from} per track — so this device can list
+  // and play its downloads with no Drive listing and no token. That list IS the
+  // app-local "Downloaded" playlist: a row in the folder picker when signed in,
+  // THE playlist when signed out. The old "Make available offline" button is now
+  // a macro over the per-row ⬇ buttons ("Download all"). Loading another folder
+  // never touches downloads. The pre-11-03 one-playlist store (OFFLINE_KEY
+  // {on, name, tracks}) migrates in once on boot and is removed.
   const offlineBtn = document.getElementById("offline-btn");
   const offlineBtnContainer = offlineBtn?.closest(".cache-btn-container");
-  const OFFLINE_KEY = "gdrivePlayerOffline";
-  const offlineIds = new Set();          // shared with PlaylistManager (indicators / fast path)
-  let _offlineSaveGen = 0;               // aborts a save when the playlist changes mid-download
-  const offlineState = () => { try { return JSON.parse(localStorage.getItem(OFFLINE_KEY) || "null"); } catch { return null; } };
-  const setOfflineState = (st) => { try { st ? localStorage.setItem(OFFLINE_KEY, JSON.stringify(st)) : localStorage.removeItem(OFFLINE_KEY); } catch {} };
+  const DL_KEY = "gdrivePlayerDownloads";
+  const OFFLINE_KEY = "gdrivePlayerOffline";          // legacy — migrated into DL_KEY, then removed
+  const DOWNLOADED = "__downloaded__";                // picker value + lastDriveFolderName marker
+  const DOWNLOADED_NAME = "Downloaded";
+  const downloads = {
+    ids: new Set(),          // ids with bytes on this device — PlaylistManager reads it (indicators / fast path)
+    inflight: new Set(),     // ids being fetched right now
+    list() { try { const a = JSON.parse(localStorage.getItem(DL_KEY) || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } },
+    _write(list) {
+      try { localStorage.setItem(DL_KEY, JSON.stringify(list)); } catch {}
+      this.ids.clear();
+      list.forEach((t) => this.ids.add(t.id));
+    },
+    has(id) { return this.ids.has(id); },
+    busy(id) { return this.inflight.has(id); },
+    // Fetching needs Drive. Removing is local and always allowed.
+    canFetch() { return !!driveAPI?.accessToken; },
+    async download(track) {
+      if (!track || !player) return false;
+      if (this.ids.has(track.id)) return true;
+      if (this.inflight.has(track.id)) return false;
+      this.inflight.add(track.id);
+      downloadsChanged();
+      try {
+        await player.persistTrack(track);                       // verified fetch + store; reuses in-memory bytes
+        if (!(await blobCache.has(track.id))) return false;
+        const list = this.list().filter((t) => t.id !== track.id);
+        list.push({
+          id: track.id, name: track.name, size: track.size ?? null, modifiedMs: track.modifiedMs || 0,
+          artist: track.artist || player.defaultArtist || null,
+          from: lastDriveFolderName === DOWNLOADED ? (track.from || null) : lastDriveFolderName,
+          at: Date.now(),
+        });
+        this._write(list);
+        return true;
+      } catch { return false; }
+      finally { this.inflight.delete(track.id); downloadsChanged(); }
+    },
+    async removeAll(ids) {
+      const gone = new Set(ids);
+      for (const id of gone) { try { await blobCache.remove(id); } catch {} }
+      this._write(this.list().filter((t) => !gone.has(t.id)));
+      downloadsChanged([...gone]);
+    },
+    remove(id) { return this.removeAll([id]); },
+    // Boot-time truth check: the list and the blob store must agree. A listed
+    // track with no bytes is dropped (the browser can evict IndexedDB); bytes with
+    // no listing are orphans and go. In-flight ids are left alone. A store that
+    // cannot be READ (keys() → null) is not the same as an empty store — then the
+    // list stands and nothing is deleted.
+    async reconcile() {
+      try {
+        const st = JSON.parse(localStorage.getItem(OFFLINE_KEY) || "null");
+        if (st && Array.isArray(st.tracks) && st.tracks.length) {
+          const list = this.list();
+          const have = new Set(list.map((t) => t.id));
+          st.tracks.forEach((t) => { if (t && t.id && !have.has(t.id)) list.push({ id: t.id, name: t.name, size: t.size ?? null, modifiedMs: t.modifiedMs || 0, artist: null, from: st.name || null, at: Date.now() }); });
+          this._write(list);
+        }
+        localStorage.removeItem(OFFLINE_KEY);
+      } catch {}
+      const keys = await blobCache.keys();
+      if (!Array.isArray(keys)) return;
+      const stored = new Set(keys);
+      const before = this.list();
+      const list = before.filter((t) => stored.has(t.id) || this.inflight.has(t.id));
+      this._write(list);
+      const listed = new Set(list.map((t) => t.id));
+      for (const k of keys) if (!listed.has(k) && !this.inflight.has(k)) { try { await blobCache.remove(k); } catch {} }
+      downloadsChanged(before.filter((t) => !listed.has(t.id)).map((t) => t.id));
+    },
+  };
+  downloads.list().forEach((t) => downloads.ids.add(t.id));   // synchronous truth until reconcile() runs
 
   // NATIVE SHELL ONLY (window.BLOOPS_NATIVE is published by
   // js/bloops/00-native-drive.js, loaded in the head of both pages): the app
@@ -90,12 +162,20 @@ document.addEventListener("DOMContentLoaded", () => {
       showLoading("Initializing Google Drive API...");
       driveAPI = new GoogleDriveAPI(window.APP_CONFIG);
       player = new MusicPlayer(driveAPI, blobCache);
-      playlist = new PlaylistManager(player, offlineIds);
+      playlist = new PlaylistManager(player, downloads);
+      ensureDownloadedOption();
+      downloads.reconcile();                                   // async; the list is already the truth for painting
       // Exposed so the Bloops/Make side of the unified page can pause
       // playback when the user switches away from the Listen view, and
       // lazy-load the track when the Listen view is opened.
       window.musicPlayer = player;
       window.playlist = playlist;
+      // THE LIFELINE'S VERDICT, said once (music-player.js `_lifeReport`): why the last
+      // session's playback stopped — the one line a cut-off report needs
+      document.addEventListener("playerLifelineVerdict", (e) => {
+        const v = (e.detail && e.detail.verdict) || "";
+        if (v) showMessage("Last time, playback stopped: " + v.replace(/ — .*$/, "") + ".", "warning");
+      });
 
       // NATIVE: paint a PLAYABLE app right now — cached playlist, live
       // controls — before gapi/GIS have even loaded. Anything sign-in brings
@@ -154,7 +234,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const value = e.target.value;
     if (!value) return;
     e.target.value = "";
-    loadMusicFromDrive(value);
+    if (value === DOWNLOADED) showDownloaded({ autoplay: true });
+    else loadMusicFromDrive(value);
   });
 
   // --- Event: Auth Status Changed ---
@@ -197,97 +278,151 @@ document.addEventListener("DOMContentLoaded", () => {
     updateOfflineBtn();
   });
 
-  // ---- Make available offline (whole current playlist) -------------------
-  function updateOfflineBtn(saving) {
-    if (!offlineBtn) return;
-    const hasTracks = !!(playlist && playlist.tracks && playlist.tracks.length);
-    if (offlineBtnContainer) offlineBtnContainer.style.display = hasTracks ? "" : "none";
-    if (saving != null) { offlineBtn.textContent = saving; return; }
-    const st = offlineState();
-    const here = st && st.on && st.name === lastDriveFolderName;
-    offlineBtn.textContent = here ? "✓ Available offline — tap to remove" : "📥 Make available offline";
-    // SAVING needs Drive. Without a token persistTrack can't fetch anything, so
-    // the button would count all the way to n/n and then report 0 saved — a
-    // confident wrong answer. Removing an existing copy is local, so it stays
-    // live. (Only reachable signed-out on the native player, which opens on the
-    // cached playlist.)
-    offlineBtn.disabled = !here && !driveAPI?.accessToken;
-    offlineBtn.title = offlineBtn.disabled
-      ? "Sign in to save this playlist on this device"
-      : "Save every track in this playlist on this device for offline playback. Only one playlist is kept offline — loading a different playlist replaces it.";
-  }
-  async function refreshOfflineIds() {
-    offlineIds.clear();
-    try { (await blobCache.keys()).forEach((k) => offlineIds.add(k)); } catch {}
+  // ---- Downloads: the whole-playlist button, the picker row, the view -----
+  // Every change to the store lands here: row buttons + name colours, the
+  // whole-playlist button, the picker's count, and — in the Downloaded view —
+  // the rows of tracks that just left the device.
+  function downloadsChanged(removedIds) {
     playlist?.refreshCacheIndicators();
-  }
-  async function clearOffline() {
-    ++_offlineSaveGen;
-    setOfflineState(null);
-    try { await blobCache.clear(); } catch {}
-    await refreshOfflineIds();
     updateOfflineBtn();
-  }
-  async function saveCurrentPlaylistOffline() {
-    if (!player || !playlist || !playlist.tracks || !playlist.tracks.length) return;
-    const gen = ++_offlineSaveGen;
-    const tracks = playlist.tracks.map((t) => ({ id: t.id, name: t.name, size: t.size ?? null, modifiedMs: t.modifiedMs || 0 }));
-    const plName = lastDriveFolderName;
-    offlineBtn && (offlineBtn.disabled = true);
-    let done = 0, failed = 0;
-    for (const t of tracks) {
-      if (gen !== _offlineSaveGen) return;              // playlist changed — abort silently
-      try {
-        if (!(await blobCache.has(t.id))) await player.persistTrack(t);   // verified fetch + store
-        if (await blobCache.has(t.id)) offlineIds.add(t.id); else failed++;
-      } catch { failed++; }
-      done++;
-      updateOfflineBtn(`Saving… ${done}/${tracks.length}`);
-      if (done % 3 === 0) playlist?.refreshCacheIndicators();
+    ensureDownloadedOption();
+    if (removedIds?.length && playlist && lastDriveFolderName === DOWNLOADED) {
+      for (const id of removedIds) {
+        const idx = playlist.tracks.findIndex((t) => t.id === id);
+        if (idx >= 0) playlist.removeTrack(idx);
+      }
+      updateOfflineBtn();
     }
-    if (gen !== _offlineSaveGen) return;
-    setOfflineState({ on: true, name: plName, tracks });
-    playlist?.refreshCacheIndicators();
-    updateOfflineBtn(failed ? `Offline (${tracks.length - failed}/${tracks.length} saved)` : null);
-    if (!failed) updateOfflineBtn();
+  }
+  // The picker's app-local row. Inserted once, its count kept current.
+  function ensureDownloadedOption() {
+    if (!playlistSelect) return;
+    let opt = playlistSelect.querySelector(`option[value="${DOWNLOADED}"]`);
+    if (!opt) {
+      opt = document.createElement("option");
+      opt.value = DOWNLOADED;
+      playlistSelect.insertBefore(opt, playlistSelect.options[1] || null);
+    }
+    opt.textContent = `⬇ ${DOWNLOADED_NAME} (${downloads.ids.size})`;
+  }
+  // The whole-playlist button is a MACRO over the per-row ⬇ buttons: it downloads
+  // what this playlist is missing, or — once nothing is missing — removes this
+  // playlist's downloads. In the Downloaded view it removes everything.
+  function updateOfflineBtn(progress) {
+    if (!offlineBtn) return;
+    const tracks = (playlist && playlist.tracks) || [];
+    if (offlineBtnContainer) offlineBtnContainer.style.display = tracks.length ? "" : "none";
+    if (progress != null) { offlineBtn.textContent = progress; offlineBtn.disabled = true; return; }
+    if (lastDriveFolderName === DOWNLOADED) {
+      offlineBtn.textContent = "🗑 Remove all downloads";
+      offlineBtn.disabled = !tracks.length;
+      offlineBtn.title = "Remove every downloaded track from this device";
+      return;
+    }
+    const missing = tracks.reduce((n, t) => n + (downloads.has(t.id) ? 0 : 1), 0);
+    if (missing === 0) {
+      offlineBtn.textContent = "✓ All downloaded — tap to remove";
+      offlineBtn.disabled = false;
+      offlineBtn.title = "Every track in this playlist is on this device. Tap to remove them all from it.";
+      return;
+    }
+    // DOWNLOADING needs Drive. Without a token persistTrack can't fetch anything,
+    // so the button would count to n/n and report nothing saved — a confident
+    // wrong answer. (Reachable signed-out: the native player opens on the last
+    // listing, downloads or not.)
+    offlineBtn.disabled = !downloads.canFetch();
+    // The number is what is LEFT to fetch. When some rows are already here (a
+    // migrated offline copy, or earlier ⬇ taps) say so, or "(4)" on a 13-track
+    // playlist reads as a wrong count.
+    const here = tracks.length - missing;
+    offlineBtn.textContent = here
+      ? `📥 Download ${missing} more · ${here} of ${tracks.length} here`
+      : `📥 Download all (${missing})`;
+    offlineBtn.title = offlineBtn.disabled
+      ? "Sign in to download these tracks to this device"
+      : `Download the ${missing} track${missing === 1 ? "" : "s"} of this playlist not yet on this device — the same as tapping ⬇ on each. Loading another playlist keeps them.`;
+  }
+  let _dlAllGen = 0;                     // only the latest macro writes progress to the button
+  async function downloadAll() {
+    const gen = ++_dlAllGen;
+    const plName = lastDriveFolderName;
+    const todo = ((playlist && playlist.tracks) || []).filter((t) => !downloads.has(t.id));
+    let done = 0, failed = 0;
+    const mine = () => gen === _dlAllGen && lastDriveFolderName === plName;
+    for (const t of todo) {
+      if (!(await downloads.download(t))) failed++;
+      done++;
+      if (mine()) updateOfflineBtn(`Downloading… ${done}/${todo.length}`);
+    }
+    if (!mine()) return;
+    if (failed) {
+      updateOfflineBtn(`${todo.length - failed}/${todo.length} downloaded`);
+      setTimeout(() => { if (mine()) updateOfflineBtn(); }, 2500);
+    } else updateOfflineBtn();
   }
   offlineBtn?.addEventListener("click", async () => {
-    const st = offlineState();
-    if (st && st.on && st.name === lastDriveFolderName) {
-      if (typeof confirm === "function" && !confirm("Remove this playlist from offline storage?")) return;
-      await clearOffline();
+    const tracks = (playlist && playlist.tracks) || [];
+    const inView = lastDriveFolderName === DOWNLOADED;
+    const missing = tracks.some((t) => !downloads.has(t.id));
+    if (inView || !missing) {
+      const ids = tracks.filter((t) => downloads.has(t.id)).map((t) => t.id);
+      if (!ids.length) return;
+      const what = inView ? "every downloaded track" : "this playlist's downloads";
+      if (typeof confirm === "function" && !confirm(`Remove ${what} (${ids.length}) from this device?`)) return;
+      await downloads.removeAll(ids);
     } else {
-      await clearOffline();                              // one playlist at a time
-      await saveCurrentPlaylistOffline();
+      downloadAll();
     }
   });
 
+  // The app-local DOWNLOADED playlist: exactly what is on this device, playable
+  // with no token and no network. Each row's button reads "Remove" here.
+  function showDownloaded({ autoplay = false } = {}) {
+    if (!player || !playlist) return false;
+    const tracks = downloads.list().map((t) => ({
+      id: t.id, name: t.name, size: t.size ?? null, modifiedMs: t.modifiedMs || 0,
+      artist: t.artist || null, from: t.from || null,
+    }));
+    player.defaultArtist = null;          // each row carries its own artist (track.artist)
+    document.getElementById("playlist-heading-name").textContent = DOWNLOADED_NAME;
+    setAlbumArt(null);
+    playlist.downloadsView = true;
+    playlist.setTracks(tracks, { autoplay });
+    lastDriveFolderName = DOWNLOADED;
+    _cachedShownKey = "dl";
+    showPlayerSections();
+    updateOfflineBtn();
+    return true;
+  }
+
   // Render whatever playlist THIS DEVICE already has, with no token and no
-  // network: the offline-saved playlist first (its bytes are here), else the
-  // last one listed from Drive. Returns true when something was rendered.
+  // network: the downloads first (their bytes are here), else the last one
+  // listed from Drive. Returns true when something was rendered.
   // Renders WITHOUT autoplay — "ready to play" is the ask, not "playing" — and
   // is a no-op when it would re-render what is already on screen (setTracks
   // resets to track 0, which would interrupt playback).
   function showCachedPlaylist() {
     if (!player || !playlist) return false;
-    const st = offlineState();
-    const off = (st && st.on && Array.isArray(st.tracks) && st.tracks.length) ? st : null;
+    if (downloads.ids.size) {
+      if (_cachedShownKey === "dl" && playlist.tracks?.length) return true;
+      return showDownloaded();
+    }
     const last = lastPlaylist();
-    const src = off || ((last && Array.isArray(last.tracks) && last.tracks.length) ? last : null);
+    const src = (last && Array.isArray(last.tracks) && last.tracks.length) ? last : null;
     if (!src) return false;
-    const key = (off ? "off:" : "last:") + (src.name || "") + ":" + src.tracks.length;
+    const key = "last:" + (src.name || "") + ":" + src.tracks.length;
     if (_cachedShownKey === key && playlist.tracks?.length) return true;
     _cachedShownKey = key;
-    player.defaultArtist = off ? null : (src.artist || null);
-    document.getElementById("playlist-heading-name").textContent = src.name || "Offline";
+    player.defaultArtist = src.artist || null;
+    document.getElementById("playlist-heading-name").textContent = src.name || "Playlist";
     setAlbumArt(null);
+    playlist.downloadsView = false;
     playlist.setTracks(
       src.tracks.map((t) => ({ id: t.id, name: t.name, size: t.size ?? null, modifiedMs: t.modifiedMs || 0 })),
       { autoplay: false }
     );
     lastDriveFolderName = src.name || null;
     showPlayerSections();
-    refreshOfflineIds();
     updateOfflineBtn();
     return true;
   }
@@ -296,6 +431,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const options = await driveAPI.fetchPlaylistOptions("bloops/playlists");
       playlistSelect.innerHTML = '<option value="">— Folders —</option>';
+      ensureDownloadedOption();
       options.forEach(name => {
         const opt = document.createElement("option");
         opt.value = name;
@@ -307,19 +443,11 @@ document.addEventListener("DOMContentLoaded", () => {
       console.error("Could not load Quick Load options:", err);
       hideLoading();
       unfreezeUI();
-      // OFFLINE boot: no Drive listing (offline / auth down) — if a playlist
-      // was saved for offline, load it straight from the stored track list;
-      // playback then comes from the blob store with zero network.
-      const st = offlineState();
-      if (st && st.on && Array.isArray(st.tracks) && st.tracks.length && player && playlist) {
-        player.defaultArtist = null;
-        document.getElementById("playlist-heading-name").textContent = (st.name || "Offline") + " (offline)";
-        setAlbumArt(null);
-        playlist.setTracks(st.tracks);
-        lastDriveFolderName = st.name || null;
-        showPlayerSections();
-        await refreshOfflineIds();
-        updateOfflineBtn();
+      // OFFLINE boot: no Drive listing (offline / auth down) — whatever is
+      // downloaded is still a playlist; playback comes from the blob store
+      // with zero network.
+      if (downloads.ids.size && player && playlist) {
+        showDownloaded();
         return;
       }
       showError(`Could not load Quick Load options: ${err?.message || err}`);
@@ -363,6 +491,7 @@ document.addEventListener("DOMContentLoaded", () => {
       player.defaultArtist = artistName || null;
       document.getElementById("playlist-heading-name").textContent = folderName;
       setAlbumArt(artworkBlobUrl);
+      playlist.downloadsView = false;
       playlist.setTracks(musicFiles);
       showPlayerSections();
       lastDriveFolderName = folderName;
@@ -374,17 +503,10 @@ document.addEventListener("DOMContentLoaded", () => {
         tracks: musicFiles.slice(0, LAST_MAX).map((t) => ({ id: t.id, name: t.name, size: t.size ?? null, modifiedMs: t.modifiedMs || 0 })),
       });
       _cachedShownKey = null;                            // a real listing supersedes the snapshot
-      // OFFLINE handoff: a DIFFERENT playlist replaces the stored one — wipe
-      // the old copy, and if the offline switch was on, save this playlist.
-      {
-        const st = offlineState();
-        if (st && st.name !== folderName) {
-          const wasOn = !!st.on;
-          await clearOffline();
-          if (wasOn) saveCurrentPlaylistOffline();       // fire-and-forget; progress on the button
-        } else { await refreshOfflineIds(); }
-        updateOfflineBtn();
-      }
+      // Downloads are per track and survive a playlist change — the rows
+      // already on this device just light up.
+      playlist.refreshCacheIndicators();
+      updateOfflineBtn();
     } catch (error) {
       console.error("Error loading music:", error);
       hideLoading();
@@ -452,29 +574,23 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      player.stop();
-      player.disableControls();
-
-      // Signed out: if a playlist was saved for offline, it stays playable
-      // (tracks stream from the blob store, no Drive needed).
-      const stOff = offlineState();
-      const offTracks = (stOff && stOff.on && Array.isArray(stOff.tracks)) ? stOff.tracks : [];
-      if (infoBox) infoBox.style.display = offTracks.length > 0 ? "none" : "";
-      if (offTracks.length > 0) {
+      // Signed out: the downloads stay playable (bytes come from the blob
+      // store, no Drive needed) — the Downloaded playlist IS the player now.
+      // Re-entering the same state (init + the auth event both land here)
+      // must not re-render it: setTracks resets to track 0.
+      const hasDownloads = downloads.ids.size > 0;
+      if (infoBox) infoBox.style.display = hasDownloads ? "none" : "";
+      if (hasDownloads) {
         mainContent.style.display = "";
         footer.style.display = "";
-        document.querySelector(".player-section").style.display = "";
-        document.querySelector(".album-art-section").style.display = "";
-        document.querySelector(".playlist-section").style.display = "";
-        document.querySelector(".search-section").style.display = "none";
-        player.defaultArtist = null;
-        document.getElementById("playlist-heading-name").textContent = (stOff.name || "Offline") + " (offline)";
-        setAlbumArt(null);
-        playlist.setTracks(offTracks.map(t => ({ id: t.id, name: t.name, size: t.size ?? null, modifiedMs: t.modifiedMs || 0 })));
-        lastDriveFolderName = stOff.name || null;
-        refreshOfflineIds();
-        updateOfflineBtn();
+        if (!(lastDriveFolderName === DOWNLOADED && playlist.tracks?.length)) {
+          player.stop();
+          player.disableControls();
+          showDownloaded();
+        }
       } else {
+        player.stop();
+        player.disableControls();
         mainContent.style.display = "none";
         footer.style.display = "none";
         playlist.clear();

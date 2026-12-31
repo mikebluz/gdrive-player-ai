@@ -339,12 +339,53 @@ if LAND:
   # instead of domed. The first version was a narrow dome under the tower: the
   # house, eleven pixels to its right, stood on water.
   ISLE_C, ISLE_W, ISLE_H = LX + 5, 33, 10
-  for x in range(ISLE_C - ISLE_W, ISLE_C + ISLE_W + 1):
-      d = abs(x - ISLE_C) / float(ISLE_W)
-      top = LBASE - int(ISLE_H * (1 - d ** 3))
-      top += int((rnd() - 0.5) * 1.6)              # a rock, not an arch
+  # Below the crown the rock used to drop STRAIGHT DOWN for forty rows on both
+  # sides — a dome on a box, and the box is what the eye saw (2026-11-05: "too
+  # rectilinear"). Now the flanks FLARE OUT into the water the way a granite
+  # shore does: the half-width grows with depth, faster on the seaward left
+  # (a shelf running out) than on the right (which leaves the canvas anyway),
+  # with a slow undulation and a per-column jitter so neither flank is a line.
+  # The outline gets the headland's lighting — lit top, mid band, dark dithered
+  # body — so the shoulders read as rock catching the moon instead of a flat
+  # silhouette, and foam breaks along the tide line.
+  def isle_hw(dy, side):
+      s = 0.78 if side < 0 else 0.52
+      return ISLE_W + s * dy + 2.2 * math.sin(dy * 0.33 + (0.4 if side < 0 else 2.1)) + (1.6 if (dy // 6) % 2 == 0 else 0)
+  isle_top = {}
+  for x in range(ISLE_C - 60, min(W, ISLE_C + 60) + 1):
+      off = x - ISLE_C
+      d = abs(off) / float(ISLE_W)
+      if d <= 1.0:
+          top = LBASE - ISLE_H * (1 - d ** 3)
+      else:
+          top = None
+          for dy in range(0, H - LBASE + 1):       # first depth at which the flank reaches this column
+              if isle_hw(dy, off) >= abs(off):
+                  top = LBASE + dy
+                  break
+          if top is None:
+              continue
+      top += (rnd() - 0.5) * 1.8 + 1.2 * math.sin(x * 0.57)   # a rock, not an arch
+      isle_top[x] = int(round(top))
+  for x, top in isle_top.items():
+      if top >= H:
+          continue
       for y in range(top, H):
-          px(x, y, P['rock_dk'] if BAYER[y % 4][x % 4] > 4 else P['rock_md'])
+          d = y - top
+          if d < 2:
+              c = P['rock_lt']
+          elif d < 5:
+              c = P['rock_md'] if BAYER[y % 4][x % 4] > 5 else P['rock_lt']
+          else:
+              c = P['rock_dk'] if BAYER[y % 4][x % 4] > 4 else P['rock_md']
+          px(x, y, c)
+  for x, top in isle_top.items():                  # foam along the tide line
+      if top >= H or abs(x - ISLE_C) <= ISLE_W - 4:
+          continue
+      if rnd() < 0.5:
+          px(x, top - 1, P['foam'])
+      if rnd() < 0.25:
+          px(x + 1, top - 2, P['foam'])
 
   TOP = LBASE - 32
   for y in range(TOP, LBASE - 8):                  # tower, tapering

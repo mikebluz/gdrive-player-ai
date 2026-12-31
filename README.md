@@ -148,6 +148,12 @@ whether `playNote()` is called with a `laneIdx`, then converges on a single mast
      is a legacy alias for entry:'direct'). Before v11, Main's sends/entry were stored but
      never reached audio; the v11 migration clears them so old projects sound unchanged.
 
+   LESSEN ONLY (lessen.html, js/lessen.js `buildMono`): masterBus ─┬─ dry ──────────────────────────┬─► trim ─► [DC block …]
+                                                                  └─ LR4 split @120 Hz: lows summed ─┘   (the chain below)
+     to mono, highs stereo (Mix & master ▸ Low end; dry/wet crossfade), then a per-Piece loudness trim.
+     An analyser taps masterBus (pre-trim) to measure each Piece. Shimmer: Bloom reverb ─► PitchShift +12
+     ─► HP 500 / LP 7k ─► gain (≤ 0.45) ─► back into the reverb. Bloops' own chain is unchanged.
+
    MASTER CHAIN (series — contains NO FX; the 10 effects are parallel returns):
    masterBus (Gain 0.6) ─► [DC block / sub HPF ~28 Hz] ─► [Master Warmth stage] ─► [Vinyl: wobble → age LPF]
      ─► masterCompressor ─► [masterOtt "Glue"] ─► masterVolume ─► [lookahead limiter] ─► masterClipper ─► masterFade ─► destination

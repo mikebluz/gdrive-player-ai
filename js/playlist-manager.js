@@ -1,7 +1,11 @@
 class PlaylistManager {
-    constructor(musicPlayer, offlineIds = null) {
+    constructor(musicPlayer, downloads = null) {
         this.musicPlayer = musicPlayer;
-        this.offlineIds = offlineIds;   // Set of track ids saved offline (app.js maintains it)
+        // app.js's downloads store: {ids:Set, has, busy, canFetch, download, remove}.
+        // Every row gets a ⬇ / ✓ / Remove button driven by it.
+        this.downloads = downloads;
+        this.offlineIds = downloads ? downloads.ids : null;   // ids with bytes on this device (indicators / fast path)
+        this.downloadsView = false;     // true while showing the app-local Downloaded playlist
         this.tracks = [];
         this.currentIndex = -1;
         this.shuffled = false;
@@ -133,7 +137,14 @@ class PlaylistManager {
     _buildPrefetchWindow(index) {
         const windowIds = new Set();
         const candidates = [];
-        for (let i = 1; i <= 4; i++) {
+        // THE WINDOW IS MEMORY (2026-10-27): every prefetched track is a WHOLE file held as
+        // a Blob in the page — and the exports are WAV, ~10 MB a minute. Four ahead plus the
+        // one playing is hundreds of MB inside an iPhone's web content process, which iOS
+        // kills under pressure and the shell silently reloads: "playback keeps cutting off
+        // for seemingly no reason". In the shell, ONE track ahead; the persisted cache on
+        // disk stays the warm store for the rest. The web keeps its four.
+        const AHEAD = window.BLOOPS_NATIVE ? 1 : 4;
+        for (let i = 1; i <= AHEAD; i++) {
             const nextIndex = (index + i) % this.tracks.length;
             if (nextIndex !== index) {
                 const track = this.tracks[nextIndex];
@@ -321,20 +332,52 @@ class PlaylistManager {
         return '';
     }
 
+    // The per-row download button's face. Four states: fetching, on the device
+    // (reads "Remove" in the Downloaded view, ✓ elsewhere), downloadable, and
+    // downloadable-but-signed-out (disabled — nothing can be fetched).
+    _dlState(track) {
+        const d = this.downloads;
+        if (!d) return null;
+        if (d.busy(track.id)) return { cls: 'is-busy', text: '⏳', title: 'Downloading…', disabled: true };
+        if (d.has(track.id)) {
+            return this.downloadsView
+                ? { cls: 'is-done', text: '✕ Remove', title: 'Remove this track from this device' }
+                : { cls: 'is-done', text: '✓', title: 'Downloaded — tap to remove from this device' };
+        }
+        return d.canFetch()
+            ? { cls: '', text: '⬇', title: 'Download to this device' }
+            : { cls: '', text: '⬇', title: 'Sign in to download', disabled: true };
+    }
+
+    _applyDlState(btn, track) {
+        const s = this._dlState(track);
+        if (!btn || !s) return;
+        btn.className = `track-dl ${s.cls}`.trim();
+        btn.textContent = s.text;
+        btn.title = s.title;
+        btn.setAttribute('aria-label', s.title);
+        btn.disabled = !!s.disabled;
+    }
+
     refreshCacheIndicators() {
         const items = this.playlistContainer.querySelectorAll('.playlist-item');
         items.forEach((item, index) => {
             const track = this.tracks[index];
             if (!track) return;
             const nameEl = item.querySelector('.track-name');
-            if (!nameEl) return;
-            nameEl.className = `track-name ${this._trackNameClass(track)}`.trim();
+            if (nameEl) nameEl.className = `track-name ${this._trackNameClass(track)}`.trim();
+            this._applyDlState(item.querySelector('.track-dl'), track);
         });
     }
 
     renderPlaylist() {
         if (this.tracks.length === 0) {
-            this.playlistContainer.innerHTML = `
+            this.playlistContainer.innerHTML = this.downloadsView ? `
+                <div class="empty-playlist">
+                    <p>⬇ Nothing downloaded yet</p>
+                    <p>Tap ⬇ on any track to keep it on this device</p>
+                </div>
+            ` : `
                 <div class="empty-playlist">
                     <p>🎵 No tracks loaded</p>
                     <p>Enter a folder name above to load your music</p>
@@ -351,19 +394,34 @@ class PlaylistManager {
                     <div class="track-name ${this._trackNameClass(track)}">${track.name}</div>
                     <div class="track-duration">${this.formatFileSize(track.size)}</div>
                 </div>
+                ${this.downloads ? '<button type="button" class="track-dl"></button>' : ''}
             </div>
         `).join('');
 
         this.playlistContainer.innerHTML = playlistHTML;
         this.bindPlaylistEvents();
         this.updateActiveTrack();
+        this.refreshCacheIndicators();      // paints every row's download button
     }
 
     bindPlaylistEvents() {
         const items = this.playlistContainer.querySelectorAll('.playlist-item');
 
         items.forEach((item, index) => {
+            // The download button is its own control: its tap must not play the
+            // row, start a drag, or arm the long-press menu.
+            const dl = item.querySelector('.track-dl');
+            dl?.addEventListener('pointerdown', (e) => e.stopPropagation());
+            dl?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const track = this.tracks[index];
+                if (!track || !this.downloads) return;
+                if (this.downloads.has(track.id)) this.downloads.remove(track.id);
+                else if (!this.downloads.busy(track.id)) this.downloads.download(track);
+            });
+
             item.addEventListener('click', (e) => {
+                if (e.target.closest('.track-dl')) return;
                 if (!e.target.classList.contains('drag-handle')) {
                     const track = this.tracks[index];
                     const fastPath = this.offlineIds?.has(track.id)
@@ -435,8 +493,9 @@ class PlaylistManager {
         const TOLERANCE = 8;
         const cancel = () => { clearTimeout(timer); timer = null; };
         item.addEventListener('pointerdown', (e) => {
-            // Don't trip on the drag-handle — that's the reorder gesture.
-            if (e.target.classList.contains('drag-handle')) return;
+            // Don't trip on the drag-handle — that's the reorder gesture — or
+            // on the download button, which is its own control.
+            if (e.target.classList.contains('drag-handle') || e.target.closest('.track-dl')) return;
             startX = e.clientX;
             startY = e.clientY;
             timer = setTimeout(() => {
@@ -738,9 +797,10 @@ class PlaylistManager {
         this.originalOrder = [];
         this.currentIndex = -1;
         this.shuffled = false;
+        this.downloadsView = false;
         this.renderPlaylist();
         this.updatePlaylistInfo();
-        
+
         // Reset shuffle button
         this.shuffleBtn.textContent = '🔀 Shuffle';
         this.shuffleBtn.style.background = '';

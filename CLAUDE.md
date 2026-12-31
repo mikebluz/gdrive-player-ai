@@ -13,7 +13,7 @@ Guidance for Claude Code (claude.ai/code) working in this repository.
 |---|---|
 | CSS, layout, a control, a handler, reachability | `docs/traps-ui.md` |
 | a probe, a gate check, a poison, puppeteer | `docs/traps-testing.md` |
-| `17-ambient.js`, `18-layer-v2.js`, a layer store, saved shape, the arrangement clock, Write/capture | `docs/traps-bloom.md` (+ `docs/bloom-layer-v2.md`, `docs/bloom-layer-model.md` §11 backlog, `docs/bloom-gate-ladder.md`) |
+| `17-ambient.js`, `18-layer-v2.js`, `25-bloom-v3.js`, a layer store, saved shape, the arrangement clock, Write/capture | `docs/traps-bloom.md` (+ `docs/bloom-layer-v2.md`, `docs/bloom-v3.md`, `docs/bloom-layer-model.md` §11 backlog, `docs/bloom-gate-ladder.md`) |
 | audio routing, voices, performance, the WASM core (`dsp/`) | `docs/traps-audio.md` |
 | speech, TTS, the voice server | `docs/traps-spoken.md` |
 | Capacitor / iOS / Electron | `docs/traps-native.md` |

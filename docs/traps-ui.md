@@ -175,6 +175,12 @@
   `.v2-autox` are each on TWO buttons (the corner ✕ and the footer's ✓ Done), and an unscoped rule
   tore Done out of the footer and stacked it on the corner. Caught by HIT-TEST, never by the rect.
   Invisible at 390px, where the summary wraps away — the documented single-viewport blind spot.
+- **A one-row flex header with a `min-width: 0` title OVERLAPS ON THE PHONE while measuring clean at 390px
+  in Chrome (Generate sheet, 2026-11-11: 🎲 Random painted over "Generate").** iOS text and emoji buttons
+  run ~10% wider than headless Chrome, so a title that had 100px to spare on the laptop has none on the
+  device and the buttons paint over it. Give the title `min-width: min-content` + `white-space: nowrap`,
+  let the head `flex-wrap`, group the actions so they drop as ONE row, and pin ✕ in the corner. Prove it
+  by measuring a viewport NARROWER than the phone (360px) so the wrapped layout is actually exercised.
 - **A menu must paint ABOVE whatever opened it, and the ceiling moves.** Current band: `.sm-overlay`
   10300 · v2 popovers (`v2-genwrap`/`gwwrap`/`barwrap`/`steppop`) 10310 · `.sd-overlay` 10400 ·
   `.key-picker-overlay` 10500 · note-editor & `#sample-bank-mgr` 10600 · `#drum-kit-editor` 10700 ·
@@ -256,6 +262,8 @@
 - **"Draws nothing on the phone" was a LOOP layer, not touch (2026-10-04).** The flight-log trace (`FULL …` lines via `window._bloopsLog`) showed every tap reaching the handler and adding a note; the layer's voice was `loop`, whose `notesFor` returns its pieces, never `part.notes`. Harvest the trace — and the device's `bloops-backup.json` to replay the user's own project headless — before theorising about WebKit. Real iOS-only fault in the same report: a `position: fixed` view inside a clipping/scrolling ancestor is CONFINED to it on iOS (sat under a z-300 header); `fullFreeAncestors` strips the ancestors while the view is open.
 
 ### Controls, wiring and reachability
+
+- **An outside-tap close must exempt `.ui-dialog-ov`** (the in-page `uiConfirm` / `uiPrompt` overlay). Otherwise tapping OK closes the popover first, and its "still open?" guard drops the answer silently. The chord editor's Delete did nothing because of this (2026-11-26).
 
 - **A MOVE IS A DELETE PLUS AN ADD — and a `data-pov` chip's handler is DELEGATED, so it does not
   travel with it.** Moving the variation chips into their own strip left all six rendering perfectly

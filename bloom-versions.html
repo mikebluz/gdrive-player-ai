@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bloom versions</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #0d0d18; color: #e2e8f0; min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    padding: calc(env(safe-area-inset-top, 0px) + 26px) 16px calc(env(safe-area-inset-bottom, 0px) + 40px);
+  }
+  main { max-width: 560px; margin: 0 auto; }
+  header { margin: 4px 2px 22px; }
+  h1 {
+    margin: 0; font-size: 2.1rem; letter-spacing: 0.14em; font-weight: 800;
+    color: #d6bcfa;
+  }
+  h1 .saw-blade { font-size: 1.5rem; margin-right: 8px; }
+  .tag { margin: 4px 0 0; color: #6b6b8a; font-size: 0.85rem; letter-spacing: 0.04em; }
+  .tools { display: flex; flex-direction: column; gap: 10px; }
+  /* Each tool is one big tap target — the whole card is the link. */
+  .tool {
+    display: flex; align-items: center; gap: 14px; min-height: 68px;
+    padding: 12px 14px; border: 1px solid #23233a; border-radius: 14px;
+    background: #12121f; text-decoration: none; color: inherit;
+    touch-action: manipulation;
+  }
+  .tool:hover, .tool:active { border-color: #9f7aea; }
+  .tool .ico {
+    flex: 0 0 auto; width: 44px; height: 44px; border-radius: 11px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.5rem; background: rgba(159, 122, 234, 0.1);
+    border: 1px solid rgba(159, 122, 234, 0.25);
+  }
+  .tool .txt { min-width: 0; }
+  .tool .nm { font-size: 1rem; font-weight: 700; color: #e2e8f0; }
+  .tool:hover .nm { color: #d6bcfa; }
+  .tool .d {
+    margin-top: 2px; color: #6b6b8a; font-size: 0.78rem; line-height: 1.35;
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .tool .go { margin-left: auto; color: #9f7aea; font-size: 0.9rem; flex: 0 0 auto; }
+  /* Bloops is the main event and reads as such. */
+  .tool.main { border-color: rgba(159, 122, 234, 0.55); background: rgba(159, 122, 234, 0.07); }
+  .tool.main .ico { background: rgba(159, 122, 234, 0.18); }
+  .sec { margin: 22px 2px 8px; color: #6b6b8a; font-size: 0.72rem; font-weight: 600;
+         letter-spacing: 0.08em; text-transform: uppercase; }
+  footer { margin: 30px 2px 0; color: #3f3f5c; font-size: 0.72rem; }
+  footer a { color: #6b6b8a; text-decoration: none; }
+  footer a:hover { color: #d6bcfa; }
+  @media (min-width: 600px) {
+    .tools.pair { display: grid; grid-template-columns: 1fr 1fr; }
+  }
+</style>
+<style>
+  .cmp { width: 100%; border-collapse: collapse; font-size: 0.8rem; table-layout: fixed; }
+  .cmp th, .cmp td { text-align: left; vertical-align: top; padding: 8px 6px; border-top: 1px solid #23233a;
+    overflow-wrap: anywhere; line-height: 1.4; }
+  .cmp th { color: #6b6b8a; font-weight: 600; font-size: 0.72rem; letter-spacing: 0.04em; }
+  .cmp td:first-child { color: #c9c9e0; font-weight: 600; width: 28%; }
+  .cmp td { color: #9a9ab8; }
+  .note { color: #6b6b8a; font-size: 0.8rem; line-height: 1.5; margin: 10px 2px 0; }
+  .badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 0.68rem;
+    font-weight: 700; color: #d6bcfa; border: 1px solid rgba(159,122,234,0.55); vertical-align: 2px; }
+  .cur { color: #4fd1c5; font-size: 0.75rem; margin: 6px 2px 0; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Bloom versions</h1>
+    <p class="tag">Same engine, same songs — pick a surface</p>
+  </header>
+
+  <div class="tools">
+    <a class="tool" href="bloops.html?bloom=v2#mix">
+      <span class="ico" aria-hidden="true">V2</span>
+      <span class="txt">
+        <span class="nm">Bloom V2</span>
+        <span class="d" style="display:block">every control on the layer card: Instrument, Generate and Deep, Mix, FX, Takes. The Variation tab has six separate cards.</span>
+      </span>
+      <span class="go" aria-hidden="true">▸</span>
+    </a>
+    <a class="tool main" href="bloops.html?bloom=v3#mix">
+      <span class="ico" aria-hidden="true">V3</span>
+      <span class="txt">
+        <span class="nm">Bloom V3<span class="badge">new</span></span>
+        <span class="d" style="display:block">a short face on each layer: role, three take sliders, changes, sound, FX characters and role rules. Novelty drives change over time. Every V2 control stays under “Every setting”.</span>
+      </span>
+      <span class="go" aria-hidden="true">▸</span>
+    </a>
+  </div>
+  <p class="cur" id="cur"></p>
+
+  <p class="sec">What V3 changes</p>
+  <table class="cmp">
+    <thead><tr><th scope="col">Area</th><th scope="col">V2</th><th scope="col">V3</th></tr></thead>
+    <tbody>
+      <tr><td>Feel of a take</td><td>about 20 separate dice across Generate and Deep</td><td>Busy, Loose and Wander, each driving a fixed set of those dice. “custom” shows once you edit one by hand.</td></tr>
+      <tr><td>Role</td><td>a style picked once in Generate</td><td>Bass, Line, Arp, Pulse, Chords, Beat or Ambience on the card. The role switches on its rules.</td></tr>
+      <tr><td>Rules</td><td>none: knobs correct the output</td><td>stay in register, land on chord tones, small steps, room for the kick, share the bar. Each can be switched off.</td></tr>
+      <tr><td>Changes</td><td>Evolve, How much and Against in Deep</td><td>Holds, Evolves or Restless</td></tr>
+      <tr><td>Sound</td><td>tone, envelope (four sliders) and filter</td><td>Bright and Length over the same fields</td></tr>
+      <tr><td>FX</td><td>nine effects, about 49 settings</td><td>six characters with one Amount each, over the same effects</td></tr>
+      <tr><td>Change over time</td><td>Salt, Novelty, Rubato, Order, Arc and Mix move as separate cards. Novelty applies once.</td><td>one Novelty card, saved and applied on release. It shows what it set in each card, and marks a card you edited as Tuned.</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Both versions open the same saved song. Switching changes only the controls you see: a song sounds the same until you move a V3 control. Inside the app, use the Bloom V2 | V3 switch above the layer list to flip between them on the spot. V1 layers keep their own cards in both versions.</p>
+
+  <footer><a href="saw.html">‹ SAW</a></footer>
+</main>
+<script>
+  try {
+    var v = localStorage.getItem('bloomUI') === 'v3' ? 'V3' : 'V2';
+    document.getElementById('cur').textContent = 'Last used: Bloom ' + v;
+  } catch (e) {}
+</script>
+</body>
+</html>

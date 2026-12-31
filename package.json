@@ -9,6 +9,7 @@
     "desktop": "electron electron/main.cjs",
     "test:golden": "node test/golden-render.js",
     "samples": "node tools/import-samples.mjs",
+    "splice": "node tools/splice-sync.mjs",
     "radio": "node tools/add-radio-track.mjs",
     "desktop:build": "node tools/build-desktop.mjs",
     "test:bounce": "node test/bounce-parity.js",
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@electron/packager": "^18.3.6",
+    "compromise": "^14.19.0",
     "electron": "^33.4.11",
     "eslint": "^9.39.5",
     "puppeteer-core": "^25.3.0"

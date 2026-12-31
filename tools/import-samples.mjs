@@ -19,6 +19,18 @@
 // folder structure, and regenerates samples/manifest.json. deploy.sh already
 // ships ./samples, so anything imported here is live after the next deploy.
 //
+// DRUM KITS (2026-12-30). A folder becomes a KIT — one instrument whose drums sit on the
+// 12 notes C2–B2, exactly like the built-in TR-808 — when it is:
+//   • a sub-folder of a folder named `kits` (any depth):  <library>/kits/My Kit/kick.wav …
+//   • or any folder holding a `kit.json`
+// Its files are matched to drums by NAME (kick, snare, hat, open hat, clap, rim, tom, low
+// tom, high tom, crash/ride, cowbell, perc — the usual abbreviations too: bd, sd, hh, oh,
+// cp, rs, lt, ht…). A `kit.json` may name the kit and pin any drum to a file:
+//   { "name": "Basement 909", "drums": { "kick": "BD-long.wav", "hat": "HH 2.wav" } }
+// A drum the folder lacks is FILLED from its nearest relative (no clap → the snare), so
+// every kit plays on every lane; the report lists each kit's map and what was filled.
+// Kit ids are `kit-<folder slug>` — rename the folder and saved pieces lose the kit.
+//
 // IDS ARE STABLE AND MATTER. A project stores a voice as `sample:<id>`, so an id
 // that changes silently breaks every saved project using it. The id is derived
 // from the file's path relative to the source folder, which means: renaming or
@@ -49,12 +61,66 @@ const PREV_BY_FILE = (() => {
 const AUDIO = new Set(['.wav', '.mp3', '.ogg', '.oga', '.m4a', '.aac', '.flac', '.opus', '.webm']);
 const SKIP_UNSUPPORTED = new Set(['.aif', '.aiff', '.aifc', '.wma', '.alac', '.caf']);
 
+// THE DRUM TAG (2026-10-27) — written into the manifest as `drum: true|false` so the
+// app can FILTER drum hits out of a Sample layer's shelves without guessing at runtime
+// (the app's `_libraryDrum` word rule only answers for an entry carrying no tag). Wider
+// than DRUM_HIT_RE on purpose: that one decides loop-vs-tuned, this one names a family.
+// `--retag` stamps every untagged entry; `--tag <id> drum|hit|loop` corrects one by hand.
+const DRUM_TAG_RE = /(^|[^a-z])(kick|kik|bd|snare|snr|sd|hat|hh|hihat|clap|cp|tom|cymbal|cym|crash|ride|rim|rs|perc|percussion|shaker|cabasa|conga|bongo|cowbell|tamb|tambourine|drum|drums|808|909|break|beat)([^a-z]|$)/i;
+const isDrumName = (rel, name) => DRUM_TAG_RE.test((String(rel || '') + ' ' + String(name || '')).replace(/[_\-.\/]+/g, ' '));
+// The 12 slots, in the app's order (KIT_SLOTS in 04-instruments-samples.js).
+const KIT_NOTES = ['C2', 'C#2', 'D2', 'D#2', 'E2', 'F2', 'F#2', 'G2', 'G#2', 'A2', 'A#2', 'B2'];
+const KIT_DRUMS = ['kick', 'rim', 'snare', 'clap', 'hat', 'openhat', 'lowtom', 'tom', 'cowbell', 'crash', 'hightom', 'perc'];
+const DRUM_ALIAS = { ride: 'crash', cymbal: 'crash', closedhat: 'hat', hihat: 'hat', ohh: 'openhat', 'open hat': 'openhat', 'low tom': 'lowtom', 'high tom': 'hightom',
+  floortom: 'lowtom', midtom: 'tom', bassdrum: 'kick', sidestick: 'rim', rimshot: 'rim', shaker: 'perc', tambourine: 'perc' };
+// by name, most specific first (open hat before hat; low/high tom before tom)
+const DRUM_RX = [
+  ['openhat', /(open|^oh$|(^|[^a-z])oh([^a-z]|$)|ohh)/], ['hat', /(hat|(^|[^a-z])hh([^a-z]|$)|chh|hihat)/],
+  ['kick', /(kick|kik|(^|[^a-z])bd([^a-z]|$)|bass ?drum)/], ['snare', /(snare|snr|(^|[^a-z])sd([^a-z]|$))/],
+  ['clap', /(clap|(^|[^a-z])cp([^a-z]|$))/], ['rim', /(rim|side ?stick|(^|[^a-z])rs([^a-z]|$))/],
+  ['lowtom', /((low|lo|floor).*tom|tom.*(low|lo|floor)|(^|[^a-z])lt([^a-z]|$))/], ['hightom', /((high|hi).*tom|tom.*(high|hi)|(^|[^a-z])ht([^a-z]|$))/],
+  ['tom', /(tom|(^|[^a-z])mt([^a-z]|$))/], ['crash', /(crash|ride|cym|splash|china)/],
+  ['cowbell', /(cowbell|(^|[^a-z])cb([^a-z]|$)|bell)/], ['perc', /(perc|shaker|shk|tamb|conga|bongo|cabasa|clave|block|guiro|triangle|agogo)/]];
+// what stands in for a drum the folder lacks — nearest relatives first
+const DRUM_FILL = { kick: ['lowtom', 'tom'], rim: ['snare', 'clap', 'perc'], snare: ['clap', 'rim'], clap: ['snare', 'rim'], hat: ['openhat', 'perc', 'rim'],
+  openhat: ['hat', 'crash'], lowtom: ['tom', 'hightom', 'kick'], tom: ['lowtom', 'hightom'], cowbell: ['perc', 'rim', 'hat'], crash: ['openhat', 'hat'],
+  hightom: ['tom', 'lowtom'], perc: ['cowbell', 'rim', 'hat'] };
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
 const DRY = flag('--dry') || flag('-n');
 const PRUNE = flag('--prune');
 const YES = flag('--yes') || flag('-y');
 let src = argv.find(a => !a.startsWith('-'));
+
+// ---- --retag / --tag: the manifest's drum tags, no import --------------------
+// `npm run samples -- --retag`            stamp `drum` on every one-shot that has none
+// `npm run samples -- --tag <id> drum`    mark one entry a drum hit (also: hit | loop)
+if (flag('--retag') || flag('--tag')) {
+  const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
+  const list = Array.isArray(m) ? m : (m.samples || []);
+  const dim = (x) => `\x1b[2m${x}\x1b[0m`;
+  if (flag('--tag')) {
+    const i = argv.indexOf('--tag'), id = argv[i + 1], what = (argv[i + 2] || '').toLowerCase();
+    const e = list.find((x) => x.id === id || x.file === id || x.name === id);
+    if (!e || !/^(drum|hit|loop)$/.test(what)) { console.log('usage: --tag <id|file|name> drum|hit|loop'); process.exit(2); }
+    if (what === 'loop') { e.kind = 'loop'; delete e.rootNote; }                       // the drum tag stands: a drum loop is a drum
+    else { if (e.kind === 'loop') { e.kind = 'tuned'; e.rootNote = e.rootNote || 'C4'; delete e.bpm; } e.drum = (what === 'drum'); }
+    console.log(`${e.id}: ${e.kind}${e.drum ? ' · drum' : ' · recording'}` + (what === 'loop' ? '  (drum|hit changes the tag)' : ''));
+  } else {
+    let n = 0, d = 0;
+    list.forEach((e) => {
+      if (typeof e.drum === 'boolean') return;                 // a tag already set is left alone
+      e.drum = isDrumName(e.file || e.id, e.name); n++; if (e.drum) d++;
+    });
+    const drums = list.filter((e) => e.drum), recs = list.filter((e) => !e.drum);
+    console.log(`tagged ${n} untagged entr${n === 1 ? 'y' : 'ies'}: ${d} drum(s), ${n - d} recording(s).`);
+    console.log(`library: ${drums.length} drum(s) (${drums.filter((e) => e.kind === 'loop').length} loops) · ${recs.length} recording(s) (${recs.filter((e) => e.kind === 'loop').length} loops)`);
+    console.log(dim('  recordings: ' + recs.map((e) => e.name).join(', ')));
+    console.log(dim('  wrong one? npm run samples -- --tag "<name or id>" drum|hit|loop'));
+  }
+  if (!DRY) fs.writeFileSync(MANIFEST, JSON.stringify(Array.isArray(m) ? list : Object.assign(m, { samples: list }), null, 2) + '\n');
+  process.exit(0);
+}
 
 const c = { dim: s => `\x1b[2m${s}\x1b[0m`, b: s => `\x1b[1m${s}\x1b[0m`, g: s => `\x1b[32m${s}\x1b[0m`,
   y: s => `\x1b[33m${s}\x1b[0m`, r: s => `\x1b[31m${s}\x1b[0m`, c: s => `\x1b[36m${s}\x1b[0m` };
@@ -193,7 +259,11 @@ function bpmOf(rel) {
   const base = path.basename(rel).replace(/\.[^.]+$/, '');
   const withUnit = base.match(/(\d{2,3})\s*bpm/i);
   if (withUnit) { const v = +withUnit[1]; if (v >= 60 && v <= 200) return v; }
-  const cands = (base.match(/\d{2,3}/g) || []).map(Number).filter(v => v >= 60 && v <= 200);
+  // A number counts only as its OWN token ("_130_", "95 drum") or glued to a loop word
+  // ("drum125", "drm80", "beat90"). Glued to anything else it is a MODEL NUMBER — "kpr77",
+  // "dx7", "s900", "80SW1" — and reading it as a tempo filed every KPR-77 cymbal as a
+  // 77 bpm loop (2026-12-31), which hid them from the kit slots.
+  const cands = [...base.matchAll(/(^|[_\- ]|drum|drm|loop|beat|groove|break|perc|top|hat|bpm)(\d{2,3})(?=[_\- ]|$)/gi)].map(m => +m[2]).filter(v => v >= 60 && v <= 200);
   return cands.length ? cands[0] : null;
 }
 
@@ -268,7 +338,7 @@ const prettyName = (rel) => {
 
   // Build entries, resolving id collisions (two files can slug to one name).
   const changedList = [];
-  const entries = [], seen = new Map();
+  const entries = [], seen = new Map(), srcToDest = new Map();
   let added = 0, updated = 0, unchanged = 0, bytes = 0, guessed = 0;
   const kinds = {}, classified = [];
   for (const f of files) {
@@ -283,6 +353,7 @@ const prettyName = (rel) => {
     seen.set(id, f.rel);
 
     const destRel = INPLACE ? _inRel : (id + path.extname(f.rel).toLowerCase());
+    srcToDest.set(f.rel.split(path.sep).join('/'), destRel);
     const destAbs = path.join(DEST, destRel);
     // Re-copy only what actually changed, so re-running on a big library is
     // cheap. Size alone is NOT enough: an audio file edited in place — gain
@@ -327,6 +398,11 @@ const prettyName = (rel) => {
       if (!rn) guessed++;
       e.rootNote = rn || 'C4';
     }
+    // THE DRUM TAG, loops included (2026-10-27, user: the two "House" loop packs "are also
+    // drum packs"): a drum loop is a drum. A hand-set tag on a re-imported file survives;
+    // a new file is tagged by its path and name.
+    { const prev = PREV_BY_FILE.get(destRel);
+      e.drum = (prev && typeof prev.drum === 'boolean') ? prev.drum : isDrumName(destRel, e.name); }
     entries.push(e);
   }
 
@@ -379,10 +455,29 @@ const prettyName = (rel) => {
     }
   }
 
+  // ---- DRUM KITS (see the header) ------------------------------------------
+  const kits = buildKits(src, files, srcToDest);
+  // kits from an EARLIER import (another source folder) are kept while their files still exist
+  let prevKits = [];
+  try { const pm = JSON.parse(fs.readFileSync(MANIFEST, 'utf8')); prevKits = Array.isArray(pm.kits) ? pm.kits : []; } catch (e) {}
+  const kitIds = new Set(kits.map(k => k.id));
+  prevKits.forEach(k => { if (!kitIds.has(k.id) && Object.values(k.slots || {}).every(f => fs.existsSync(path.join(DEST, f)))) kits.push(k); });
+  kits.sort((a, b) => a.id.localeCompare(b.id));
+  if (kits.length) {
+    console.log(c.b('Drum kits') + '   ' + kits.length);
+    kits.forEach(k => {
+      if (!k._report) { console.log(c.dim('    ' + k.name + '  (kept from an earlier import)')); return; }
+      console.log('    ' + c.b(k.name) + c.dim('  →  ' + k.id));
+      k._report.forEach(r => console.log(c.dim('      ' + r)));
+    });
+    console.log('');
+  }
+  kits.forEach(k => { delete k._report; });
+
   entries.sort((a, b) => a.id.localeCompare(b.id));
   if (!DRY) {
     fs.mkdirSync(DEST, { recursive: true });
-    fs.writeFileSync(MANIFEST, JSON.stringify({ samples: entries }, null, 2) + '\n');
+    fs.writeFileSync(MANIFEST, JSON.stringify(kits.length ? { samples: entries, kits } : { samples: entries }, null, 2) + '\n');
   }
 
   // ---- report ------------------------------------------------------------
@@ -420,6 +515,61 @@ const prettyName = (rel) => {
 
 // Content compare, for the "same size, newer mtime" case. Streams in chunks so a
 // long sample is not held in memory twice.
+// ---- DRUM KITS ------------------------------------------------------------
+function buildKits(src, files, srcToDest) {
+  const all = files.map(f => f.rel.split(path.sep).join('/'));
+  const dirs = new Map();   // kit dir (source-relative) → [file rel]
+  const srcIsKits = /^kits?$/i.test(path.basename(src));
+  all.forEach(rel => {
+    const seg = rel.split('/');
+    let dir = null;
+    const ki = seg.findIndex((s, i) => i < seg.length - 2 && /^kits?$/i.test(s));
+    if (ki >= 0) dir = seg.slice(0, ki + 2).join('/');
+    else if (srcIsKits && seg.length >= 2) dir = seg[0];
+    if (dir) { if (!dirs.has(dir)) dirs.set(dir, []); dirs.get(dir).push(rel); }
+  });
+  // any folder holding a kit.json
+  (function walkJson(d, rel) {
+    let items = []; try { items = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+    if (items.some(x => x.isFile() && x.name.toLowerCase() === 'kit.json')) {
+      const r = rel || '.'; if (!dirs.has(r)) dirs.set(r, all.filter(a => (rel ? a.startsWith(rel + '/') : !a.includes('/'))));
+    }
+    items.filter(x => x.isDirectory() && !x.name.startsWith('.')).forEach(x => walkJson(path.join(d, x.name), rel ? rel + '/' + x.name : x.name));
+  })(src, '');
+  const out = [];
+  dirs.forEach((rels, dir) => {
+    let spec = {}; try { spec = JSON.parse(fs.readFileSync(path.join(src, dir === '.' ? '' : dir, 'kit.json'), 'utf8')); } catch (e) {}
+    const name = spec.name || path.basename(dir === '.' ? src : dir);
+    const pinned = {};
+    Object.keys(spec.drums || {}).forEach(k => {
+      const key = DRUM_ALIAS[k.toLowerCase()] || k.toLowerCase().replace(/[^a-z]/g, '');
+      const want = String(spec.drums[k]); const hit = rels.find(r => r.split('/').pop() === want || r.endsWith('/' + want) || r === want);
+      if (KIT_DRUMS.includes(key) && hit) pinned[key] = hit;
+    });
+    const used = new Set(Object.values(pinned)), map = Object.assign({}, pinned), report = [];
+    const base = (r) => r.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase().replace(/[_\-.]+/g, ' ');
+    DRUM_RX.forEach(([drum, rx]) => {
+      if (map[drum]) return;
+      const cands = rels.filter(r => !used.has(r) && rx.test(base(r)) && !(drum === 'hat' && /open/.test(base(r)))).sort((a, b) => base(a).length - base(b).length || a.localeCompare(b));
+      if (cands.length) { map[drum] = cands[0]; used.add(cands[0]); }
+    });
+    const found = Object.keys(map).length;
+    if (!found) return;   // a folder under kits/ with nothing drum-named is not a kit
+    const filled = {};
+    KIT_DRUMS.forEach(d => { if (map[d]) return; const from = (DRUM_FILL[d] || []).find(x => map[x]); if (from) { map[d] = map[from]; filled[d] = from; } });
+    // anything still empty takes the first drum the kit has (a lane must never fall silent)
+    const any = KIT_DRUMS.find(d => map[d] && !filled[d]);
+    KIT_DRUMS.forEach(d => { if (!map[d] && any) { map[d] = map[any]; filled[d] = any; } });
+    const slots = {};
+    KIT_DRUMS.forEach((d, i) => { if (map[d]) slots[KIT_NOTES[i]] = srcToDest.get(map[d]) || map[d]; });
+    KIT_DRUMS.forEach((d) => report.push(d.padEnd(8) + (filled[d] ? '← ' + filled[d] + ' (none in the folder)' : map[d].split('/').pop()) + (pinned[d] ? '  (kit.json)' : '')));
+    const extra = rels.filter(r => !used.has(r));
+    if (extra.length) report.push('unused   ' + extra.map(r => r.split('/').pop()).slice(0, 6).join(', ') + (extra.length > 6 ? ' …' : ''));
+    out.push({ id: 'kit-' + slug(path.basename(dir === '.' ? src : dir)), name, slots, _report: report });
+  });
+  return out;
+}
+
 function sameBytes(a, b) {
   let fa = null, fb = null;
   try {

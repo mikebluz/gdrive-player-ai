@@ -90,6 +90,9 @@ class BlobCache {
         } catch {}
     }
 
+    // null when the store cannot be READ — distinct from [] (an empty store). The
+    // downloads reconcile deletes what keys() does not list, so "unreadable" must
+    // never look like "empty".
     async keys() {
         try {
             const db = await this._open();
@@ -99,7 +102,7 @@ class BlobCache {
                 req.onsuccess = () => resolve(req.result || []);
                 req.onerror = () => reject(req.error);
             });
-        } catch { return []; }
+        } catch { return null; }
     }
 
     async clear() {

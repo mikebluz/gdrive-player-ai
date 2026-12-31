@@ -29,6 +29,13 @@
 //!            swept 200 Hz·2^(3·fenv), fenv .01/.3/.3/2, note ADSR — kind 2's
 //!            topology with a saw (added 2026-09-29: it was the one node-only
 //!            voice in a measured project, ~50 WebAudio nodes per note)
+//!  16 analog (PROTOTYPE, 2026-12-05) — NOT a Tone match, a quality voice:
+//!            two drifting polyBLEP saws (per-voice static detune 3-8 cents,
+//!            shared slow drift ±2.2 c) → 4-pole ZDF ladder (Zavalishin TPT,
+//!            solved per sample) with a soft-saturated feedback loop and
+//!            passband compensation, env-swept. p0 < 1: brightness 0..1 at the
+//!            global resonance (ANALOG_K); p0 ≥ 1: floor = round(k·10)+1 (this
+//!            voice's own resonance), fract = brightness.
 //!
 //! Every kind's depth/resonance is CALIBRATED against recorded Tone output
 //! (see CAL / BASS_Q and the voice-ab harness) — matching the sound projects
@@ -215,8 +222,8 @@ const DESIGN_Q_SCALE: f32 = 0.4;
 // xylo 0.3, am 0.3, pad 0.3, duo 1.6 (static-cutoff scaler: 2500·1.6 =
 // 4 kHz matched the recorded rolloff within 1 dB/partial) — each vs its
 // recorded Tone spectrum. Indices 8+ unused-by-depth kinds default 1.
-static mut CAL: [f32; 16] = [1.0, 0.25, 1.0, 0.25, 0.3, 0.3, 0.3, 1.6,
-                             1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0, 1.0];
+static mut CAL: [f32; 17] = [1.0, 0.25, 1.0, 0.25, 0.3, 0.3, 0.3, 1.6,
+                             1.0, 1.0, 0.25, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
 // Per-kind OUTPUT GAIN, swept against recorded Tone levels (corrected pan
 // law): FM/AM family 0.32; duo 1.9; noise 0.5 (pink/brown carry an extra
 // 0.82 colour factor in-render); kick 0.85; metal 0.5 (NO Tone reference —
@@ -225,17 +232,24 @@ static mut CAL: [f32; 16] = [1.0, 0.25, 1.0, 0.25, 0.3, 0.3, 0.3, 1.6,
 // be musical rather than matched); pluck 1.0; wavetable 1.4.
 // mono (15) 0.82: measured 1.4-2.0 dB hot against the recorded MonoSynth across
 // four cases (test/calib-mono.js), everything else within 0.6 dB once aligned.
-static mut GAIN: [f32; 16] = [1.0, 0.32, 1.0, 0.32, 0.32, 0.32, 0.32, 1.9,
-                              0.5, 0.85, 0.5, 1.0, 1.4, 1.0, 1.0, 0.82];
+// analog (16) 2.8: level-matched to mono by RMS at 110/440 Hz (measured 8-12 dB low at 0.9).
+static mut GAIN: [f32; 17] = [1.0, 0.32, 1.0, 0.32, 0.32, 0.32, 0.32, 1.9,
+                              0.5, 0.85, 0.5, 1.0, 1.4, 1.0, 1.0, 0.82, 2.8];
+// analog (16): ladder resonance k (0..4, self-oscillation at 4) — a live A/B knob
+static mut ANALOG_K: f32 = 2.4;
+#[no_mangle]
+pub extern "C" fn set_analog_res(k: f32) {
+    unsafe { ANALOG_K = k.clamp(0.0, 3.9) }
+}
 
 #[no_mangle]
 pub extern "C" fn set_kind_cal(kind: u32, k: f32) {
-    unsafe { CAL[(kind as usize).min(15)] = k.clamp(0.01, 4.0) }
+    unsafe { CAL[(kind as usize).min(16)] = k.clamp(0.01, 4.0) }
 }
 
 #[no_mangle]
 pub extern "C" fn set_kind_gain(kind: u32, g: f32) {
-    unsafe { GAIN[(kind as usize).min(15)] = g.clamp(0.05, 4.0) }
+    unsafe { GAIN[(kind as usize).min(16)] = g.clamp(0.05, 4.0) }
 }
 
 // Back-compat alias used by the fm harness.
@@ -409,8 +423,8 @@ pub extern "C" fn note(
             (ang.cos(), ang.sin())
         };
         let vel = vel.clamp(0.0, 1.0);
-        let cal = CAL[(kind as usize).min(15)];
-        let out_gain = GAIN[(kind as usize).min(15)];
+        let cal = CAL[(kind as usize).min(16)];
+        let out_gain = GAIN[(kind as usize).min(16)];
         // per-kind synth params (see the header table)
         let (harm, idx, mod_sine, me, amp_fixed): (f32, f32, bool, [f32; 4], Option<[f32; 4]>) =
             match kind {
@@ -516,6 +530,27 @@ pub extern "C" fn note(
             v.fs[0] = 0.0;          // damping filter state
             v.fs[1] = 0.0;          // read/write position
         }
+        // analog: per-voice character drawn from the voice seed — static detune
+        // of the two saws (±3..8 cents, slightly asymmetric), free-running start
+        // phases (no two notes alike), and a slow drift rate/phase.
+        if kind == 16 {
+            let mut seed = v.aux0 ^ 0x51ED_270B;
+            let det = 3.0 + 5.0 * (xorshift(&mut seed) * 0.5 + 0.5);
+            v.fs[4] = exp2f(det / 1200.0);
+            v.fs[5] = exp2f(-det * 0.85 / 1200.0);
+            v.ph_c = xorshift(&mut seed) * 0.5 + 0.5;
+            v.ph_m = xorshift(&mut seed) * 0.5 + 0.5;
+            v.fc_a = [0.17 + 0.26 * (xorshift(&mut seed) * 0.5 + 0.5), TAU * (xorshift(&mut seed) * 0.5 + 0.5)];
+            v.fc_n = 0;
+            // per-voice resonance packed into p0 (see the header); idx is unused by kind 16
+            if p0 >= 1.0 {
+                let fl = p0.floor();
+                v.idx = ((fl - 1.0) / 10.0).clamp(0.0, 3.9) + 1.0;   // +1: 0 = "use ANALOG_K"
+                v.p0 = p0 - fl;
+            } else {
+                v.idx = 0.0;
+            }
+        }
     }
 }
 
@@ -565,7 +600,7 @@ pub extern "C" fn note_ex(
             v.d_ringratio = q[15].clamp(0.25, 8.0);
         }
         if q[16] >= 0.0 { v.harm = q[16]; }
-        if q[17] >= 0.0 { v.idx = q[17] * CAL[(kind as usize).min(15)] * v.vel; }
+        if q[17] >= 0.0 { v.idx = q[17] * CAL[(kind as usize).min(16)] * v.vel; }
         if flags & 32 != 0 {
             v.d_lshape = [q[18] as i32, q[20] as i32];
             v.d_lrate = [q[19].max(0.01), q[21].max(0.01)];
@@ -741,6 +776,12 @@ fn poly_blep(t: f32, dt: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// Cheap tanh-like soft clipper (Padé), exact ±1 beyond |x| = 3.
+#[inline(always)]
+fn soft_clip(x: f32) -> f32 {
+    if x > 3.0 { 1.0 } else if x < -3.0 { -1.0 } else { x * (27.0 + x * x) / (27.0 + 9.0 * x * x) }
 }
 
 #[inline(always)]
@@ -996,7 +1037,7 @@ pub extern "C" fn process(t_block: f64, frames: u32) {
                 if v.m_n == 0 { v.m_n = 16; }
                 v.m_n -= 1;
                 // ---- modulation envelope (FM/AM kinds) --------------------
-                let me = if v.kind == 0 || v.kind == 2 || v.kind == 15 {
+                let me = if v.kind == 0 || v.kind == 2 || v.kind == 15 || v.kind == 16 {
                     0.0
                 } else {
                     let held = adsr_held(tn, v.me_a, v.me_d, v.me_s);
@@ -1093,6 +1134,53 @@ pub extern "C" fn process(t_block: f64, frames: u32) {
                         v.fs[5] = v.fs[4]; v.fs[4] = y1;
                         v.fs[7] = v.fs[6]; v.fs[6] = y2;
                         y2
+                    }
+                    16 => {
+                        // analog — see the header. Control rate (16 frames): the
+                        // filter envelope → ladder cutoff, and the drift.
+                        if v.fc_n == 0 {
+                            let held = adsr_held(tn, 0.004, 0.45, 0.35);
+                            let fe = if v.stage == Stage::Released {
+                                let tr = (t - v.t_rel) as f32;
+                                held * (-6.9 * (tr / 0.6).min(1.0)).exp()
+                            } else { held };
+                            let bright = v.p0.clamp(0.0, 1.0);
+                            let base = 90.0 * exp2f(5.5 * bright);          // ~90 Hz .. ~4 kHz
+                            let oct = 3.2 * (0.55 + 0.45 * v.vel);           // velocity opens it
+                            let fc = (base * exp2f(oct * fe)).clamp(30.0, 0.45 * SR);
+                            let g = (core::f32::consts::PI * fc / SR).tan();
+                            v.fc_b[0] = g / (1.0 + g);                       // TPT one-pole G
+                            v.fc_b[1] = if v.idx >= 1.0 { v.idx - 1.0 } else { ANALOG_K };
+                            let dr = (v.fc_a[1] + TAU * v.fc_a[0] * tn).sin() * 2.2;
+                            v.fc_b[2] = exp2f(dr / 1200.0);                  // drift ratio
+                            v.fc_n = 16;
+                        }
+                        v.fc_n -= 1;
+                        let inc = inc_c * v.fc_b[2];
+                        let (i1, i2) = (inc * v.fs[4], inc * v.fs[5]);
+                        v.ph_c += i1; if v.ph_c >= 1.0 { v.ph_c -= 1.0; }
+                        v.ph_m += i2; if v.ph_m >= 1.0 { v.ph_m -= 1.0; }
+                        let osc = 0.5 * (saw_blep(v.ph_c, i1) + saw_blep(v.ph_m, i2));
+                        // 4-pole ZDF ladder: y4 = G⁴x + σ, σ from the four states;
+                        // solve the feedback linearly, then SATURATE the loop input
+                        // (resonance compresses and growls instead of whistling).
+                        // Input ×(1 + k/2) compensates the ladder's passband loss.
+                        let gg = v.fc_b[0];
+                        let k = v.fc_b[1];
+                        let one = 1.0 - gg;
+                        let g2 = gg * gg;
+                        let sig = g2 * gg * one * v.fs[0] + g2 * one * v.fs[1] + gg * one * v.fs[2] + one * v.fs[3];
+                        let g4 = g2 * g2;
+                        let drive = osc * (1.0 + 0.5 * k);
+                        let y_est = (g4 * drive + sig) / (1.0 + k * g4);
+                        let mut u = soft_clip(drive - k * y_est);
+                        for st in 0..4 {
+                            let vv = (u - v.fs[st]) * gg;
+                            let y = vv + v.fs[st];
+                            v.fs[st] = y + vv;
+                            u = y;
+                        }
+                        soft_clip(u * 1.3) * 0.8
                     }
                     7 => {
                         // duo: sine@f + polyBLEP saw@1.5f through a STATIC,

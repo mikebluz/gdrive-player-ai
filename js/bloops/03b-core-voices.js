@@ -49,6 +49,18 @@
         // degenerate to a plain saw at ratio·f). Design patches override
         // ratio/sweep via osc.harmonicity/modIndex (dp[16]/dp[17]).
         if (type === 'sync') return { kind: 14, p0: 2.5 };
+        // ANALOG (core kind 16, Lessen prototype 2026-12-05): drifting saws → ZDF ladder.
+        // p0 = brightness (base cutoff ~90 Hz..4 kHz). Not in Bloops' SOUNDS / picker lists —
+        // those feed seeded random tone draws; Lessen offers it from its own list.
+        // `analog~b0.62k3.1` = this layer's own brightness and resonance (Lessen): packed into p0 as
+        // floor = round(k·10)+1, fract = brightness — p0 < 1 keeps the core's default resonance
+        if (type === 'analog') return { kind: 16, p0: 0.55 };
+        if (type.indexOf('analog~') === 0) {
+          const m = /^analog~b([\d.]+)k([\d.]+)$/.exec(type);
+          if (!m) return { kind: 16, p0: 0.55 };
+          const bri = Math.max(0, Math.min(0.99, +m[1])), k = Math.max(0, Math.min(3.9, +m[2]));
+          return { kind: 16, p0: Math.round(k * 10) + 1 + bri };
+        }
         return (type in KINDS) ? { kind: KINDS[type], p0: 0 } : null;
       }
 
@@ -511,6 +523,8 @@
         // Per-voice kill switch for the newest kind — `bloopsCoreMono(false)`
         // sends `mono` back to Tone's MonoSynth, for an A/B or a retreat.
         if (kf.kind === 15) { try { if (localStorage.getItem('bloopsCoreMono') === '0') return false; } catch (e) {} }
+        // …and the same for the analog prototype: `localStorage.bloopsCoreAnalog = '0'` → Tone stand-in
+        if (kf.kind === 16) { try { if (localStorage.getItem('bloopsCoreAnalog') === '0') return false; } catch (e) {} }
         if (type === 'wavetable' && (p.wtPosition != null || p.wavetableMix)) return false; // design wavetable → node engine
         if (_hasDesign(p)) {
           // RETREAT LIFTED (2026-07-16): design notes render in the core again

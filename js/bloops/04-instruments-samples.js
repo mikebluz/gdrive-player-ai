@@ -21,6 +21,48 @@
     // NOT lazy: the `grain` buffer (one file, and its whole reason for existing
     // is that per-note GrainPlayers find a cached buffer) and anything imported
     // into IndexedDB (already local — there is no fetch to defer).
+    // ── DRUM KITS: LINKED, LOADED GENTLY (2026-12-06) ────────────────────────
+    // The 13 kits link to tidalcycles/Dirt-Samples. jsDelivr cannot serve that repo
+    // (~174 MB, over its GitHub size limit — measured: every kit had files refused
+    // with 403/400, so kits played with silent pieces), and GitHub raw 429s a BURST
+    // (why the kits moved to jsDelivr: the boot fanned out ~138 fetches at once). So
+    // kits fetch from GitHub raw through ONE queue, two files at a time, with one
+    // retry after a pause. A kit's sampler starts empty and fills as files arrive;
+    // its `loaded` reads true only when every queued file has finished (arrived, or
+    // failed twice), so a waiting Play is honest and never waits for ever.
+    const _KIT_JSDELIVR = 'https://cdn.jsdelivr.net/gh/tidalcycles/dirt-samples@master/';
+    const _KIT_RAW = 'https://raw.githubusercontent.com/tidalcycles/Dirt-Samples/master/';
+    const _kitQ = { list: [], active: 0, MAX: 2 };
+    function _kitPump() {
+      while (_kitQ.active < _kitQ.MAX && _kitQ.list.length) {
+        const job = _kitQ.list.shift();
+        _kitQ.active++;
+        let settled = false;
+        const done = (ok) => {
+          if (settled) return; settled = true;
+          _kitQ.active--;
+          if (!ok && !job.retried) { job.retried = true; setTimeout(() => { _kitQ.list.push(job); _kitPump(); }, 1500); }
+          else job.finish(ok);
+          _kitPump();
+        };
+        try {
+          Tone.ToneAudioBuffer.fromUrl(job.url).then((buf) => {
+            try { job.sampler.add(job.note, buf); done(true); } catch (e) { done(false); }
+          }, () => done(false));
+        } catch (e) { done(false); }
+      }
+    }
+    function _kitBuildSampler(inst) {
+      const s = new Tone.Sampler({ release: 1 });
+      let pending = 0;
+      Object.keys(inst.urls || {}).forEach((note) => {
+        pending++;
+        _kitQ.list.push({ sampler: s, note, url: inst.baseUrl + encodeURI(inst.urls[note]), finish: (ok) => { pending--; if (!ok) console.warn('[samples] kit file unavailable:', inst.urls[note]); } });
+      });
+      try { Object.defineProperty(s, 'loaded', { configurable: true, get() { return pending === 0; } }); } catch (e) {}
+      _kitPump();
+      return s;
+    }
     function _defineLazySampler(entry, build) {
       let built = null, tried = false;
       Object.defineProperty(entry, 'sampler', {
@@ -1546,25 +1588,90 @@
         },
       },
     ];
+    // ── WHICH SHELF A SAMPLE SITS ON (2026-10-27, user: "the pick a recording dropdown
+    // is unwieldy, it needs subdivisions") ──────────────────────────────────────
+    // Every registered sample carries a `group` the pickers shelve it under. A GM voice
+    // takes its General MIDI family from the MusyngKite folder name in its URL — the
+    // program index, not a guess from the label; a drum kit is a kit; the tonejs-
+    // instruments handful is named by id; the shipped library goes by its folder
+    // (nature, or the pack it came from); your own imports are yours.
+    const _GM_NAMES = ['acoustic_grand_piano', 'bright_acoustic_piano', 'electric_grand_piano', 'honkytonk_piano', 'electric_piano_1', 'electric_piano_2', 'harpsichord', 'clavinet',
+      'celesta', 'glockenspiel', 'music_box', 'vibraphone', 'marimba', 'xylophone', 'tubular_bells', 'dulcimer',
+      'drawbar_organ', 'percussive_organ', 'rock_organ', 'church_organ', 'reed_organ', 'accordion', 'harmonica', 'tango_accordion',
+      'acoustic_guitar_nylon', 'acoustic_guitar_steel', 'electric_guitar_jazz', 'electric_guitar_clean', 'electric_guitar_muted', 'overdriven_guitar', 'distortion_guitar', 'guitar_harmonics',
+      'acoustic_bass', 'electric_bass_finger', 'electric_bass_pick', 'fretless_bass', 'slap_bass_1', 'slap_bass_2', 'synth_bass_1', 'synth_bass_2',
+      'violin', 'viola', 'cello', 'contrabass', 'tremolo_strings', 'pizzicato_strings', 'orchestral_harp', 'timpani',
+      'string_ensemble_1', 'string_ensemble_2', 'synth_strings_1', 'synth_strings_2', 'choir_aahs', 'voice_oohs', 'synth_choir', 'orchestra_hit',
+      'trumpet', 'trombone', 'tuba', 'muted_trumpet', 'french_horn', 'brass_section', 'synth_brass_1', 'synth_brass_2',
+      'soprano_sax', 'alto_sax', 'tenor_sax', 'baritone_sax', 'oboe', 'english_horn', 'bassoon', 'clarinet',
+      'piccolo', 'flute', 'recorder', 'pan_flute', 'blown_bottle', 'shakuhachi', 'whistle', 'ocarina',
+      'lead_1_square', 'lead_2_sawtooth', 'lead_3_calliope', 'lead_4_chiff', 'lead_5_charang', 'lead_6_voice', 'lead_7_fifths', 'lead_8_bass__lead',
+      'pad_1_new_age', 'pad_2_warm', 'pad_3_polysynth', 'pad_4_choir', 'pad_5_bowed', 'pad_6_metallic', 'pad_7_halo', 'pad_8_sweep',
+      'fx_1_rain', 'fx_2_soundtrack', 'fx_3_crystal', 'fx_4_atmosphere', 'fx_5_brightness', 'fx_6_goblins', 'fx_7_echoes', 'fx_8_scifi',
+      'sitar', 'banjo', 'shamisen', 'koto', 'kalimba', 'bagpipe', 'fiddle', 'shanai',
+      'tinkle_bell', 'agogo', 'steel_drums', 'woodblock', 'taiko_drum', 'melodic_tom', 'synth_drum', 'reverse_cymbal',
+      'guitar_fret_noise', 'breath_noise', 'seashore', 'bird_tweet', 'telephone_ring', 'helicopter', 'applause', 'gunshot'];
+    const _GM_FAMILIES = ['Keys', 'Mallets & bells', 'Organ', 'Guitar', 'Bass', 'Strings', 'Ensemble & choir', 'Brass', 'Reeds', 'Pipes & flutes', 'Synth lead', 'Synth pad', 'Synth FX', 'World', 'Percussive', 'Sound effects'];
+    const _TONEJS_FAMILY = { piano: 'Keys', organ: 'Organ', harmonium: 'Organ', guitar: 'Guitar', eguitar: 'Guitar', violin: 'Strings', cello: 'Strings', flute: 'Pipes & flutes' };
+    // ── THE TWO KINDS OF SAMPLE, ONE RULE (2026-10-27, user: "untangle the two core
+    // types of samples: pitched samples (piano, etc.) and strict audio samples, like an
+    // imported clip of audio") ─────────────────────────────────────────────────
+    // An INSTRUMENT is a sampled voice you play notes on — the remote sets (a piano
+    // across octaves, a GM voice, a drum kit across its row) and Grain. A CLIP is a
+    // piece of audio as recorded — the shipped library's files, your imports, a spoken
+    // render — played whole, sliced, or triggered on hits. The SOURCE decides, not the
+    // file: a one-shot kick from a pack is a clip (a file), a kit is an instrument (a
+    // row of them). Pitched layers choose from instruments; the Sample layer from clips.
+    // Read METADATA only — never `.sampler` (the lazy-getter trap).
+    function sampleIsClip(info) {
+      return !!info && !info.remote && !info.drumKit && info.kind !== 'grain';
+    }
+    try { window.sampleIsClip = sampleIsClip; } catch (e) {}
+    function _remoteGroup(inst) {
+      if (inst.drumKit) return 'Drum kits';
+      const m = /(?:MusyngKite|FluidR3_GM)\/([a-z0-9_]+)-mp3\//.exec(inst.baseUrl || '');   // the FluidR3 set uses the same GM names
+      if (m) { const i = _GM_NAMES.indexOf(m[1]); if (i >= 0) return _GM_FAMILIES[i >> 3]; }
+      return _TONEJS_FAMILY[inst.id] || 'Instruments';
+    }
+    // IS THIS CLIP A DRUM HIT? (2026-10-27, user: "some of these Recording shelves are imported
+    // drum samples, how can we filter those") — read off the path and the name, which is all a
+    // pack tells us: its folders are the vocabulary (kick, snare, closed_hat, claps, toms,
+    // drum_hits …). One word list, so the picker's filter and any future shelf agree.
+    const _DRUM_WORDS = /(^|[^a-z])(kick|kik|bd|snare|snr|sd|hat|hh|hihat|clap|cp|tom|cymbal|cym|crash|ride|rim|rs|perc|percussion|shaker|cabasa|conga|bongo|cowbell|tamb|tambourine|drum|drums|808|909|break|beat)([^a-z]|$)/i;
+    function _libraryDrum(id, name) {
+      const s = String(id || '').replace(/[_\-.]+/g, ' ') + ' ' + String(name || '').replace(/[_\-.]+/g, ' ');
+      return _DRUM_WORDS.test(s);
+    }
+    try { window.sampleIsDrumWord = (s) => _DRUM_WORDS.test(String(s || '').replace(/[_\-.]+/g, ' ')); } catch (e) {}
+    // the shipped library: `sounds/nature/…` is Nature, `sounds/packs/<Pack>/…` is the pack
+    function _libraryGroup(id) {
+      const p = String(id || '').split('/');
+      if (p[0] !== 'sounds') return 'Library';
+      if (p[1] === 'packs' && p[2]) return p[2].replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return p[1] ? p[1].charAt(0).toUpperCase() + p[1].slice(1) : 'Library';
+    }
     function loadRemoteInstruments() {
       REMOTE_INSTRUMENTS.forEach(inst => {
         if (sampleSamplers.has(inst.id)) return;
         try {
+          // drum kits link to GitHub raw through the gentle queue (see _kitBuildSampler)
+          if (inst.drumKit && typeof inst.baseUrl === 'string') inst = Object.assign({}, inst, { baseUrl: inst.baseUrl.replace(_KIT_JSDELIVR, _KIT_RAW) });
           const entry = {
             name: inst.label,
             rootNote: 'C4',
             remote: true,
             drumKit: !!inst.drumKit,
+            group: _remoteGroup(inst),
             urls: inst.urls,
             baseUrl: inst.baseUrl,
           };
           // REGISTERED, not loaded: the entry appears in every picker and every
           // metadata read (name / drumKit / urls) without a byte being fetched.
-          _defineLazySampler(entry, () => new Tone.Sampler({
+          _defineLazySampler(entry, () => (inst.drumKit ? _kitBuildSampler(inst) : new Tone.Sampler({
             urls: inst.urls,
             baseUrl: inst.baseUrl,
             release: 1,
-          }).connect(globalSendTap));
+          })).connect(globalSendTap));
           sampleSamplers.set(inst.id, entry);
         } catch (e) {
           console.warn('Failed to register remote instrument', inst.id, e);
@@ -1584,6 +1691,7 @@
           sampleSamplers.set('grain', {
             kind: 'grain',
             name: 'Grain',
+            group: 'Textures',
             buffer,
             // Salamander A4 sample → 440 Hz at native playback rate.
             // Used to compute detune so other pitches play in tune.
@@ -1628,6 +1736,10 @@
               rootNote,
               kind,
               kindExplicit,
+              group: _libraryGroup(s.id),
+              // the manifest's own tag wins (the importer stamps it; `npm run samples -- --tag`
+              // corrects one); the word rule only answers for an entry that carries none
+              drum: Object.prototype.hasOwnProperty.call(s, 'drum') ? !!s.drum : _libraryDrum(s.id, s.name),   // loops too: a drum loop is a drum
               loop: isLoop,
               bpm: Number.isFinite(s.bpm) ? s.bpm : null,
               seconds: Number.isFinite(s.seconds) ? s.seconds : null,
@@ -1643,6 +1755,20 @@
           } catch (e) {
             console.warn('Failed to register sample', s.id, e);
           }
+        });
+        // 🥁 LIBRARY KITS (2026-12-30) — `kits: [{id, name, slots: {C2: file, …}}]`, written
+        // by `npm run samples` from a folder under `kits/` (see the importer's header). A
+        // kit like the built-ins: 12 drums on C2–B2, every slot filled by the importer.
+        const kitList = Array.isArray(data?.kits) ? data.kits : [];
+        kitList.forEach((k) => {
+          try {
+            if (!k || !k.id || !k.slots || sampleSamplers.has(k.id)) return;
+            const urls = {}; Object.keys(k.slots).forEach((n) => { if (k.slots[n]) urls[n] = k.slots[n]; });
+            if (!Object.keys(urls).length) return;
+            const entry = { name: k.name || k.id, drumKit: true, kind: 'kit', kindExplicit: true, libraryKit: true, urls, baseUrl: 'samples/' };
+            _defineLazySampler(entry, () => new Tone.Sampler({ urls, release: 1, baseUrl: 'samples/' }).connect(globalSendTap));
+            sampleSamplers.set(k.id, entry);
+          } catch (e) { console.warn('Failed to register kit', k && k.id, e); }
         });
       } catch (e) {
         // No manifest, malformed JSON, or offline — just skip samples silently.
@@ -1723,6 +1849,8 @@
               rootNote,
               tuneCents,
               imported: true,
+              group: 'Your recordings',
+              drum: _libraryDrum(rec.id, rec.name),
               kind: _kind,
               kindExplicit: _kindEx,
               loop: _kind === 'loop',
@@ -2236,7 +2364,8 @@
       const low = String(nameOrPath || '').toLowerCase();
       const bpm = (function () {
         const u = low.match(/(\d{2,3})\s*bpm/); if (u) { const v = +u[1]; if (v >= 60 && v <= 200) return v; }
-        const c = (low.match(/\d{2,3}/g) || []).map(Number).filter(v => v >= 60 && v <= 200);
+        // its own token or glued to a loop word only — "kpr77" / "dx7" are model numbers, not tempos (same rule as tools/import-samples.mjs)
+        const c = [...low.matchAll(/(^|[_\- ]|drum|drm|loop|beat|groove|break|perc|top|hat|bpm)(\d{2,3})(?=[_\- ]|$)/g)].map(m => +m[2]).filter(v => v >= 60 && v <= 200);
         return c.length ? c[0] : null;
       })();
       const oneShot = /one[_ \-]?shot|oneshot|drum[_ \-]?hit/.test(low);
@@ -3828,6 +3957,14 @@
           filterEnvelope: { attack: 0.01, decay: 0.3, sustain: 0.3, release: 2,
                             baseFrequency: 200, octaves: 3 },
         }).connect(chainHead);
+      } else if (type === 'analog' || String(type).indexOf('analog~') === 0) {
+        // ANALOG (Lessen prototype, 2026-12-05): its real voice is core kind 16 (drifting saws →
+        // ZDF ladder). This is only the cold-start / offline stand-in — detuned saws, 24 dB LP.
+        synth = new Tone.MonoSynth({
+          oscillator: { type: 'fatsawtooth', count: 2, spread: 11 }, envelope: env,
+          filter: { Q: 3, type: 'lowpass', rolloff: -24 },
+          filterEnvelope: { attack: 0.004, decay: 0.45, sustain: 0.35, release: 0.6, baseFrequency: 600, octaves: 3 },
+        }).connect(chainHead);
       } else if (type === 'bass') {
         synth = new Tone.MonoSynth({
           oscillator: { type: 'square' }, envelope: env,
@@ -5257,6 +5394,13 @@
             baseFrequency: 200, octaves: 3,
           },
           filter: { Q: 6, type: 'lowpass', rolloff: -24 },
+        }).connect(chainHead);
+      } else if (type === 'analog' || String(type).indexOf('analog~') === 0) {
+        // ANALOG stand-in (see the live builder's note): core kind 16 is the real voice
+        synth = new Tone.MonoSynth({
+          oscillator: { type: 'fatsawtooth', count: 2, spread: 11 }, envelope: env,
+          filter: { Q: 3, type: 'lowpass', rolloff: -24 },
+          filterEnvelope: { attack: 0.004, decay: 0.45, sustain: 0.35, release: 0.6, baseFrequency: 600, octaves: 3 },
         }).connect(chainHead);
       } else if (type === 'bass') {
         // Bass preset — square sub-oscillator through a snappy lowpass

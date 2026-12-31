@@ -242,36 +242,119 @@
 
   // ── the scales we teach: [degree, semitones]; `fam`/`deg` = parent + mode number ─
   const SCALES = {
-    ionian:     { name: 'Major (Ionian)', fam: 'major', deg: 1, tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,11]],
+    ionian: { name: 'Major (Ionian)', fam: 'major', deg: 1, grp: 'ess', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,11]],
       char: 'The home scale. Bright and settled: every other scale here is measured against it.' },
-    aeolian:    { name: 'Natural minor (Aeolian)', fam: 'major', deg: 6, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,8],[7,10]],
+    aeolian: { name: 'Natural minor (Aeolian)', fam: 'major', deg: 6, grp: 'ess', tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,8],[7,10]],
       char: 'The major scale from its sixth note. Sad or serious; the ♭6 pulls down onto the 5th.' },
-    majpent:    { name: 'Major pentatonic', fam: 'pentatonic', tones: [[1,0],[2,2],[3,4],[5,7],[6,9]],
+    majpent: { name: 'Major pentatonic', fam: 'pentatonic', grp: 'ess', tones: [[1,0],[2,2],[3,4],[5,7],[6,9]],
       char: 'Major with the 4th and 7th taken out — no half steps, so nothing can clash. Country, folk, pop.' },
-    minpent:    { name: 'Minor pentatonic', fam: 'pentatonic', tones: [[1,0],[3,3],[4,5],[5,7],[7,10]],
+    minpent: { name: 'Minor pentatonic', fam: 'pentatonic', grp: 'ess', tones: [[1,0],[3,3],[4,5],[5,7],[7,10]],
       char: 'The first scale most guitarists learn. Five notes that fit rock, blues and funk over almost anything minor.' },
-    blues:      { name: 'Blues', fam: 'pentatonic', tones: [[1,0],[3,3],[4,5],[4,6],[5,7],[7,10]],
+    blues: { name: 'Blues', fam: 'pentatonic', grp: 'ess', tones: [[1,0],[3,3],[4,5],[4,6],[5,7],[7,10]],
       char: 'Minor pentatonic plus the ♭5 — the blue note. Bend into it, pass through it, never sit on it.' },
-    dorian:     { name: 'Dorian', fam: 'major', deg: 2, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,9],[7,10]],
-      char: 'Minor with a bright 6th. Santana, So What, most funk in a minor key. The IV chord is major.' },
-    mixolydian: { name: 'Mixolydian', fam: 'major', deg: 5, tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,10]],
-      char: 'Major with a ♭7 — the dominant-7th scale. Blues-rock, Sweet Home Alabama, anything over a 7th chord.' },
-    lydian:     { name: 'Lydian', fam: 'major', deg: 4, tones: [[1,0],[2,2],[3,4],[4,6],[5,7],[6,9],[7,11]],
-      char: 'Major with a ♯4. Floating, filmic, dreamlike. The II chord is major and the ♯4 is the colour.' },
-    phrygian:   { name: 'Phrygian', fam: 'major', deg: 3, tones: [[1,0],[2,1],[3,3],[4,5],[5,7],[6,8],[7,10]],
-      char: 'Minor with a ♭2. Spanish, dark, tense — the ♭II chord a half step above the root is the sound.' },
-    locrian:    { name: 'Locrian', fam: 'major', deg: 7, tones: [[1,0],[2,1],[3,3],[4,5],[5,6],[6,8],[7,10]],
-      char: 'Minor with a ♭2 and a ♭5 — the scale of the half-diminished chord. Unstable on purpose; rarely a home.' },
-    harmmin:    { name: 'Harmonic minor', fam: 'harmonic minor', deg: 1, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,8],[7,11]],
+    harmmin: { name: 'Harmonic minor', fam: 'harmonic minor', deg: 1, grp: 'ess', tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,8],[7,11]],
       char: 'Natural minor with a raised 7th, so the V chord is a real dominant. The ♭6–7 leap is the exotic step.' },
-    melmin:     { name: 'Melodic minor', fam: 'melodic minor', deg: 1, tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,9],[7,11]],
+    melmin: { name: 'Melodic minor', fam: 'melodic minor', deg: 1, grp: 'ess', tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,9],[7,11]],
       char: 'Minor with a major 6th AND 7th — a major scale with a ♭3. The jazz minor; smooth where harmonic minor is jagged.' },
+    dorian: { name: 'Dorian', fam: 'major', deg: 2, grp: 'mode', tones: [[1,0],[2,2],[3,3],[4,5],[5,7],[6,9],[7,10]],
+      char: 'Minor with a bright 6th. Santana, So What, most funk in a minor key. The IV chord is major.' },
+    phrygian: { name: 'Phrygian', fam: 'major', deg: 3, grp: 'mode', tones: [[1,0],[2,1],[3,3],[4,5],[5,7],[6,8],[7,10]],
+      char: 'Minor with a ♭2. Spanish, dark, tense — the ♭II chord a half step above the root is the sound.' },
+    lydian: { name: 'Lydian', fam: 'major', deg: 4, grp: 'mode', tones: [[1,0],[2,2],[3,4],[4,6],[5,7],[6,9],[7,11]],
+      char: 'Major with a ♯4. Floating, filmic, dreamlike. The II chord is major and the ♯4 is the colour.' },
+    mixolydian: { name: 'Mixolydian', fam: 'major', deg: 5, grp: 'mode', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,10]],
+      char: 'Major with a ♭7 — the dominant-7th scale. Blues-rock, Sweet Home Alabama, anything over a 7th chord.' },
+    locrian: { name: 'Locrian', fam: 'major', deg: 7, grp: 'mode', tones: [[1,0],[2,1],[3,3],[4,5],[5,6],[6,8],[7,10]],
+      char: 'Minor with a ♭2 and a ♭5 — the scale of the half-diminished chord. Unstable on purpose; rarely a home.' },
+    majblues: { name: 'Major blues', fam: 'pentatonic', grp: 'pent', tones: [[1,0],[2,2],[3,3],[3,4],[5,7],[6,9]],
+      char: 'Major pentatonic plus the ♭3 — a blue note that slides into the major 3rd. Country, swing, early rock and roll.' },
+    suspent: { name: 'Suspended pentatonic (Egyptian)', fam: 'pentatonic', grp: 'pent', tones: [[1,0],[2,2],[4,5],[5,7],[7,10]],
+      char: 'No 3rd at all: 1 2 4 5 ♭7. Neither major nor minor, so it floats over sus chords and quartal vamps.' },
+    dompent: { name: 'Dominant pentatonic', fam: 'pentatonic', grp: 'pent', tones: [[1,0],[2,2],[3,4],[5,7],[7,10]],
+      char: 'Major pentatonic with a ♭7 instead of the 6th. Five notes that spell a 9th chord — made for a 7th-chord vamp.' },
+    hirajoshi: { name: 'Hirajoshi', fam: 'pentatonic', grp: 'pent', tones: [[1,0],[2,2],[3,3],[5,7],[6,8]],
+      char: 'A Japanese pentatonic: 1 2 ♭3 5 ♭6. Two half steps give it a koto-like tension the Western pentatonics never have.' },
+    insen: { name: 'In-sen', fam: 'pentatonic', grp: 'pent', tones: [[1,0],[2,1],[4,5],[5,7],[7,10]],
+      char: '1 ♭2 4 5 ♭7: a Japanese scale with the ♭2 of Phrygian and no 3rd. Spare and dark; let notes ring.' },
+    iwato: { name: 'Iwato', fam: 'pentatonic', grp: 'pent', tones: [[1,0],[2,1],[4,5],[5,6],[7,10]],
+      char: '1 ♭2 4 ♭5 ♭7 — In-sen with a ♭5. The most dissonant of the Japanese pentatonics; a Locrian pentatonic.' },
+    dorianb2: { name: 'Dorian ♭2', fam: 'melodic minor', deg: 2, grp: 'mm', tones: [[1,0],[2,1],[3,3],[4,5],[5,7],[6,9],[7,10]],
+      char: 'Melodic minor from its 2nd. Dorian with a Phrygian ♭2: the scale for a sus♭9 chord.' },
+    lydaug: { name: 'Lydian augmented', fam: 'melodic minor', deg: 3, grp: 'mm', tones: [[1,0],[2,2],[3,4],[4,6],[5,8],[6,9],[7,11]],
+      char: 'Lydian with a ♯5 — melodic minor from its 3rd. The scale for maj7♯5; brighter than bright.' },
+    lyddom: { name: 'Lydian dominant', fam: 'melodic minor', deg: 4, grp: 'mm', tones: [[1,0],[2,2],[3,4],[4,6],[5,7],[6,9],[7,10]],
+      char: 'Mixolydian with a ♯4 — melodic minor from its 4th. The scale for a 7♯11 chord: The Simpsons theme, Lydian with bite.' },
+    mixb6: { name: 'Mixolydian ♭6', fam: 'melodic minor', deg: 5, grp: 'mm', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,8],[7,10]],
+      char: 'Melodic minor from its 5th: a dominant scale with a ♭13. Hindu scale; the V7 of a melodic-minor key.' },
+    locnat2: { name: 'Locrian ♮2', fam: 'melodic minor', deg: 6, grp: 'mm', tones: [[1,0],[2,2],[3,3],[4,5],[5,6],[6,8],[7,10]],
+      char: 'Locrian with a natural 2nd — melodic minor from its 6th. The preferred scale for a half-diminished chord: the 9th is usable.' },
+    altered: { name: 'Altered (Super Locrian)', fam: 'melodic minor', deg: 7, grp: 'mm', tones: [[1,0],[2,1],[3,3],[4,4],[5,6],[6,8],[7,10]],
+      char: 'Melodic minor from its 7th: every tension a dominant can take — ♭9 ♯9 ♯11 ♭13. The jazz V7 scale, resolving a half step up.' },
+    locnat6: { name: 'Locrian ♮6', fam: 'harmonic minor', deg: 2, grp: 'hm', tones: [[1,0],[2,1],[3,3],[4,5],[5,6],[6,9],[7,10]],
+      char: 'Harmonic minor from its 2nd: the iiø7 of a minor ii–V–i, with a natural 6th.' },
+    ionaug: { name: 'Ionian ♯5', fam: 'harmonic minor', deg: 3, grp: 'hm', tones: [[1,0],[2,2],[3,4],[4,5],[5,8],[6,9],[7,11]],
+      char: 'Major with a raised 5th — harmonic minor from its 3rd. An augmented major sound; the ♯5 pulls up to the 6th.' },
+    dorians4: { name: 'Dorian ♯4 (Romanian minor)', fam: 'harmonic minor', deg: 4, grp: 'hm', tones: [[1,0],[2,2],[3,3],[4,6],[5,7],[6,9],[7,10]],
+      char: 'Dorian with a ♯4 — harmonic minor from its 4th. Klezmer and Romanian folk; the ♯4 leans hard into the 5th.' },
+    phrygdom: { name: 'Phrygian dominant', fam: 'harmonic minor', deg: 5, grp: 'hm', tones: [[1,0],[2,1],[3,4],[4,5],[5,7],[6,8],[7,10]],
+      char: 'Phrygian with a major 3rd — harmonic minor from its 5th. Flamenco, klezmer, Misirlou: the V7♭9 of a minor key.' },
+    lydians2: { name: 'Lydian ♯2', fam: 'harmonic minor', deg: 6, grp: 'hm', tones: [[1,0],[2,3],[3,4],[4,6],[5,7],[6,9],[7,11]],
+      char: 'Lydian with a raised 2nd — harmonic minor from its 6th. The ♯2 against the major 3rd is the exotic gap.' },
+    ultraloc: { name: 'Ultralocrian', fam: 'harmonic minor', deg: 7, grp: 'hm', tones: [[1,0],[2,1],[3,3],[4,4],[5,6],[6,8],[7,9]],
+      char: 'Harmonic minor from its 7th: Locrian with a ♭♭7. The scale of the diminished 7th chord built on the leading tone.' },
+    harmmaj: { name: 'Harmonic major', fam: 'harmonic major', deg: 1, grp: 'hmaj', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,8],[7,11]],
+      char: 'Major with a ♭6. The IV chord is minor: the sound of a major key borrowing its iv.' },
+    dorianb5: { name: 'Dorian ♭5', fam: 'harmonic major', deg: 2, grp: 'hmaj', tones: [[1,0],[2,2],[3,3],[4,5],[5,6],[6,9],[7,10]],
+      char: 'Harmonic major from its 2nd: a half-diminished scale with a natural 2nd AND 6th.' },
+    phrygb4: { name: 'Phrygian ♭4', fam: 'harmonic major', deg: 3, grp: 'hmaj', tones: [[1,0],[2,1],[3,3],[4,4],[5,7],[6,8],[7,10]],
+      char: 'Harmonic major from its 3rd: Phrygian with the 4th lowered onto the major 3rd. Dense and strange.' },
+    lydb3: { name: 'Lydian ♭3', fam: 'harmonic major', deg: 4, grp: 'hmaj', tones: [[1,0],[2,2],[3,3],[4,6],[5,7],[6,9],[7,11]],
+      char: 'Harmonic major from its 4th: melodic minor with a ♯4. A minor-major sound with Lydian lift.' },
+    mixb2: { name: 'Mixolydian ♭2', fam: 'harmonic major', deg: 5, grp: 'hmaj', tones: [[1,0],[2,1],[3,4],[4,5],[5,7],[6,9],[7,10]],
+      char: 'Harmonic major from its 5th: a dominant scale with a ♭9 and a natural 13. The V7♭9 of a major key.' },
+    lydaugs2: { name: 'Lydian augmented ♯2', fam: 'harmonic major', deg: 6, grp: 'hmaj', tones: [[1,0],[2,3],[3,4],[4,6],[5,8],[6,9],[7,11]],
+      char: 'Harmonic major from its 6th: Lydian augmented with a raised 2nd. Three sharps in a row — pure colour.' },
+    locbb7: { name: 'Locrian ♭♭7', fam: 'harmonic major', deg: 7, grp: 'hmaj', tones: [[1,0],[2,1],[3,3],[4,5],[5,6],[6,8],[7,9]],
+      char: 'Harmonic major from its 7th: Locrian with a diminished 7th. The fully diminished leading-tone scale.' },
+    hungmin: { name: 'Hungarian minor (Gypsy minor)', fam: 'world', grp: 'world', tones: [[1,0],[2,2],[3,3],[4,6],[5,7],[6,8],[7,11]],
+      char: 'Harmonic minor with a ♯4: two augmented seconds. Liszt, Brahms\' Hungarian dances, metal when it wants to sound ancient.' },
+    dblharm: { name: 'Double harmonic (Byzantine)', fam: 'world', grp: 'world', tones: [[1,0],[2,1],[3,4],[4,5],[5,7],[6,8],[7,11]],
+      char: '♭2 and ♭6 around a major 3rd and 7th — Phrygian dominant with a leading tone. Arabic Hijaz Kar, Dick Dale, Misirlou\'s full scale.' },
+    neapmaj: { name: 'Neapolitan major', fam: 'world', grp: 'world', tones: [[1,0],[2,1],[3,3],[4,5],[5,7],[6,9],[7,11]],
+      char: 'Melodic minor with a ♭2. A minor scale whose top half is pure major: it rises like Lydian, starts like Phrygian.' },
+    neapmin: { name: 'Neapolitan minor', fam: 'world', grp: 'world', tones: [[1,0],[2,1],[3,3],[4,5],[5,7],[6,8],[7,11]],
+      char: 'Harmonic minor with a ♭2: the Neapolitan ♭II chord built into the scale itself.' },
+    persian: { name: 'Persian', fam: 'world', grp: 'world', tones: [[1,0],[2,1],[3,4],[4,5],[5,6],[6,8],[7,11]],
+      char: 'Double harmonic with a ♭5. Dark, winding, every step either a half step or a leap.' },
+    enigmatic: { name: 'Enigmatic', fam: 'world', grp: 'world', tones: [[1,0],[2,1],[3,4],[4,6],[5,8],[6,10],[7,11]],
+      char: 'Verdi\'s puzzle scale: ♭2, then whole tones up to the 7th. No 5th, no home — a texture more than a key.' },
+    hungmaj: { name: 'Hungarian major', fam: 'world', grp: 'world', tones: [[1,0],[2,3],[3,4],[4,6],[5,7],[6,9],[7,10]],
+      char: 'Lydian dominant with a ♯2. Bartók\'s scale: a 7♯9♯11 chord written out as a mode.' },
+    spanish8: { name: 'Spanish 8-tone', fam: 'world', grp: 'world', tones: [[1,0],[2,1],[3,3],[3,4],[4,5],[5,6],[6,8],[7,10]],
+      char: 'Phrygian with BOTH 3rds and a ♭5 added: eight notes. Flamenco\'s major-minor blur in one scale.' },
+    wholetone: { name: 'Whole tone', fam: 'symmetric', grp: 'sym', tones: [[1,0],[2,2],[3,4],[4,6],[5,8],[7,10]],
+      char: 'Six whole steps. No half steps, no leading tone, no home: Debussy\'s dream sequence. Two of them cover all twelve notes.' },
+    hwdim: { name: 'Half-whole diminished', fam: 'symmetric', grp: 'sym', tones: [[1,0],[2,1],[3,3],[3,4],[4,6],[5,7],[6,9],[7,10]],
+      char: 'Half step, whole step, eight notes. The scale for a 13♭9 dominant: ♭9 ♯9 ♯11 and a natural 13 all at once.' },
+    whdim: { name: 'Whole-half diminished', fam: 'symmetric', grp: 'sym', tones: [[1,0],[2,2],[3,3],[4,5],[5,6],[6,8],[6,9],[7,11]],
+      char: 'Whole step, half step. The scale of the diminished 7th chord; it repeats every three frets.' },
+    augmented: { name: 'Augmented (hexatonic)', fam: 'symmetric', grp: 'sym', tones: [[1,0],[2,3],[3,4],[5,7],[6,8],[7,11]],
+      char: 'Minor third, half step, six notes: two augmented triads a half step apart. Coltrane\'s Giant Steps colour.' },
+    prometheus: { name: 'Prometheus', fam: 'symmetric', grp: 'sym', tones: [[1,0],[2,2],[3,4],[4,6],[6,9],[7,10]],
+      char: 'Scriabin\'s mystic chord as a scale: whole tone with a 6th instead of a ♯5. Suspended, glowing, never resolving.' },
+    bebopdom: { name: 'Bebop dominant', fam: 'bebop', grp: 'bebop', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[6,9],[7,10],[7,11]],
+      char: 'Mixolydian plus the major 7th as a passing note: eight notes, so eighth notes land chord tones on the beats.' },
+    bebopmaj: { name: 'Bebop major', fam: 'bebop', grp: 'bebop', tones: [[1,0],[2,2],[3,4],[4,5],[5,7],[5,8],[6,9],[7,11]],
+      char: 'Major plus a ♯5 passing note between the 5th and 6th. Run it from the root and the strong beats are all chord tones.' },
+    bebopmin: { name: 'Bebop minor (Dorian)', fam: 'bebop', grp: 'bebop', tones: [[1,0],[2,2],[3,3],[3,4],[4,5],[5,7],[6,9],[7,10]],
+      char: 'Dorian plus the major 3rd as a passing note. The line scale for a m7 chord in a ii–V.' },
   };
+  const GROUPS = { ess: 'Essentials', mode: 'Modes of the major scale', pent: 'Pentatonic & blues', mm: 'Melodic minor and its modes', hm: 'Harmonic minor and its modes', hmaj: 'Harmonic major and its modes', world: 'World & exotic', sym: 'Symmetric', bebop: 'Bebop' };
   // the parent scale of each family (for "same notes as …")
-  const PARENT = { major: 'ionian', 'harmonic minor': 'harmmin', 'melodic minor': 'melmin' };
+  const PARENT = { major: 'ionian', 'harmonic minor': 'harmmin', 'melodic minor': 'melmin', 'harmonic major': 'harmmaj' };
   const MODE_NAMES = { major: ['Ionian', 'Dorian', 'Phrygian', 'Lydian', 'Mixolydian', 'Aeolian', 'Locrian'] };
   // which 7-note scale supplies the chords of a 5/6-note scale
-  const HARMONY_OF = { majpent: 'ionian', minpent: 'aeolian', blues: 'aeolian' };
+  const HARMONY_OF = { majpent: 'ionian', minpent: 'aeolian', blues: 'aeolian', majblues: 'ionian', suspent: 'mixolydian', dompent: 'mixolydian', hirajoshi: 'aeolian', insen: 'phrygian', iwato: 'locrian' };
   // chord qualities: semitones above the chord root
   const Q = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6], aug: [0, 4, 8], maj7: [0, 4, 7, 11], min7: [0, 3, 7, 10], dom7: [0, 4, 7, 10], m7b5: [0, 3, 6, 10], dim7: [0, 3, 6, 9], mmaj7: [0, 3, 7, 11], sus4: [0, 5, 7] };
   const QLAB = { maj: '', min: 'm', dim: '°', aug: '+', maj7: 'maj7', min7: 'm7', dom7: '7', m7b5: 'ø7', dim7: '°7', mmaj7: 'm(maj7)', sus4: 'sus4' };
@@ -354,6 +437,31 @@
     ],
   };
 
+  // scales without a hand-written list get progressions by INDEX into their notes, named at paint time
+  function homeProgs(sid) {
+    if (HOME[sid]) return HOME[sid];
+    const n = SCALES[harmonyScale(sid)].tones.length;
+    const out = [{ i: [0, 0], auto: 1 }, { i: [0, Math.min(3, n - 1)], auto: 1 }, { i: [0, Math.min(4, n - 1)], auto: 1 }, { i: [0, 1], auto: 1 }, { i: [0, n - 1], auto: 1 }, { i: [0, Math.min(4, n - 1), 0, 0], v: 7, auto: 1 }];
+    return out.filter((p, k) => k === 0 || p.i[1] !== 0);
+  }
+  function progName(spec, root, sid) {
+    if (spec.n) return spec.n;
+    const ns = chordsOf(spec, root, sid).map((ch) => numeral(root, sid, ch));
+    if (ns.every((x) => x === ns[0])) return ns[0] + ' — one chord';
+    return ns.join(' – ') + (spec.v === 7 ? ' (sevenths)' : '');
+  }
+  function ctxList(sid) {
+    if (CTX[sid]) return CTX[sid];
+    const sc = SCALES[sid], out = [{ n: 'Home', w: 'Chords built from the scale\'s own notes. Land on chord tones on the strong beats; treat the rest as passing colour.', home: true }];
+    const tonic = diatonic(0, sid, 0, true, true);
+    out.push({ n: 'One chord: the tonic ' + (QLAB[tonic.q] || 'major'), w: 'The whole scale over its tonic chord. With nothing changing underneath, every interval against the root is audible — the best way to learn an exotic scale\'s colour.', c: [[0, tonic.q], [0, tonic.q], [0, tonic.q], [0, tonic.q]] });
+    if (sc.deg && sc.deg !== 1 && PARENT[sc.fam]) {
+      const par = PARENT[sc.fam], off = SCALES[par].tones[sc.deg - 1][1], mine = diatonic(0, sid, 0, true, true), home = diatonic(0, par, 0, true, true);
+      out.push({ n: 'As the ' + ROMAN[sc.deg] + ' of ' + SCALES[par].name.replace(/ \(.*\)/, '').toLowerCase(), w: 'This scale is ' + SCALES[par].name.replace(/ \(.*\)/, '').toLowerCase() + ' from its ' + sc.deg + (sc.deg === 2 ? 'nd' : sc.deg === 3 ? 'rd' : 'th') + ' note. Here its chord alternates with that parent\'s tonic: the same notes, two homes. Hear the scale as a colour on the first chord and as a resolution on the second.', c: [[0, mine.q], [mod(-off, 12), home.q]], key: mod(-off, 12) });
+    }
+    return out;
+  }
+
   // ── state ────────────────────────────────────────────────────────────────────
   const S = { root: 9, sid: 'minpent', stage: 'learn', labels: 'deg', pos: 'all', prog: 0, ctx: 0, bpm: 92, opts: { drums: true, bass: true, pad: false, shuffle: false, two: true }, prog_: {} };
   try { Object.assign(S.prog_, JSON.parse(localStorage.getItem('scales.progress.v1') || '{}')); } catch (e) {}
@@ -388,16 +496,27 @@
   function qualityOf(ints) {   // chord intervals (from chord root) → quality id
     const k = ints.join(',');
     for (const q of Object.keys(Q)) if (Q[q].join(',') === k) return q;
-    return ints.length === 3 ? 'maj' : 'dom7';
+    if (ints.length === 4) { const t = qualityOf(ints.slice(0, 3)); return t === 'min' ? (ints[3] === 11 ? 'mmaj7' : 'min7') : t === 'dim' ? (ints[3] === 9 ? 'dim7' : 'm7b5') : (ints[3] === 11 ? 'maj7' : 'dom7'); }
+    return ints[1] === 3 ? (ints[2] === 6 ? 'dim' : 'min') : (ints[2] === 8 ? 'aug' : 'maj');
   }
   // diatonic chord on degree d (1-based) of the harmony scale, triad or seventh
-  function diatonic(root, sid, d, seventh) {
+  // the chord on scale degree d (1-based degree NUMBER) or on index i (0-based) of the harmony scale
+  function diatonic(root, sid, d, seventh, byIndex) {
     const hs = harmonyScale(sid), T = SCALES[hs].tones, n = T.length;
-    const idx = (k) => T[mod(d - 1 + k, n)][1] + 12 * Math.floor((d - 1 + k) / n);
-    const base = idx(0), ints = [0, idx(2) - base, idx(4) - base].concat(seventh ? [idx(6) - base] : []).map((x) => mod(x, 12));
+    const i0 = byIndex ? mod(d, n) : Math.max(0, T.findIndex(([dg]) => dg === d));
+    const base = T[i0][1];
+    let ints;
+    if (n === 7) {
+      const idx = (k) => T[mod(i0 + k, n)][1] + 12 * Math.floor((i0 + k) / n);
+      ints = [0, idx(2) - base, idx(4) - base].concat(seventh ? [idx(6) - base] : []).map((x) => mod(x, 12));
+    } else {
+      // not seven notes: stack by SEMITONE — a 3rd is whichever of +3/+4 the scale has, a 5th +7 (else +6, +8), a 7th +10 (else +11)
+      const has = new Set(T.map(([, x]) => mod(x - base, 12)));
+      const pick = (c) => c.find((x) => has.has(x));
+      ints = [0, pick([4, 3]) ?? 4, pick([7, 6, 8]) ?? 7].concat(seventh ? [pick([10, 11])].filter((x) => x != null) : []);
+    }
     ints.sort((a, b) => a - b);
-    const q = qualityOf(ints);
-    return { off: mod(base, 12), q };
+    return { off: mod(base, 12), q: qualityOf(ints) };
   }
   function chordName(root, ch) { return rootName(mod(root + ch.off, 12)) + QLAB[ch.q]; }
   function numeral(root, sid, ch) {
@@ -416,6 +535,7 @@
     let list;
     if (spec.blues) list = (spec.blues === 'dom' ? BLUES_DOM : BLUES_MIN).map(([o, q]) => ({ off: o, q, bars: 1 }));
     else if (spec.c) list = spec.c.map(([o, q]) => ({ off: o, q, bars: spec.c.length >= 8 ? 1 : (S.opts.two ? 2 : 1) }));
+    else if (spec.i) list = spec.i.map((i) => Object.assign(diatonic(root, sid, i, spec.v === 7, true), { bars: S.opts.two ? 2 : 1 }));
     else list = spec.d.map((d) => Object.assign(diatonic(root, sid, d, spec.v === 7), { bars: S.opts.two ? 2 : 1 }));
     return list;
   }
@@ -618,7 +738,7 @@
   // ── paint ────────────────────────────────────────────────────────────────────
   function paintHeader() {
     $('s-root').innerHTML = KEYS.map((k, i) => `<option value="${i}"${i === S.root ? ' selected' : ''}>${rootName(i)}</option>`).join('');
-    $('s-scale').innerHTML = Object.keys(SCALES).map((id) => `<option value="${id}"${id === S.sid ? ' selected' : ''}>${esc(SCALES[id].name)}</option>`).join('');
+    $('s-scale').innerHTML = Object.keys(GROUPS).map((g) => `<optgroup label="${esc(GROUPS[g])}">` + Object.keys(SCALES).filter((id) => SCALES[id].grp === g).map((id) => `<option value="${id}"${id === S.sid ? ' selected' : ''}>${esc(SCALES[id].name)}</option>`).join('') + '</optgroup>').join('');
     try { localStorage.setItem('scales.last.v1', JSON.stringify({ sid: S.sid, root: S.root })); } catch (e) {}
   }
   function paintStages() {
@@ -634,7 +754,7 @@
     const sc = scale(), names = noteNames(S.root, S.sid), root = rootName(S.root);
     const parent = sc.deg && sc.deg !== 1 ? (() => { const off = SCALES[PARENT[sc.fam]].tones[sc.deg - 1][1]; return rootName(mod(S.root - off, 12)) + ' ' + SCALES[PARENT[sc.fam]].name.replace(/ \(.*\)/, '').toLowerCase(); })() : null;
     $('l-facts').innerHTML = `<div><b>Notes</b><span>${esc(names.join(' '))}</span></div><div><b>Steps</b><span>${esc(formula(S.sid))}</span></div>` +
-      `<div><b>Degrees</b><span>${esc(sc.tones.map(([d, s]) => degLabel(d, s)).join(' '))}</span></div><div><b>Same notes as</b><span>${esc(parent ? parent + ' (mode ' + sc.deg + ')' : sc.fam === 'pentatonic' ? (S.sid === 'majpent' ? rootName(mod(S.root + 9, 12)) + ' minor pentatonic' : rootName(mod(S.root + 3, 12)) + ' major pentatonic' + (S.sid === 'blues' ? ', plus the ♭5' : '')) : 'nothing else — its own family')}</span></div>`;
+      `<div><b>Degrees</b><span>${esc(sc.tones.map(([d, s]) => degLabel(d, s)).join(' '))}</span></div><div><b>Same notes as</b><span>${esc(parent ? parent + ' (mode ' + sc.deg + ')' : S.sid === 'majpent' ? rootName(mod(S.root + 9, 12)) + ' minor pentatonic' : S.sid === 'minpent' || S.sid === 'blues' ? rootName(mod(S.root + 3, 12)) + ' major pentatonic' + (S.sid === 'blues' ? ', plus the ♭5' : '') : sc.fam === 'symmetric' ? 'itself from ' + (S.sid === 'wholetone' ? 'every' : S.sid === 'augmented' ? 'every other' : 'every third') + ' note — it repeats' : 'nothing else — its own family')}</span></div>`;
     const t = sc.tones;
     $('l-notes').innerHTML = Array.from({ length: 8 }, (_, i) => i < t.length ? `<div class="nt${t[i][1] === 0 ? ' root' : ''}"><span>${esc(names[i])}</span><small>${esc(degLabel(t[i][0], t[i][1]))}</small></div>` : '<div class="nt empty"></div>').join('');
     $('l-char').innerHTML = '<b>' + esc(root + ' ' + sc.name) + '.</b> ' + esc(sc.char);
@@ -647,9 +767,9 @@
       : `${P.length} positions, one starting at each scale note on the low E string; together they cover the neck. Pick one, learn it up and down, then the next. The shapes repeat from the 12th fret.`;
   }
   function paintImprov() {
-    const progs = HOME[S.sid] || HOME.ionian;
+    const progs = homeProgs(S.sid);
     if (S.prog >= progs.length) S.prog = 0;
-    $('i-prog').innerHTML = progs.map((p, i) => `<option value="${i}"${i === S.prog ? ' selected' : ''}>${esc(p.n)}</option>`).join('');
+    $('i-prog').innerHTML = progs.map((p, i) => `<option value="${i}"${i === S.prog ? ' selected' : ''}>${esc(progName(p, S.root, S.sid))}</option>`).join('');
     const chords = chordsOf(progs[S.prog], S.root, S.sid);
     paintChips($('i-chips'), chords, S.root, S.sid);
     $('i-fb').innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), 'the scale with chord tones', null, null);
@@ -675,7 +795,7 @@
   function relatedList(root, sid) {
     const out = [], mine = pcSet(root, sid), sc = SCALES[sid];
     // modes that share these notes (same parent): "D Dorian = C major = E Phrygian…"
-    if (sc.deg) {
+    if (sc.deg && PARENT[sc.fam]) {
       const par = PARENT[sc.fam], off = SCALES[par].tones[sc.deg - 1][1], parentRoot = mod(root - off, 12);
       Object.keys(SCALES).filter((id) => SCALES[id].fam === sc.fam && id !== sid).forEach((id) => {
         const r = mod(parentRoot + SCALES[par].tones[SCALES[id].deg - 1][1], 12);
@@ -728,11 +848,11 @@
   function degOf(pc, root, sid) { const t = SCALES[sid].tones.find(([, s]) => mod(root + s, 12) === pc); return t ? degLabel(t[0], t[1]) : ''; }
   function paintKeys() {
     const sc = scale(), hs = harmonyScale(S.sid), root = rootName(S.root);
-    const chords = SCALES[hs].tones.map(([d]) => diatonic(S.root, S.sid, d, true));
+    const chords = SCALES[hs].tones.map((_, i) => diatonic(S.root, S.sid, i, true, true));
     const keyNote = sc.deg && sc.deg !== 1 ? rootName(mod(S.root - SCALES[PARENT[sc.fam]].tones[sc.deg - 1][1], 12)) : null;
     $('k-home').innerHTML = `<b>${esc(root + ' ' + sc.name)}</b> ${sc.deg && sc.deg !== 1 ? `lives in the key of <b>${esc(keyNote + ' ' + SCALES[PARENT[sc.fam]].name.replace(/ \(.*\)/, '').toLowerCase())}</b>: these are that key's chords, numbered from ${esc(root)}.` : `is its own key. These are the chords built on each of its notes${HARMONY_OF[S.sid] ? ' (from the ' + SCALES[hs].name.replace(/ \(.*\)/, '').toLowerCase() + ' scale it comes from)' : ''}.`} The scale fits every one of them.`;
-    $('k-chords').innerHTML = chords.map((ch) => `<div class="nt"><span>${esc(chordName(S.root, ch))}</span><small>${esc(numeral(S.root, S.sid, ch))}</small></div>`).join('') + Array(Math.max(0, 8 - chords.length)).fill('<div class="nt empty"></div>').join('');
-    const ctxs = CTX[S.sid] || CTX.ionian;
+    $('k-chords').innerHTML = chords.map((ch) => `<div class="nt"><span>${esc(chordName(S.root, ch))}</span><small>${esc(numeral(S.root, S.sid, ch))}</small></div>`).join('') + Array(Math.max(0, Math.ceil(chords.length / 4) * 4 - chords.length)).fill('<div class="nt empty"></div>').join('');
+    const ctxs = ctxList(S.sid);
     if (S.ctx >= ctxs.length) S.ctx = 0;
     $('k-ctx').innerHTML = ctxs.map((c, i) => `<button type="button" class="ctxb${i === S.ctx ? ' on' : ''}" data-ctx="${i}"><b>${esc(c.n)}</b><span>${esc(c.w)}</span></button>`).join('');
     const ch = ctxChords(ctxs[S.ctx]);
@@ -743,7 +863,7 @@
     $('k-hint').textContent = ctxs[S.ctx].fr ? 'The scale moves with each chord here — watch the fretboard change root.' : 'Same scale shape throughout. Notice which notes feel like home over each chord; that is what the context changes.';
   }
   function ctxChords(c) {
-    if (c.home) return chordsOf((HOME[S.sid] || HOME.ionian)[0], S.root, S.sid);
+    if (c.home) return chordsOf(homeProgs(S.sid)[0], S.root, S.sid);
     return c.c.map(([o, q]) => ({ off: o, q, bars: c.c.length >= 8 ? 1 : (S.opts.two ? 2 : 1) }));
   }
   function paintAll() { paintHeader(); paintStages(); paintLearn(); paintImprov(); paintRelate(); paintKeys(); }
@@ -763,8 +883,8 @@
   }
   function bandFor(view) {
     const isK = view === 'keys';
-    const ctxs = CTX[S.sid] || CTX.ionian, ctx = ctxs[S.ctx];
-    const chords = isK ? ctxChords(ctx) : chordsOf((HOME[S.sid] || HOME.ionian)[S.prog], S.root, S.sid);
+    const ctxs = ctxList(S.sid), ctx = ctxs[S.ctx];
+    const chords = isK ? ctxChords(ctx) : chordsOf(homeProgs(S.sid)[S.prog], S.root, S.sid);
     const chips = $(isK ? 'k-chips' : 'i-chips'), fb = $(isK ? 'k-fb' : 'i-fb'), beats = $(isK ? 'k-beats' : 'i-beats'), target = $(isK ? 'k-target' : 'i-target'), btn = $(isK ? 'k-play' : 'i-play');
     const follow = isK && ctx.fr;
     startBand({ owner: view, bpm: S.bpm, chords, root: S.root, sid: S.sid, follow,

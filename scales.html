@@ -116,7 +116,8 @@
   .relh { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .relh b { font-size: 0.9rem; }
   .relh span { font-size: 0.76rem; color: var(--faint); text-align: right; min-width: 0; }
-  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.74rem; color: var(--faint); }
+  .legend { display: flex; gap: 10px 12px; flex-wrap: wrap; font-size: 0.74rem; color: var(--faint); min-height: 20px; }
+  .legend .ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; background: transparent; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; }
   .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 10px; background: #23233a; color: var(--text); border: 1px solid var(--line); font-size: 0.85rem; box-shadow: 0 6px 24px rgba(0,0,0,0.45); opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 100000; overflow-wrap: anywhere; }
   .toast.show { opacity: 1; }
@@ -154,11 +155,17 @@
           <span class="lbl">Position</span>
           <div class="seg" id="l-labels" style="margin-left:auto"><button type="button" class="btn on" data-lb="deg">Degrees</button><button type="button" class="btn" data-lb="name">Names</button></div>
         </div>
+        <div class="row"><span class="lbl">View</span>
+          <div class="seg" style="margin-left:auto"><button type="button" class="btn" id="l-mirror" aria-pressed="false" title="Turn the board 180° — nut on the right, as you see it facing a player">⇄ Mirror</button><button type="button" class="btn on" id="l-zoom" aria-pressed="true" title="With a position chosen, show just that stretch of the neck, full width">🔍 Zoom</button></div>
+        </div>
+        <div class="row"><span class="lbl">Colour</span>
+          <div class="seg" id="l-colour" style="margin-left:auto"><button type="button" class="btn on" data-col="scale">Scale</button><button type="button" class="btn" data-col="oct">Octaves</button><button type="button" class="btn" data-col="ivl">Intervals</button><button type="button" class="btn" data-col="pc">Notes</button></div></div>
         <div class="pos" id="l-pos"></div>
         <div class="fbwrap" id="l-fb"></div>
-        <div class="legend"><span><i style="background:var(--root)"></i>root</span><span><i style="background:var(--accent)"></i>scale note</span><span><i style="background:#1f1f30;border:1px solid #2a2a40"></i>outside this position</span></div>
+        <div class="legend" id="l-legend"></div>
         <div class="row">
           <button type="button" class="btn primary grow" id="l-hear">▶ Hear this position</button>
+          <button type="button" class="btn sm" id="l-drone" aria-pressed="false" title="Hold the root under the scale while it plays">Drone</button>
           <button type="button" class="btn sm" id="l-done">✓ Done</button>
         </div>
         <div class="hint" id="l-hint"></div>
@@ -198,7 +205,7 @@
         <div class="hint" id="r-why"></div>
         <div class="fbwrap" id="r-fb"></div>
         <div class="legend"><span><i style="background:var(--accent)"></i>in both</span><span><i style="background:var(--s3)"></i>only in <span id="r-mine">this scale</span></span><span><i style="background:var(--s1)"></i>only in the other</span><span><i style="background:var(--root)"></i>root</span></div>
-        <div class="row"><button type="button" class="btn grow" id="r-hear-a" title="Hear this scale">▶ This</button><button type="button" class="btn grow" id="r-hear-b">▶ Other</button><button type="button" class="btn sm" id="r-done">✓ Done</button></div>
+        <div class="row"><button type="button" class="btn grow" id="r-hear-a" title="Hear this scale">▶ This</button><button type="button" class="btn grow" id="r-hear-b">▶ Other</button><button type="button" class="btn sm" id="r-drone" aria-pressed="false" title="Hold the root under the scale while it plays">Drone</button><button type="button" class="btn sm" id="r-done">✓ Done</button></div>
       </div>
       <div class="card rel" id="r-list"></div>
     </section>
@@ -463,9 +470,13 @@
   }
 
   // ── state ────────────────────────────────────────────────────────────────────
-  const S = { root: 9, sid: 'minpent', stage: 'learn', labels: 'deg', pos: 'all', prog: 0, ctx: 0, bpm: 92, opts: { drums: true, bass: true, pad: false, shuffle: false, two: true }, prog_: {} };
+  const S = { root: 9, sid: 'minpent', stage: 'learn', labels: 'deg', colour: 'scale', view: 'player', zoom: true, drone: false, pos: 'all', prog: 0, ctx: 0, bpm: 92, opts: { drums: true, bass: true, pad: false, shuffle: false, two: true }, prog_: {} };
   try { Object.assign(S.prog_, JSON.parse(localStorage.getItem('scales.progress.v1') || '{}')); } catch (e) {}
   try { const last = JSON.parse(localStorage.getItem('scales.last.v1') || 'null'); if (last && SCALES[last.sid]) { S.sid = last.sid; S.root = last.root | 0; } } catch (e) {}
+  try { const c = localStorage.getItem('scales.colour.v1'); if (/^(scale|oct|ivl|pc)$/.test(c || '')) S.colour = c; } catch (e) {}
+  try { if (localStorage.getItem('scales.view.v1') === 'mirror') S.view = 'mirror'; } catch (e) {}
+  try { if (localStorage.getItem('scales.drone.v1') === '1') S.drone = true; } catch (e) {}
+  try { if (localStorage.getItem('scales.zoom.v1') === '0') S.zoom = false; } catch (e) {}
   const scale = () => SCALES[S.sid];
   const pcs = (root, sid) => SCALES[sid].tones.map(([, s]) => mod(root + s, 12));
   const pcSet = (root, sid) => new Set(pcs(root, sid));
@@ -677,41 +688,93 @@
 
   // ── fretboard ────────────────────────────────────────────────────────────────
   // spec: pc → {fill, stroke, label, tc, dim}; every note is a <g data-id="s-f" data-pc>
-  function fretboard(spec, aria, lo, hi) {
-    const n = 12, W = 358, x0 = 24, L = W - x0 - 6, sh = 22, H = sh * 5 + 26;
-    const fx = (k) => x0 + L * (2 * (1 - Math.pow(2, -k / 12)));
-    const cellMid = (f) => f === 0 ? x0 - 12 : (fx(f - 1) + fx(f)) / 2, cellW = (f) => f === 0 ? 20 : fx(f) - fx(f - 1);
+  // THE BOARD, as the player sees it looking down: the low E nearest you (the TOP row), the nut
+  // on the left, fifteen frets with real spacing (fret n at 1 − 2^(−n/12) of the scale length), a
+  // bone nut, silver frets, pearl inlays at 3 5 7 9 12 15. MIRROR turns it 180° — nut on the
+  // right, high E on top, what you see watching someone play facing you — by reflecting every
+  // coordinate, never by rotating the drawing, so each label stays upright and readable.
+  // Only scale notes are drawn: an empty position is empty. Every note is <g data-id="string-fret">
+  // with string 0 = the low E, whichever row it lands in.
+  const FRETS = 15;
+  function fretboard(spec, aria, lo, hi, paint) {
+    const mirror = S.view === 'mirror', zoomed = !!(S.zoom && lo != null);
+    const W = 420, x0 = 26, sh = zoomed ? 32 : 22, H = sh * 5, pad = 10;
+    const L = (W - x0 - 4) / (1 - Math.pow(2, -FRETS / 12));                 // scale length so fret 15 ends at the edge
+    const raw = (k) => x0 + L * (1 - Math.pow(2, -k / 12));                     // fret wire k, real spacing, player view
+    // ZOOM: the window [lo..hi] (plus the open-string column when lo is 0) is stretched to the full
+    // width, its frets keeping their relative widths. f0..f1 is what gets drawn.
+    const f0 = zoomed ? Math.max(0, lo - 1) : 0, f1 = zoomed ? Math.min(FRETS, hi) : FRETS;
+    const A = zoomed ? (lo === 0 ? x0 - 28 : raw(f0)) : 0, sc = zoomed ? (W - 4 - x0) / (raw(f1) - A) : 1;
+    const fx0 = (k) => zoomed ? x0 + (raw(k) - A) * sc : raw(k);
+    const X = (x) => mirror ? W - x : x;                                       // the mirror reflects x…
+    const rowOf = (st) => mirror ? 5 - st : st;                                // …and the string order: player view has the low E on top (row 0)
+    const Y = (st) => rowOf(st) * sh;
+    const cellMid = (f) => f === 0 ? (zoomed ? x0 + ((x0 - 14) - A) * sc : x0 - 13) : (fx0(f - 1) + fx0(f)) / 2, cellW = (f) => f === 0 ? 22 * sc : fx0(f) - fx0(f - 1);
+    const left = fx0(f0), right = fx0(f1);
     const svg = [];
-    for (let k = 0; k <= n; k++) svg.push(`<line x1="${fx(k).toFixed(1)}" y1="0" x2="${fx(k).toFixed(1)}" y2="${sh * 5}" stroke="${k === 0 ? '#e2e8f0' : '#3a3a55'}" stroke-width="${k === 0 ? 4 : 1.2}"/>`);
-    for (let s = 0; s < 6; s++) svg.push(`<line x1="${x0}" y1="${s * sh}" x2="${fx(n).toFixed(1)}" y2="${s * sh}" stroke="#8f8fae" stroke-width="${(1 + s * 0.3).toFixed(1)}"/>`);
-    [3, 5, 7, 9].forEach((f) => svg.push(`<circle cx="${cellMid(f).toFixed(1)}" cy="${sh * 2.5}" r="3" fill="#2d2d3f"/>`));
-    svg.push(`<circle cx="${cellMid(12).toFixed(1)}" cy="${sh * 1.5}" r="3" fill="#2d2d3f"/><circle cx="${cellMid(12).toFixed(1)}" cy="${sh * 3.5}" r="3" fill="#2d2d3f"/>`);
-    [1, 3, 5, 7, 9, 12].forEach((f) => svg.push(`<text x="${cellMid(f).toFixed(1)}" y="${sh * 5 + 18}" text-anchor="middle" font-size="9.5" fill="${f === 12 ? '#a0aec0' : '#6b6b8a'}">${f}</text>`));
-    if (lo != null) svg.push(`<rect x="${(lo === 0 ? x0 - 22 : fx(lo - 1)).toFixed(1)}" y="-8" width="${((fx(hi) - (lo === 0 ? x0 - 22 : fx(lo - 1)))).toFixed(1)}" height="${sh * 5 + 16}" rx="6" fill="rgba(159,122,234,0.08)" stroke="rgba(159,122,234,0.35)"/>`);
-    for (let s = 0; s < 6; s++) {
-      const y = (5 - s) * sh;
-      for (let f = 0; f <= n; f++) {
-        const midi = TUNING[s] + f, pc = mod(midi, 12), k = spec[pc], cx = cellMid(f);
+    // wood, then the position window, then wires and strings
+    svg.push(`<rect x="${Math.min(X(left), X(right)).toFixed(1)}" y="${-pad}" width="${(right - left).toFixed(1)}" height="${H + pad * 2}" rx="3" fill="#201712"/>`);
+    if (lo != null && !zoomed) { const a = lo === 0 ? x0 - 24 : fx0(lo - 1), b2 = fx0(Math.min(FRETS, hi)); svg.push(`<rect x="${Math.min(X(a), X(b2)).toFixed(1)}" y="${-pad}" width="${Math.abs(b2 - a).toFixed(1)}" height="${H + pad * 2}" rx="4" fill="rgba(159,122,234,0.13)" stroke="rgba(159,122,234,0.5)"/>`); }
+    const inWin = (f) => f > f0 && f <= f1;
+    const ir = zoomed ? 6 : 4;
+    [3, 5, 7, 9, 15].filter(inWin).forEach((f) => svg.push(`<circle cx="${X(cellMid(f)).toFixed(1)}" cy="${sh * 2.5}" r="${ir}" fill="#5a4c3f"/>`));
+    if (inWin(12)) svg.push(`<circle cx="${X(cellMid(12)).toFixed(1)}" cy="${sh * 1.5}" r="${ir}" fill="#5a4c3f"/><circle cx="${X(cellMid(12)).toFixed(1)}" cy="${sh * 3.5}" r="${ir}" fill="#5a4c3f"/>`);
+    for (let k = Math.max(1, f0); k <= f1; k++) svg.push(`<line x1="${X(fx0(k)).toFixed(1)}" y1="${-pad}" x2="${X(fx0(k)).toFixed(1)}" y2="${H + pad}" stroke="#a9a9b8" stroke-width="${zoomed ? 2.2 : 1.6}"/>`);
+    if (f0 === 0) svg.push(`<rect x="${(X(fx0(0)) - (mirror ? 0 : 5)).toFixed(1)}" y="${-pad}" width="5" height="${H + pad * 2}" fill="#e8dfc8"/>`);   // the nut
+    for (let st = 0; st < 6; st++) {
+      const wound = st < 3;   // E A D are wound: thicker and bronze
+      svg.push(`<line x1="${X(left).toFixed(1)}" y1="${Y(st)}" x2="${X(right).toFixed(1)}" y2="${Y(st)}" stroke="${wound ? '#c2a776' : '#d6d6e0'}" stroke-width="${((zoomed ? 3.4 : 2.6) - st * (zoomed ? 0.45 : 0.35)).toFixed(2)}"/>`);
+    }
+    const nums = zoomed ? Array.from({ length: f1 - f0 }, (_, i) => f0 + 1 + i) : [1, 3, 5, 7, 9, 12, 15];
+    nums.forEach((f) => svg.push(`<text x="${X(cellMid(f)).toFixed(1)}" y="${H + pad + (zoomed ? 17 : 15)}" text-anchor="middle" font-size="${zoomed ? 12 : 9.5}" fill="${f === 12 ? '#a0aec0' : '#6b6b8a'}">${f}</text>`));
+    for (let st = 0; st < 6; st++) {
+      const y = Y(st);
+      for (let f = 0; f <= FRETS; f++) {
+        const midi = TUNING[st] + f, pc = mod(midi, 12), k = spec[pc];
+        if (!k) continue;
         const inPos = lo == null || (f >= lo && f <= hi) || (lo === 0 && f === 0);
-        if (!k) { svg.push(`<g data-id="${s}-${f}" data-pc="${pc}"><circle cx="${cx.toFixed(1)}" cy="${y}" r="3" fill="#1c1c2e"/></g>`); continue; }
-        const r = Math.min(8.5, cellW(f) * 0.44);
-        svg.push(`<g data-id="${s}-${f}" data-pc="${pc}" class="${inPos ? '' : 'dimmed'}"><circle cx="${cx.toFixed(1)}" cy="${y}" r="${r.toFixed(1)}" fill="${k.fill}" stroke="${k.stroke || k.fill}" stroke-width="1.2"/>`);
-        if (k.label) svg.push(`<text x="${cx.toFixed(1)}" y="${(y + r * 0.36).toFixed(1)}" text-anchor="middle" font-size="${(r * 0.95).toFixed(1)}" font-weight="700" fill="${k.tc || '#fff'}">${esc(k.label)}</text>`);
+        if (zoomed && !inPos) continue;                       // zoomed: only the window is drawn
+        const cx = X(cellMid(f));
+        const r = Math.min(zoomed ? 13.5 : 8.6, cellW(f) * 0.46);
+        const col = paint ? paint(pc, midi) : null, fill = col ? col.fill : k.fill, tc = col ? col.tc : (k.tc || '#fff');
+        svg.push(`<g data-id="${st}-${f}" data-pc="${pc}" class="${inPos ? '' : 'dimmed'}"><circle cx="${cx.toFixed(1)}" cy="${y}" r="${r.toFixed(1)}" fill="${fill}" stroke="${col && col.ring ? '#ffffff' : (k.stroke || fill)}" stroke-width="${col && col.ring ? 2 : 1.2}"/>`);
+        if (k.label) svg.push(`<text x="${cx.toFixed(1)}" y="${(y + r * 0.36).toFixed(1)}" text-anchor="middle" font-size="${(r * 0.95).toFixed(1)}" font-weight="700" fill="${tc}">${esc(k.label)}</text>`);
         svg.push('</g>');
       }
     }
-    return `<svg class="fb" role="img" aria-label="${esc(aria)}" viewBox="-4 -12 ${W + 8} ${H + 12}" style="font-family: inherit">${svg.join('')}</svg>`;
+    return `<svg class="fb" role="img" aria-label="${esc(aria)}" viewBox="-4 ${-pad - 4} ${W + 8} ${H + pad * 2 + (zoomed ? 26 : 22)}" style="font-family: inherit">${svg.join('')}</svg>`;
   }
   function scaleSpec(root, sid, labels) {
     const spec = {};
     pcs(root, sid).forEach((pc) => { const isRoot = pc === root; spec[pc] = { fill: isRoot ? '#9ae6b4' : '#9f7aea', tc: isRoot ? '#0d0d18' : '#fff', label: labels === false ? '' : labelFor(pc, root, sid) }; });
     return spec;
   }
+  // ── COLOUR SCHEMES. 'scale' = root green, the rest violet (the spec's own colours);
+  // 'oct' = one hue that lightens by octave above the lowest root on the board, the root
+  // ringed; 'ivl' = a hue per interval from the root (the same across every scale, so a ♭3
+  // is always the same colour); 'pc' = a hue per note name (the same E everywhere).
+  const hsl = (h, sat, l) => `hsl(${Math.round(h)} ${sat}% ${l}%)`;
+  function painter(root) {
+    if (S.colour === 'scale') return null;
+    if (S.colour === 'oct') {
+      let low = 40; while (mod(low, 12) !== root) low++;          // the lowest root on the neck
+      return (pc, midi) => { const band = Math.floor((midi - low) / 12); const l = Math.max(28, Math.min(86, 40 + band * 15)); return { fill: hsl(262, 60, l), tc: l > 62 ? '#1a1030' : '#fff', ring: pc === root }; };
+    }
+    if (S.colour === 'ivl') return (pc) => { const iv = mod(pc - root, 12), l = 58; return { fill: hsl(140 + iv * 30, 62, l), tc: '#0d0d18', ring: iv === 0 }; };
+    return (pc) => ({ fill: hsl(pc * 30, 62, 58), tc: '#0d0d18', ring: pc === root });
+  }
+  function legendHtml(root, sid) {
+    const dot = (bg, t, ring) => `<span><i class="${ring ? 'ring' : ''}" style="${ring ? '' : 'background:' + bg}"></i>${esc(t)}</span>`;
+    if (S.colour === 'scale') return dot('var(--root)', 'root') + dot('var(--accent)', 'scale note') + `<span><i style="background:#1f1f30;border:1px solid #2a2a40"></i>outside this position</span>`;
+    if (S.colour === 'oct') return dot(hsl(262, 60, 40), 'lowest octave') + dot(hsl(262, 60, 55), 'an octave up') + dot(hsl(262, 60, 70), 'two up') + dot(hsl(262, 60, 85), 'three up') + dot('', 'root', true);
+    if (S.colour === 'ivl') return SCALES[sid].tones.map(([d, sm]) => dot(hsl(140 + mod(sm, 12) * 30, 62, 58), degLabel(d, sm))).join('') + dot('', 'root', true);
+    return SCALES[sid].tones.map(([d, sm]) => dot(hsl(mod(root + sm, 12) * 30, 62, 58), spell(root, d, sm))).join('') + dot('', 'root', true);
+  }
   function light(host, ids, ms) {
     ids.forEach((id) => { const g = host.querySelector(`g[data-id="${id}"]`); if (!g) return; g.classList.add('lit'); setTimeout(() => g.classList.remove('lit'), ms); });
   }
   function markChord(host, chordPcSet) {
-    host.querySelectorAll('g[data-pc]').forEach((g) => g.classList.toggle('ct', chordPcSet.has(+g.dataset.pc) && !g.querySelector('circle[r="3"]')));
+    host.querySelectorAll('g[data-pc]').forEach((g) => g.classList.toggle('ct', chordPcSet.has(+g.dataset.pc)));
   }
 
   // ── positions: a 5-fret window starting at each scale note on the low E ──────
@@ -761,10 +824,14 @@
     const P = positions(S.root, S.sid);
     $('l-pos').innerHTML = `<button type="button" class="btn${S.pos === 'all' ? ' on' : ''}" data-pos="all">Whole neck</button>` + P.map((p, i) => `<button type="button" class="btn${S.pos === i ? ' on' : ''}" data-pos="${i}">${i + 1} · fret ${p.lo}</button>`).join('');
     const pos = S.pos === 'all' ? null : P[S.pos] || null;
-    $('l-fb').innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), root + ' ' + sc.name + ' on the fretboard', pos ? pos.lo : null, pos ? pos.hi : null);
+    $('l-fb').innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), root + ' ' + sc.name + ' on the fretboard', pos ? pos.lo : null, pos ? pos.hi : null, painter(S.root));
+    $('l-legend').innerHTML = legendHtml(S.root, S.sid);
+    document.querySelectorAll('#l-colour .btn').forEach((b) => b.classList.toggle('on', b.dataset.col === S.colour));
+    $('l-mirror').classList.toggle('on', S.view === 'mirror'); $('l-mirror').setAttribute('aria-pressed', String(S.view === 'mirror'));
+    $('l-zoom').classList.toggle('on', S.zoom); $('l-zoom').setAttribute('aria-pressed', String(S.zoom));
     $('l-hear').textContent = pos ? '▶ Hear position ' + (S.pos + 1) : '▶ Hear the scale';
-    $('l-hint').innerHTML = pos ? `Frets ${pos.lo}–${pos.hi}, all six strings. Play it up and down slowly with the sound, saying the degree of each note. The green notes are the root — start and end on one.`
-      : `${P.length} positions, one starting at each scale note on the low E string; together they cover the neck. Pick one, learn it up and down, then the next. The shapes repeat from the 12th fret.`;
+    $('l-hint').innerHTML = pos ? `Frets ${pos.lo}–${pos.hi}, all six strings${S.zoom ? ' — zoomed in; 🔍 Zoom shows it on the whole neck' : ''}. Play it up and down slowly with the sound, saying the degree of each note. The green notes are the root — start and end on one.`
+      : `${P.length} positions, one starting at each scale note on the low E string (the top string here — the one nearest you); together they cover the neck. Pick one, learn it up and down, then the next. The shapes repeat from the 12th fret.`;
   }
   function paintImprov() {
     const progs = homeProgs(S.sid);
@@ -772,7 +839,7 @@
     $('i-prog').innerHTML = progs.map((p, i) => `<option value="${i}"${i === S.prog ? ' selected' : ''}>${esc(progName(p, S.root, S.sid))}</option>`).join('');
     const chords = chordsOf(progs[S.prog], S.root, S.sid);
     paintChips($('i-chips'), chords, S.root, S.sid);
-    $('i-fb').innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), 'the scale with chord tones', null, null);
+    $('i-fb').innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), 'the scale with chord tones', null, null, painter(S.root));
     $('i-bpm-v').textContent = S.bpm + ' bpm'; $('i-bpm').value = S.bpm;
     document.querySelectorAll('#i-opts .btn').forEach((b) => { const on = !!S.opts[b.dataset.o]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
     targetText($('i-target'), chords[0], S.root, S.sid);
@@ -857,7 +924,7 @@
     $('k-ctx').innerHTML = ctxs.map((c, i) => `<button type="button" class="ctxb${i === S.ctx ? ' on' : ''}" data-ctx="${i}"><b>${esc(c.n)}</b><span>${esc(c.w)}</span></button>`).join('');
     const ch = ctxChords(ctxs[S.ctx]);
     paintChips($('k-chips'), ch, S.root, S.sid);
-    $('k-fb').innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), 'the scale over this context', null, null);
+    $('k-fb').innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), 'the scale over this context', null, null, painter(S.root));
     $('k-bpm-v').textContent = S.bpm + ' bpm'; $('k-bpm').value = S.bpm;
     targetText($('k-target'), ch[0], S.root, S.sid);
     $('k-hint').textContent = ctxs[S.ctx].fr ? 'The scale moves with each chord here — watch the fretboard change root.' : 'Same scale shape throughout. Notice which notes feel like home over each chord; that is what the context changes.';
@@ -878,7 +945,7 @@
     else { seq = []; const set = pcSet(root, sid); let m = 40; while (mod(m, 12) !== root) m++; for (let x = m; x <= m + 24; x++) if (set.has(mod(x, 12))) { const s = [...TUNING].map((t, i) => [i, x - t]).filter(([, f]) => f >= 0 && f <= 12).sort((a, b) => a[1] - b[1])[0]; seq.push({ m: x, id: s ? s[0] + '-' + s[1] : '' }); } }
     const run = seq.concat(seq.slice(0, -1).reverse());
     run.forEach((n, i) => { tone(n.m, t0 + i * e, e * 0.9, 'lead', 0.5); hearT.push(setTimeout(() => light(host, [n.id], e * 900), Math.max(0, (t0 + i * e - c.currentTime) * 1000))); });
-    tone(40 + mod(root - 4, 12), t0, run.length * e + 0.2, 'bass', 0.35);
+    if (S.drone) tone(40 + mod(root - 4, 12), t0, run.length * e + 0.2, 'bass', 0.35);   // a held tonic under the run, when asked for
     return run.length * e;
   }
   function bandFor(view) {
@@ -890,12 +957,12 @@
     startBand({ owner: view, bpm: S.bpm, chords, root: S.root, sid: S.sid, follow,
       onChord: (ci, ch) => {
         chips.querySelectorAll('.chip').forEach((el, i) => el.classList.toggle('now', i === ci));
-        if (follow) { const r = mod(S.root + ch.off, 12); fb.innerHTML = fretboard(scaleSpec(r, S.sid, S.labels), 'scale following the chord', null, null); }
+        if (follow) { const r = mod(S.root + ch.off, 12); fb.innerHTML = fretboard(scaleSpec(r, S.sid, S.labels), 'scale following the chord', null, null, painter(r)); }
         markChord(fb, new Set(chordPcs(S.root, ch)));
         targetText(target, ch, follow ? mod(S.root + ch.off, 12) : S.root, S.sid);
       },
       onBeat: (q) => { beats.querySelectorAll('i').forEach((el, i) => el.classList.toggle('on', i === q)); },
-      onStop: () => { btn.textContent = '▶'; btn.classList.remove('live'); beats.querySelectorAll('i').forEach((el) => el.classList.remove('on')); chips.querySelectorAll('.chip').forEach((el, i) => el.classList.toggle('now', i === 0)); fb.querySelectorAll('g.ct').forEach((g) => g.classList.remove('ct')); if (follow) fb.innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), 'the scale', null, null); } });
+      onStop: () => { btn.textContent = '▶'; btn.classList.remove('live'); beats.querySelectorAll('i').forEach((el) => el.classList.remove('on')); chips.querySelectorAll('.chip').forEach((el, i) => el.classList.toggle('now', i === 0)); fb.querySelectorAll('g.ct').forEach((g) => g.classList.remove('ct')); if (follow) fb.innerHTML = fretboard(scaleSpec(S.root, S.sid, S.labels), 'the scale', null, null, painter(S.root)); } });
     btn.textContent = '■'; btn.classList.add('live');
   }
   function togglePlay(view) {
@@ -912,6 +979,12 @@
   $('s-scale').addEventListener('change', () => { S.sid = $('s-scale').value; S.prog = 0; S.ctx = 0; S.rel = 0; S.pos = 'all'; stopBand(); paintAll(); });
   $('s-stages').addEventListener('click', (ev) => { const b = ev.target.closest('.stage'); if (!b) return; S.stage = b.dataset.st; paintStages(); });
   $('l-labels').addEventListener('click', (ev) => { const b = ev.target.closest('[data-lb]'); if (!b) return; S.labels = b.dataset.lb; document.querySelectorAll('#l-labels .btn').forEach((x) => x.classList.toggle('on', x === b)); paintLearn(); paintImprov(); paintRelate(); paintKeys(); });
+  function paintDrone() { ['l-drone', 'r-drone'].forEach((id) => { $(id).classList.toggle('on', S.drone); $(id).setAttribute('aria-pressed', String(S.drone)); }); }
+  ['l-drone', 'r-drone'].forEach((id) => $(id).addEventListener('click', () => { S.drone = !S.drone; try { localStorage.setItem('scales.drone.v1', S.drone ? '1' : '0'); } catch (e) {} paintDrone(); }));
+  paintDrone();
+  $('l-zoom').addEventListener('click', () => { S.zoom = !S.zoom; try { localStorage.setItem('scales.zoom.v1', S.zoom ? '1' : '0'); } catch (e) {} paintLearn(); });
+  $('l-mirror').addEventListener('click', () => { S.view = S.view === 'mirror' ? 'player' : 'mirror'; try { localStorage.setItem('scales.view.v1', S.view); } catch (e) {} paintLearn(); paintImprov(); paintRelate(); paintKeys(); });
+  $('l-colour').addEventListener('click', (ev) => { const b = ev.target.closest('[data-col]'); if (!b) return; S.colour = b.dataset.col; try { localStorage.setItem('scales.colour.v1', S.colour); } catch (e) {} paintLearn(); paintImprov(); paintKeys(); });
   $('l-pos').addEventListener('click', (ev) => { const b = ev.target.closest('[data-pos]'); if (!b) return; S.pos = b.dataset.pos === 'all' ? 'all' : +b.dataset.pos; paintLearn(); });
   $('l-hear').addEventListener('click', () => { const P = positions(S.root, S.sid); hearScale($('l-fb'), S.root, S.sid, S.pos === 'all' ? null : P[S.pos]); });
   $('l-done').addEventListener('click', () => markDone('learn')); $('i-done').addEventListener('click', () => markDone('improv')); $('r-done').addEventListener('click', () => markDone('relate')); $('k-done').addEventListener('click', () => markDone('keys'));
